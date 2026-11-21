@@ -1,5 +1,5 @@
 // Erzeugt das App-Icon ohne externe Tools: resources/icon.png (256px) und build/icon.ico (mehrere Grössen).
-// Motiv: blaues abgerundetes Quadrat mit weisser Notizkarte und gelber Markierung.
+// Motiv "H-Mark": blaues abgerundetes Quadrat mit weissem H, dessen Querstrich eine gelbe Textmarkierung ist.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 import { dirname, join } from 'node:path'
@@ -23,12 +23,11 @@ const layers = [
     const t = Math.min(1, Math.max(0, (x + y) / 2))
     return C1.map((c, i) => c + (C2[i] - c) * t)
   }],
-  [(x, y) => sdRoundRect(x, y, 0.5, 0.52, 0.26, 0.3, 0.05), () => [255, 255, 255]],
-  [(x, y) => sdRoundRect(x, y, 0.45, 0.36, 0.13, 0.03, 0.03), () => hex('#2F5EC8')],
-  [(x, y) => sdRoundRect(x, y, 0.47, 0.5, 0.17, 0.045, 0.02), () => hex('#FFE066')],
-  [(x, y) => sdRoundRect(x, y, 0.47, 0.5, 0.15, 0.018, 0.018), () => hex('#8A6D00')],
-  [(x, y) => sdRoundRect(x, y, 0.5, 0.62, 0.16, 0.018, 0.018), () => hex('#C3CFEA')],
-  [(x, y) => sdRoundRect(x, y, 0.44, 0.71, 0.1, 0.018, 0.018), () => hex('#C3CFEA')]
+  // weisse H-Stämme
+  [(x, y) => sdRoundRect(x, y, 0.34, 0.5, 0.055, 0.22, 0.05), () => [255, 255, 255]],
+  [(x, y) => sdRoundRect(x, y, 0.66, 0.5, 0.055, 0.22, 0.05), () => [255, 255, 255]],
+  // Querstrich als gelbe Markierung ("Hush" + "mark")
+  [(x, y) => sdRoundRect(x, y, 0.5, 0.5, 0.19, 0.05, 0.04), () => hex('#FFD95A')]
 ]
 
 function render(size) {
