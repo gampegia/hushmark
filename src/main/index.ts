@@ -1,0 +1,403 @@
+// Main-Prozess: Fenster, Tray, globales Kürzel, sicheres Beenden, Dateizugriff (IPC).
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeImage,
+  net,
+  powerMonitor,
+  protocol,
+  shell,
+  Tray
+} from 'electron'
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { connect, createServer } from 'node:net'
+import { extname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { INBOX_DIR, type SaveRequest, type UiState } from '../shared/api'
+import { ConfigStore, DEFAULT_UI } from './config'
+import { Vault } from './vault'
+import { watchVault } from './watcher'
+
+const QUICK_NOTE_SHORTCUT = 'Control+Alt+N'
+const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp'])
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'vault', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
+])
+
+let win: BrowserWindow | null = null
+let tray: Tray | null = null
+let config: ConfigStore
+let vault: Vault
+let stopWatch: (() => void) | null = null
+let quitting = false
+let flushedForQuit = false
+let flushWaiter: (() => void) | null = null
+
+const resource = (name: string) =>
+  app.isPackaged ? join(process.resourcesPath, name) : join(__dirname, '../../resources', name)
+
+// ---------- Notizordner ----------
+
+function openVault(path: string): void {
+  stopWatch?.()
+  vault = new Vault(path, (abs) => shell.trashItem(abs))
+  stopWatch = watchVault(vault.root, (paths) => {
+    win?.webContents.send('tree-changed')
+    for (const p of paths) {
+      if (!p.toLowerCase().endsWith('.md')) continue
+      try {
+        if (vault.changedOutside(p)) win?.webContents.send('external-change', p)
+      } catch {
+        /* Pfad ungültig – ignorieren */
+      }
+    }
+  })
+}
+
+// ---------- Fenster ----------
+
+function createWindow(): void {
+  const b = config.data.bounds
+  win = new BrowserWindow({
+    x: b.x,
+    y: b.y,
+    width: b.width,
+    height: b.height,
+    minWidth: 720,
+    minHeight: 460,
+    show: false,
+    title: 'Hushmark',
+    icon: resource('icon.png'),
+    backgroundColor: '#ffffff',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      sandbox: true,
+      spellcheck: true
+    }
+  })
+  Menu.setApplicationMenu(null)
+  try {
+    win.webContents.session.setSpellCheckerLanguages(['de-CH', 'de'])
+  } catch {
+    /* Sprache nicht verfügbar */
+  }
+
+  if (b.maximized) win.maximize()
+  // Autostart (--hidden): nur im Tray starten, Fenster erst bei Klick/Kürzel zeigen
+  if (!process.argv.includes('--hidden')) win.once('ready-to-show', () => win?.show())
+
+  // Links nie im App-Fenster öffnen, sondern im Standard-Browser
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e, url) => {
+    if (process.env.ELECTRON_RENDERER_URL && url.startsWith(process.env.ELECTRON_RENDERER_URL)) return
+    e.preventDefault()
+  })
+
+  // Rechtsklick im Text: Kopieren/Einfügen + Rechtschreibvorschläge
+  win.webContents.on('context-menu', (_e, p) => {
+    if (!p.isEditable && !p.selectionText) return
+    const items: Electron.MenuItemConstructorOptions[] = p.dictionarySuggestions.map((s) => ({
+      label: s,
+      click: () => win?.webContents.replaceMisspelling(s)
+    }))
+    if (p.misspelledWord) {
+      items.push({
+        label: 'Zum Wörterbuch hinzufügen',
+        click: () => win?.webContents.session.addWordToSpellCheckerDictionary(p.misspelledWord)
+      })
+    }
+    if (items.length) items.push({ type: 'separator' })
+    items.push(
+      { label: 'Ausschneiden', role: 'cut', enabled: p.editFlags.canCut },
+      { label: 'Kopieren', role: 'copy', enabled: p.editFlags.canCopy },
+      { label: 'Einfügen', role: 'paste', enabled: p.editFlags.canPaste },
+      { type: 'separator' },
+      { label: 'Alles auswählen', role: 'selectAll' }
+    )
+    Menu.buildFromTemplate(items).popup()
+  })
+
+  // F12 = Entwicklertools (nur im Entwicklungsmodus)
+  win.webContents.on('before-input-event', (_e, input) => {
+    if (!app.isPackaged && input.key === 'F12' && input.type === 'keyDown') win?.webContents.toggleDevTools()
+  })
+
+  // Schliessen-X: speichern und in den Tray minimieren
+  win.on('close', (e) => {
+    saveBounds()
+    if (quitting) return
+    e.preventDefault()
+    win?.webContents.send('flush')
+    win?.hide()
+    if (!config.data.trayHintShown && tray) {
+      tray.displayBalloon({
+        title: 'Hushmark läuft weiter',
+        content: `Die App ist unten rechts im Infobereich. Schnellnotiz: Ctrl+Alt+N. Beenden über Rechtsklick aufs Symbol.`
+      })
+      config.data.trayHintShown = true
+      config.save()
+    }
+  })
+
+  // Windows fährt herunter / meldet ab: sofort alles speichern
+  win.on('query-session-end', () => {
+    quitting = true
+    win?.webContents.send('flush')
+  })
+  win.on('session-end', () => {
+    quitting = true
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void win.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+function saveBounds(): void {
+  if (!win || win.isDestroyed()) return
+  const maximized = win.isMaximized()
+  const n = win.getNormalBounds()
+  config.data.bounds = { x: n.x, y: n.y, width: n.width, height: n.height, maximized }
+  config.save()
+}
+
+function showWindow(): void {
+  if (!win) return
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
+function quickNote(): void {
+  const note = vault.createNote(INBOX_DIR)
+  showWindow()
+  win?.webContents.send('open-note', note)
+}
+
+// ---------- Autostart mit Windows ----------
+// Start beim Anmelden mit "--hidden": App läuft nur im Tray, damit Ctrl+Alt+N sofort funktioniert.
+// Nur in der installierten App (sonst würde die Entwicklungs-electron.exe eingetragen).
+
+const AUTOSTART_ARGS = ['--hidden']
+const autostartAvailable = () => app.isPackaged && !process.env.HUSHMARK_TEST_DIR
+
+function getAutostart(): boolean | null {
+  if (!autostartAvailable()) return null
+  return app.getLoginItemSettings({ args: AUTOSTART_ARGS }).openAtLogin
+}
+
+function setAutostart(on: boolean): void {
+  if (!autostartAvailable()) return
+  app.setLoginItemSettings({ openAtLogin: on, args: AUTOSTART_ARGS })
+  updateTrayMenu()
+}
+
+/** Beim allerersten Start der installierten App: Autostart standardmässig an. */
+function initAutostart(): void {
+  if (!autostartAvailable() || config.data.autostartInitialized) return
+  setAutostart(true)
+  config.data.autostartInitialized = true
+  config.save()
+}
+
+function updateTrayMenu(): void {
+  if (!tray) return
+  const auto = getAutostart()
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Öffnen', click: showWindow },
+      { label: 'Neue Schnellnotiz', accelerator: 'Ctrl+Alt+N', click: quickNote },
+      { type: 'separator' },
+      { label: 'Notizordner im Explorer öffnen', click: () => void shell.openPath(vault.root) },
+      ...(auto === null
+        ? []
+        : [{ label: 'Mit Windows starten', type: 'checkbox' as const, checked: auto, click: () => setAutostart(!auto) }]),
+      { type: 'separator' },
+      { label: 'Beenden', click: () => app.quit() }
+    ])
+  )
+}
+
+function createTray(): void {
+  tray = new Tray(nativeImage.createFromPath(resource('icon.png')).resize({ width: 16, height: 16 }))
+  tray.setToolTip('Hushmark')
+  updateTrayMenu()
+  tray.on('click', showWindow)
+}
+
+// ---------- IPC (Oberfläche -> Dateisystem) ----------
+
+function registerIpc(): void {
+  const h = <A extends unknown[], R>(name: string, fn: (...args: A) => R) =>
+    ipcMain.handle(name, (_e, ...args) => fn(...(args as A)))
+
+  h('getVault', () => vault.root)
+  h('chooseVault', async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Notizordner wählen',
+      defaultPath: vault.root,
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (r.canceled || !r.filePaths[0]) return null
+    config.data.vaultPath = r.filePaths[0]
+    config.data.ui = { ...DEFAULT_UI }
+    config.save()
+    openVault(r.filePaths[0])
+    return vault.root
+  })
+  h('listTree', () => vault.listTree())
+  h('readNote', (p: string) => vault.readNote(p))
+  h('saveNote', (req: SaveRequest) => vault.saveNote(req))
+  ipcMain.on('saveNoteSync', (e, req: SaveRequest) => {
+    try {
+      e.returnValue = vault.saveNote(req)
+    } catch {
+      e.returnValue = null
+    }
+  })
+  h('setTitle', (p: string, t: string) => vault.setTitle(p, t))
+  h('createNote', (folder: string, tpl?: string) => vault.createNote(folder, tpl))
+  h('createFolder', (parent: string, name: string) => vault.createFolder(parent, name))
+  h('renameFolder', (p: string, name: string) => vault.renameFolder(p, name))
+  h('move', (p: string, target: string) => vault.move(p, target))
+  h('trash', (p: string) => vault.trash(p))
+  h('countNotes', (p: string) => vault.countNotes(p))
+  h('saveImage', (p: string, bytes: Uint8Array, name: string) => vault.saveImage(p, bytes, name))
+  h('listTemplates', () => vault.listTemplates())
+  h('createTemplate', (name: string) => vault.createTemplate(name))
+  h('search', (q: string) => vault.search(q))
+  h('findById', (id: string) => vault.findById(id))
+  h('reveal', (p: string) => shell.showItemInFolder(vault.abs(p)))
+  h('openExternal', async (url: string) => {
+    if (/^(https?|mailto):/i.test(url)) await shell.openExternal(url)
+  })
+  h('getAutostart', () => getAutostart())
+  h('setAutostart', (on: boolean) => setAutostart(on))
+  h('loadState', () => config.data.ui)
+  h('saveState', (s: UiState) => {
+    config.data.ui = s
+    config.save()
+  })
+  ipcMain.on('flushDone', () => {
+    flushWaiter?.()
+    flushWaiter = null
+  })
+}
+
+// Bilder aus dem Notizordner anzeigen: vault://local/<relativer Pfad>
+function registerProtocol(): void {
+  protocol.handle('vault', (req) => {
+    try {
+      const rel = decodeURIComponent(new URL(req.url).pathname.replace(/^\/+/, ''))
+      const abs = vault.abs(rel)
+      if (!IMAGE_EXT.has(extname(abs).toLowerCase()) || !existsSync(abs)) return new Response(null, { status: 404 })
+      return net.fetch(pathToFileURL(abs).toString())
+    } catch {
+      return new Response(null, { status: 403 })
+    }
+  })
+}
+
+// ---------- Start / Beenden ----------
+
+// Testmodus: eigener Notizordner + eigene Einstellungen (z. B. für automatische Oberflächentests)
+if (process.env.HUSHMARK_TEST_DIR) {
+  app.setPath('userData', join(process.env.HUSHMARK_TEST_DIR, 'userdata'))
+}
+
+/**
+ * Nur eine Instanz: über eine Named Pipe statt Electrons eingebauter Sperre.
+ * Grund: Nach einem harten Absturz bleiben unter Windows teils Electron-Kindprozesse liegen,
+ * die Electrons Sperre festhalten – die App liesse sich dann nicht mehr starten.
+ * Die Pipe gehört nur dem Hauptprozess und verschwindet garantiert mit ihm.
+ */
+function acquireSingleInstance(): Promise<boolean> {
+  const id = createHash('sha1').update(app.getPath('userData').toLowerCase()).digest('hex').slice(0, 16)
+  const pipe = `\\\\.\\pipe\\hushmark-${id}`
+  return new Promise((resolve) => {
+    const client = connect(pipe)
+    client.once('connect', () => {
+      client.end('show') // laufende Instanz nach vorne holen
+      resolve(false)
+    })
+    client.once('error', () => {
+      const server = createServer((sock) => {
+        sock.on('data', () => showWindow())
+        sock.on('error', () => {})
+      })
+      server.once('error', () => resolve(false))
+      server.listen(pipe, () => resolve(true))
+    })
+  })
+}
+
+{
+  app.setAppUserModelId('ch.glm.hushmark')
+
+  app.whenReady().then(async () => {
+    if (!(await acquireSingleInstance())) {
+      app.exit(0)
+      return
+    }
+    const testDir = process.env.HUSHMARK_TEST_DIR
+    // Umzug von "Notizen" (v0.1.0): bestehender Notizordner + alte Einstellungen weiterverwenden
+    const legacyVault = join(app.getPath('documents'), 'Notizen')
+    const defaultVault = testDir
+      ? join(testDir, 'vault')
+      : existsSync(legacyVault)
+        ? legacyVault
+        : join(app.getPath('documents'), 'Hushmark')
+    const legacyConfigDir = testDir ? undefined : join(app.getPath('appData'), 'Notizen')
+    config = new ConfigStore(app.getPath('userData'), defaultVault, legacyConfigDir)
+    openVault(config.data.vaultPath)
+    registerIpc()
+    registerProtocol()
+    createTray()
+    initAutostart()
+    createWindow()
+    if (!globalShortcut.register(QUICK_NOTE_SHORTCUT, quickNote)) {
+      console.warn(`Kürzel ${QUICK_NOTE_SHORTCUT} ist bereits belegt`)
+    }
+    // Laptop zuklappen / Bildschirm sperren: vorsorglich speichern
+    powerMonitor.on('suspend', () => win?.webContents.send('flush'))
+    powerMonitor.on('lock-screen', () => win?.webContents.send('flush'))
+  })
+
+  // Vor dem Beenden: Oberfläche speichert alles, erst dann wirklich beenden
+  app.on('before-quit', (e) => {
+    quitting = true
+    if (flushedForQuit || !win || win.isDestroyed()) return
+    e.preventDefault()
+    const done = () => {
+      flushedForQuit = true
+      app.quit()
+    }
+    const timeout = setTimeout(done, 2000)
+    flushWaiter = () => {
+      clearTimeout(timeout)
+      done()
+    }
+    win.webContents.send('flush')
+  })
+
+  app.on('will-quit', () => {
+    if (!config) return
+    globalShortcut.unregisterAll()
+    stopWatch?.()
+  })
+
+  // Tray-App: Fenster zu heisst nicht App beenden
+  app.on('window-all-closed', () => {
+    /* bleibt im Tray */
+  })
+}

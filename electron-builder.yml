@@ -1,0 +1,35 @@
+appId: ch.glm.hushmark
+productName: Hushmark
+copyright: Copyright © 2026
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+  - '!out/e2e/**'
+extraResources:
+  - from: resources/icon.png
+    to: icon.png
+# vorhandene Electron-Dateien nutzen statt erneut herunterladen
+electronDist: node_modules/electron/dist
+npmRebuild: false
+asar: true
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+  executableName: Hushmark
+nsis:
+  # Installation pro Benutzer: keine Admin-Rechte nötig
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Hushmark
+  artifactName: Hushmark-Setup-${version}.exe
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  deleteAppDataOnUninstall: false

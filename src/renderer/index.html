@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' vault: data: blob: https:; connect-src 'self' ws:"
+    />
+    <title>Hushmark</title>
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <div class="sidebar-head">
+          <span class="brand">Hushmark</span>
+          <button id="search-btn" class="icon-btn" title="Suchen (Ctrl+P)"></button>
+        </div>
+        <div class="sidebar-actions">
+          <div class="split-btn">
+            <button id="new-note" class="btn-primary" title="Neue Notiz (Ctrl+N)">Neue Notiz</button>
+            <button id="new-note-menu" class="btn-primary btn-primary-side" title="Aus Vorlage"></button>
+          </div>
+          <button id="new-folder" class="icon-btn" title="Neuer Ordner"></button>
+        </div>
+        <div id="tree" class="tree" tabindex="0"></div>
+        <div class="sidebar-foot">
+          <button id="vault-btn" class="foot-btn" title="Notizordner wechseln"></button>
+        </div>
+      </aside>
+      <div id="resizer"></div>
+      <main id="main">
+        <div id="tabbar"></div>
+        <div id="ribbon"></div>
+        <div id="views"></div>
+        <div id="empty" class="empty-state">
+          <div class="empty-card">
+            <h2>Keine Notiz offen</h2>
+            <p>Wähle links eine Notiz oder leg eine neue an.</p>
+            <div class="kbd-list">
+              <span><kbd>Ctrl</kbd><kbd>N</kbd> Neue Notiz</span>
+              <span><kbd>Ctrl</kbd><kbd>P</kbd> Notiz suchen</span>
+              <span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>N</kbd> Schnellnotiz (überall)</span>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

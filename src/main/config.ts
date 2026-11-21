@@ -1,0 +1,59 @@
+// App-Einstellungen (nicht die Notizen!) in %APPDATA%\Notizen\config.json
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { UiState } from '../shared/api'
+import { atomicWrite } from './atomic'
+
+export interface Bounds {
+  x?: number
+  y?: number
+  width: number
+  height: number
+  maximized: boolean
+}
+
+export interface Config {
+  vaultPath: string
+  bounds: Bounds
+  ui: UiState
+  trayHintShown: boolean
+  autostartInitialized: boolean
+}
+
+export const DEFAULT_UI: UiState = { tabs: [], active: null, expanded: [], sidebarWidth: 260 }
+
+export class ConfigStore {
+  private file: string
+  data: Config
+
+  /** legacyDir: Einstellungsordner einer früheren App-Version; wird gelesen, solange es noch keine eigene config.json gibt */
+  constructor(userDataDir: string, defaultVault: string, legacyDir?: string) {
+    this.file = join(userDataDir, 'config.json')
+    const legacyFile = legacyDir ? join(legacyDir, 'config.json') : undefined
+    const source = existsSync(this.file) ? this.file : legacyFile && existsSync(legacyFile) ? legacyFile : undefined
+    const defaults: Config = {
+      vaultPath: defaultVault,
+      bounds: { width: 1200, height: 800, maximized: false },
+      ui: { ...DEFAULT_UI },
+      trayHintShown: false,
+      autostartInitialized: false
+    }
+    let loaded: Partial<Config> = {}
+    if (source) {
+      try {
+        loaded = JSON.parse(readFileSync(source, 'utf8'))
+      } catch {
+        // Kaputte Einstellungen: mit Standardwerten weiter (Notizen sind davon nicht betroffen).
+      }
+    }
+    this.data = { ...defaults, ...loaded, ui: { ...DEFAULT_UI, ...(loaded.ui ?? {}) } }
+  }
+
+  save(): void {
+    try {
+      atomicWrite(this.file, JSON.stringify(this.data, null, 2))
+    } catch (err) {
+      console.error('Einstellungen konnten nicht gespeichert werden:', err) // nicht kritisch
+    }
+  }
+}

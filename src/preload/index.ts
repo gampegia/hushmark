@@ -1,0 +1,42 @@
+// Brücke zwischen Oberfläche und Main-Prozess. Die Oberfläche hat KEINEN direkten Dateizugriff.
+import { contextBridge, ipcRenderer } from 'electron'
+import type { NotesApi } from '../shared/api'
+
+const invoke =
+  (channel: string) =>
+  (...args: unknown[]) =>
+    ipcRenderer.invoke(channel, ...args)
+
+const api: NotesApi = {
+  getVault: invoke('getVault') as NotesApi['getVault'],
+  chooseVault: invoke('chooseVault') as NotesApi['chooseVault'],
+  listTree: invoke('listTree') as NotesApi['listTree'],
+  readNote: invoke('readNote') as NotesApi['readNote'],
+  saveNote: invoke('saveNote') as NotesApi['saveNote'],
+  saveNoteSync: (req) => ipcRenderer.sendSync('saveNoteSync', req),
+  setTitle: invoke('setTitle') as NotesApi['setTitle'],
+  createNote: invoke('createNote') as NotesApi['createNote'],
+  createFolder: invoke('createFolder') as NotesApi['createFolder'],
+  renameFolder: invoke('renameFolder') as NotesApi['renameFolder'],
+  move: invoke('move') as NotesApi['move'],
+  trash: invoke('trash') as NotesApi['trash'],
+  countNotes: invoke('countNotes') as NotesApi['countNotes'],
+  saveImage: invoke('saveImage') as NotesApi['saveImage'],
+  listTemplates: invoke('listTemplates') as NotesApi['listTemplates'],
+  createTemplate: invoke('createTemplate') as NotesApi['createTemplate'],
+  search: invoke('search') as NotesApi['search'],
+  findById: invoke('findById') as NotesApi['findById'],
+  reveal: invoke('reveal') as NotesApi['reveal'],
+  openExternal: invoke('openExternal') as NotesApi['openExternal'],
+  getAutostart: invoke('getAutostart') as NotesApi['getAutostart'],
+  setAutostart: invoke('setAutostart') as NotesApi['setAutostart'],
+  loadState: invoke('loadState') as NotesApi['loadState'],
+  saveState: invoke('saveState') as NotesApi['saveState'],
+  flushDone: () => ipcRenderer.send('flushDone'),
+  onTreeChanged: (cb) => void ipcRenderer.on('tree-changed', () => cb()),
+  onExternalChange: (cb) => void ipcRenderer.on('external-change', (_e, p: string) => cb(p)),
+  onFlushRequest: (cb) => void ipcRenderer.on('flush', () => cb()),
+  onOpenNote: (cb) => void ipcRenderer.on('open-note', (_e, n) => cb(n))
+}
+
+contextBridge.exposeInMainWorld('api', api)

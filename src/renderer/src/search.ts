@@ -1,0 +1,121 @@
+// Suche: Ctrl+P = Notiz per Titel öffnen, Ctrl+Shift+F = Volltext.
+import type { SearchHit } from '../../shared/api'
+import type { Explorer } from './explorer'
+import { icon } from './icons'
+import type { Tabs } from './tabs'
+import { api, el, escapeHtml } from './ui'
+
+type Mode = 'title' | 'text'
+
+export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title'): void {
+  if (document.querySelector('.search-box')) return
+  const overlay = el('div', 'overlay')
+  const box = el('div', 'search-box')
+  const head = el('div', 'search-head')
+  head.innerHTML = `<span class="ico">${icon('search', 17)}</span>`
+  const input = el('input', 'search-input')
+  const modes = el('div', 'search-modes')
+  const chipTitle = el('button', 'chip', 'Titel')
+  const chipText = el('button', 'chip', 'Volltext')
+  modes.append(chipTitle, chipText)
+  head.append(input, modes)
+  const results = el('div', 'search-results')
+  box.append(head, results)
+  overlay.append(box)
+  document.body.append(overlay)
+
+  let hits: SearchHit[] = []
+  let focus = 0
+  let timer: number | undefined
+  let seq = 0
+
+  const close = () => {
+    overlay.remove()
+    tabs.active?.editor.commands.focus()
+  }
+
+  const render = () => {
+    results.innerHTML = ''
+    if (!hits.length) {
+      results.append(el('div', 'search-empty', input.value.trim() ? 'Nichts gefunden' : mode === 'title' ? 'Titel eingeben …' : 'Suchbegriff eingeben …'))
+      return
+    }
+    hits.forEach((h, i) => {
+      const row = el('div', `search-hit ${i === focus ? 'focus' : ''}`)
+      const folder = h.path.includes('/') ? h.path.slice(0, h.path.lastIndexOf('/')) : ''
+      row.innerHTML =
+        `<div><span class="hit-title">${escapeHtml(h.title || 'Unbenannt')}</span>` +
+        `<span class="hit-path">${escapeHtml(folder)}</span></div>` +
+        (h.snippet ? `<div class="hit-snippet">${escapeHtml(h.snippet)}</div>` : '')
+      row.onclick = () => pick(i)
+      results.append(row)
+    })
+    results.querySelector('.focus')?.scrollIntoView({ block: 'nearest' })
+  }
+
+  const pick = (i: number) => {
+    const h = hits[i]
+    if (!h) return
+    overlay.remove()
+    void tabs.open(h.path)
+  }
+
+  const run = () => {
+    const q = input.value.trim().toLowerCase()
+    focus = 0
+    if (mode === 'title') {
+      const terms = q.split(/\s+/).filter(Boolean)
+      hits = explorer
+        .allNotes()
+        .filter((n) => terms.every((t) => n.path.toLowerCase().includes(t)))
+        .slice(0, 50)
+        .map((n) => ({ path: n.path, title: n.name, snippet: '' }))
+      if (!q) hits = []
+      render()
+    } else {
+      clearTimeout(timer)
+      const my = ++seq
+      timer = window.setTimeout(async () => {
+        const r = await api.search(q)
+        if (my !== seq) return
+        hits = r
+        render()
+      }, 150)
+    }
+  }
+
+  const setMode = (m: Mode) => {
+    mode = m
+    chipTitle.classList.toggle('on', m === 'title')
+    chipText.classList.toggle('on', m === 'text')
+    input.placeholder = m === 'title' ? 'Notiz öffnen …' : 'In allen Notizen suchen …'
+    input.focus()
+    run()
+  }
+
+  chipTitle.onclick = () => setMode('title')
+  chipText.onclick = () => setMode('text')
+  input.addEventListener('input', run)
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') close()
+    else if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      focus = Math.min(focus + 1, hits.length - 1)
+      render()
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      focus = Math.max(focus - 1, 0)
+      render()
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      pick(focus)
+    } else if (e.key === 'Tab') {
+      e.preventDefault()
+      setMode(mode === 'title' ? 'text' : 'title')
+    }
+  })
+  overlay.addEventListener('mousedown', (e) => {
+    if (e.target === overlay) close()
+  })
+  setMode(mode)
+}

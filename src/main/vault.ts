@@ -1,0 +1,443 @@
+// Der Notizordner ("Vault"): alle Dateioperationen an einem Ort.
+// Bewusst ohne Electron-Abhängigkeit, damit er direkt getestet werden kann.
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync
+} from 'node:fs'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { Document } from 'yaml'
+import {
+  ASSET_DIR,
+  INBOX_DIR,
+  META_DIR,
+  TEMPLATE_DIR,
+  type CreatedNote,
+  type NoteData,
+  type SaveRequest,
+  type SaveResult,
+  type SearchHit,
+  type TreeNode
+} from '../shared/api'
+import { atomicWrite, withRetry } from './atomic'
+import { sanitizeAssetName, sanitizeName, uniqueName } from './filenames'
+import { getStr, localIso, newId, parseNote, serializeNote, setFields } from './frontmatter'
+
+export class VaultError extends Error {}
+
+const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp'])
+const HISTORY_KEEP = 20
+const HISTORY_INTERVAL_MS = 5 * 60_000
+const SCHEMA_VERSION = 1
+
+const DEFAULT_TEMPLATES: Record<string, string> = {
+  Meeting:
+    '---\ntitle: "Meeting {{date}}"\n---\n\n**Teilnehmende:** \n\n## Agenda\n\n- {{cursor}}\n\n## Notizen\n\n## Nächste Schritte\n\n- [ ] \n',
+  Tagesnotiz: '---\ntitle: "{{date}}"\n---\n\n## Fokus heute\n\n- [ ] {{cursor}}\n\n## Notizen\n'
+}
+
+const isMd = (name: string) => name.toLowerCase().endsWith('.md')
+const isHidden = (name: string) => name.startsWith('.') || name === ASSET_DIR
+const key = (abs: string) => abs.toLowerCase()
+const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' })
+
+function stamp(d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
+}
+
+export function fillPlaceholders(text: string, title = ''): string {
+  const d = new Date()
+  const p = (n: number) => String(n).padStart(2, '0')
+  return text
+    .replace(/\{\{date\}\}/g, `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`)
+    .replace(/\{\{time\}\}/g, `${p(d.getHours())}:${p(d.getMinutes())}`)
+    .replace(/\{\{title\}\}/g, title)
+}
+
+export class Vault {
+  readonly root: string
+  /** Letzter Inhalt, den die App gelesen/geschrieben hat – zum Erkennen externer Änderungen. */
+  private known = new Map<string, string>()
+  private lastSnapshot = new Map<string, number>()
+
+  constructor(
+    root: string,
+    private trashFn: (abs: string) => Promise<void>
+  ) {
+    this.root = resolve(root)
+    this.init()
+  }
+
+  private init(): void {
+    mkdirSync(this.root, { recursive: true })
+    mkdirSync(join(this.root, INBOX_DIR), { recursive: true })
+    const tpl = join(this.root, TEMPLATE_DIR)
+    if (!existsSync(tpl)) {
+      mkdirSync(tpl, { recursive: true })
+      for (const [name, text] of Object.entries(DEFAULT_TEMPLATES)) atomicWrite(join(tpl, name + '.md'), text)
+    }
+  }
+
+  // ---------- Pfade ----------
+
+  abs(rel: string): string {
+    const p = resolve(this.root, ...rel.split('/').filter(Boolean))
+    const r = relative(this.root, p)
+    if (r.startsWith('..') || isAbsolute(r)) throw new VaultError('Pfad liegt ausserhalb des Notizordners')
+    return p
+  }
+
+  rel(abs: string): string {
+    return relative(this.root, abs).split(sep).join('/')
+  }
+
+  private rekey(oldAbs: string, newAbs: string): void {
+    const o = key(oldAbs)
+    for (const [k, v] of [...this.known]) {
+      if (k === o || k.startsWith(o + sep)) {
+        this.known.delete(k)
+        this.known.set(key(newAbs) + k.slice(o.length), v)
+      }
+    }
+  }
+
+  // ---------- Baum ----------
+
+  listTree(): TreeNode {
+    return this.walk(this.root, '')
+  }
+
+  private walk(absDir: string, relDir: string): TreeNode {
+    const folders: TreeNode[] = []
+    const notes: TreeNode[] = []
+    for (const e of readdirSync(absDir, { withFileTypes: true })) {
+      if (isHidden(e.name) || e.isSymbolicLink()) continue
+      const rel = relDir ? `${relDir}/${e.name}` : e.name
+      if (e.isDirectory()) folders.push(this.walk(join(absDir, e.name), rel))
+      else if (e.isFile() && isMd(e.name)) notes.push({ type: 'note', name: e.name.slice(0, -3), path: rel })
+    }
+    folders.sort((a, b) => collator.compare(a.name, b.name))
+    notes.sort((a, b) => collator.compare(a.name, b.name))
+    return { type: 'folder', name: relDir ? basename(absDir) : 'Notizen', path: relDir, children: [...folders, ...notes] }
+  }
+
+  /** Alle Notizdateien (absolut), optional inkl. versteckter Ordner wie .templates */
+  private allNotes(dir = this.root, out: string[] = []): string[] {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (isHidden(e.name) || e.isSymbolicLink()) continue
+      const p = join(dir, e.name)
+      if (e.isDirectory()) this.allNotes(p, out)
+      else if (e.isFile() && isMd(e.name)) out.push(p)
+    }
+    return out
+  }
+
+  // ---------- Lesen / Schreiben ----------
+
+  readNote(rel: string): NoteData {
+    const file = this.abs(rel)
+    const text = readFileSync(file, 'utf8')
+    this.known.set(key(file), text)
+    const { doc, body } = parseNote(text)
+    const st = statSync(file)
+    return {
+      path: rel,
+      id: getStr(doc, 'id'),
+      // Leerer Titel bleibt leer (neue Notiz); ohne Titel-Feld (fremde Datei) gilt der Dateiname
+      title: doc.has('title') ? getStr(doc, 'title') : basename(file, extname(file)),
+      created: getStr(doc, 'created') || localIso(st.birthtime),
+      updated: getStr(doc, 'updated') || localIso(st.mtime),
+      body
+    }
+  }
+
+  saveNote(req: SaveRequest): SaveResult {
+    let file = this.abs(req.path)
+    // Datei extern verschoben? Über die feste ID wiederfinden statt eine Kopie anzulegen.
+    if (!existsSync(file) && req.id) {
+      const found = this.findById(req.id)
+      if (found) file = this.abs(found)
+    }
+
+    const existed = existsSync(file)
+    const text = existed ? readFileSync(file, 'utf8') : ''
+    const parsed = existed ? parseNote(text) : { doc: new Document({}), body: '' }
+    const doc = parsed.doc
+    const id = getStr(doc, 'id') || req.id || newId()
+
+    if (
+      existed &&
+      getStr(doc, 'id') &&
+      parsed.body.trimEnd() === req.body.trimEnd() &&
+      getStr(doc, 'title') === req.title
+    ) {
+      return { path: this.rel(file), id, updated: getStr(doc, 'updated') }
+    }
+
+    if (existed) {
+      const prev = this.known.get(key(file))
+      const changedOutside = prev !== undefined && prev !== text
+      if (changedOutside || this.snapshotDue(id)) this.snapshot(id, text)
+    }
+
+    const now = localIso()
+    const fields: Record<string, string | number> = { id, title: req.title }
+    if (!getStr(doc, 'created')) fields.created = existed ? localIso(statSync(file).birthtime) : now
+    fields.updated = now
+    if (!getStr(doc, 'schema')) fields.schema = SCHEMA_VERSION
+    setFields(doc, fields)
+
+    const out = serializeNote(doc, req.body)
+    atomicWrite(file, out)
+    this.known.set(key(file), out)
+    return { path: this.rel(file), id, updated: now }
+  }
+
+  /** Speichert den Titel und benennt die Datei passend um. Gibt den neuen Pfad zurück. */
+  setTitle(rel: string, title: string): string {
+    const note = this.readNote(rel)
+    const saved = this.saveNote({ path: rel, id: note.id, title, body: note.body })
+    const current = this.abs(saved.path)
+    const dir = dirname(current)
+    const name = uniqueName(dir, sanitizeName(title), '.md', basename(current))
+    if (name === basename(current)) return saved.path
+    const target = join(dir, name)
+    withRetry(() => renameSync(current, target))
+    this.rekey(current, target)
+    return this.rel(target)
+  }
+
+  createNote(folderRel: string, template?: string): CreatedNote {
+    const dir = this.abs(folderRel)
+    mkdirSync(dir, { recursive: true })
+    let title = ''
+    let body = ''
+    if (template) {
+      const tplFile = join(this.root, TEMPLATE_DIR, template + '.md')
+      if (existsSync(tplFile)) {
+        const tpl = parseNote(readFileSync(tplFile, 'utf8'))
+        title = fillPlaceholders(getStr(tpl.doc, 'title'))
+        body = fillPlaceholders(tpl.body, title)
+      }
+    }
+    const name = uniqueName(dir, sanitizeName(title || 'Unbenannt'), '.md')
+    const now = localIso()
+    const doc = new Document({
+      id: newId(),
+      title,
+      created: now,
+      updated: now,
+      ...(template ? { template } : {}),
+      schema: SCHEMA_VERSION
+    })
+    const file = join(dir, name)
+    const out = serializeNote(doc, body)
+    atomicWrite(file, out)
+    this.known.set(key(file), out)
+    return { path: this.rel(file), hasCursor: body.includes('{{cursor}}') }
+  }
+
+  // ---------- Ordner / Verschieben / Löschen ----------
+
+  createFolder(parentRel: string, name: string): string {
+    const parent = this.abs(parentRel)
+    const dirName = uniqueName(parent, sanitizeName(name, 'Neuer Ordner'), '')
+    mkdirSync(join(parent, dirName), { recursive: true })
+    return this.rel(join(parent, dirName))
+  }
+
+  renameFolder(rel: string, name: string): string {
+    if (!rel) throw new VaultError('Der Hauptordner kann nicht umbenannt werden')
+    const current = this.abs(rel)
+    const parent = dirname(current)
+    const newName = uniqueName(parent, sanitizeName(name, 'Neuer Ordner'), '', basename(current))
+    if (newName === basename(current)) return rel
+    const target = join(parent, newName)
+    withRetry(() => renameSync(current, target))
+    this.rekey(current, target)
+    return this.rel(target)
+  }
+
+  move(rel: string, targetFolderRel: string): string {
+    if (!rel) throw new VaultError('Der Hauptordner kann nicht verschoben werden')
+    const src = this.abs(rel)
+    const targetDir = this.abs(targetFolderRel)
+    if (dirname(src) === targetDir) return rel
+
+    if (statSync(src).isDirectory()) {
+      const r = relative(src, targetDir)
+      if (r === '' || (!r.startsWith('..') && !isAbsolute(r)))
+        throw new VaultError('Ein Ordner kann nicht in sich selbst verschoben werden')
+      const target = join(targetDir, uniqueName(targetDir, basename(src), ''))
+      withRetry(() => renameSync(src, target))
+      this.rekey(src, target)
+      return this.rel(target)
+    }
+
+    // Notiz: zugehörige Bilder zuerst KOPIEREN, dann Notiz verschieben, dann Originale aufräumen.
+    // Bricht etwas ab, gibt es höchstens doppelte Bilder – nie fehlende.
+    let text = readFileSync(src, 'utf8')
+    const srcAssets = join(dirname(src), ASSET_DIR)
+    const dstAssets = join(targetDir, ASSET_DIR)
+    const toRemove: string[] = []
+    const names = new Set([...text.matchAll(/_assets\/([^)\s"'<>]+)/g)].map((m) => m[1]))
+    for (const name of names) {
+      const from = join(srcAssets, decodeURI(name))
+      if (!existsSync(from)) continue
+      mkdirSync(dstAssets, { recursive: true })
+      const ext = extname(from)
+      const newName = uniqueName(dstAssets, basename(from, ext), ext)
+      copyFileSync(from, join(dstAssets, newName))
+      if (newName !== basename(from)) text = text.split(`_assets/${name}`).join(`_assets/${newName}`)
+      if (!this.assetUsedElsewhere(dirname(src), src, name)) toRemove.push(from)
+    }
+    if (text !== readFileSync(src, 'utf8')) {
+      atomicWrite(src, text)
+      this.known.set(key(src), text)
+    }
+    const target = join(targetDir, uniqueName(targetDir, basename(src), ''))
+    withRetry(() => renameSync(src, target))
+    this.rekey(src, target)
+    for (const f of toRemove) rmSync(f, { force: true })
+    return this.rel(target)
+  }
+
+  private assetUsedElsewhere(dir: string, except: string, assetName: string): boolean {
+    for (const f of readdirSync(dir)) {
+      const p = join(dir, f)
+      if (!isMd(f) || p === except) continue
+      if (readFileSync(p, 'utf8').includes(`_assets/${assetName}`)) return true
+    }
+    return false
+  }
+
+  async trash(rel: string): Promise<void> {
+    if (!rel) throw new VaultError('Der Hauptordner kann nicht gelöscht werden')
+    const p = this.abs(rel)
+    await this.trashFn(p)
+    this.known.delete(key(p))
+  }
+
+  countNotes(folderRel: string): number {
+    return this.allNotes(this.abs(folderRel)).length
+  }
+
+  // ---------- Bilder / Vorlagen ----------
+
+  saveImage(noteRel: string, bytes: Uint8Array, fileName: string): string {
+    let ext = extname(fileName).toLowerCase()
+    if (!IMAGE_EXT.has(ext)) ext = '.png'
+    const dir = join(dirname(this.abs(noteRel)), ASSET_DIR)
+    const base = `${stamp()}-${sanitizeAssetName(basename(fileName, extname(fileName)))}`
+    const name = uniqueName(dir, base, ext)
+    atomicWrite(join(dir, name), bytes)
+    return `${ASSET_DIR}/${name}`
+  }
+
+  listTemplates(): string[] {
+    const dir = join(this.root, TEMPLATE_DIR)
+    if (!existsSync(dir)) return []
+    return readdirSync(dir)
+      .filter(isMd)
+      .map((f) => f.slice(0, -3))
+      .sort((a, b) => collator.compare(a, b))
+  }
+
+  createTemplate(name: string): string {
+    const dir = join(this.root, TEMPLATE_DIR)
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, uniqueName(dir, sanitizeName(name, 'Neue Vorlage'), '.md'))
+    atomicWrite(file, '---\ntitle: "{{date}}"\n---\n\n{{cursor}}\n')
+    return this.rel(file)
+  }
+
+  // ---------- Suche ----------
+
+  search(query: string): SearchHit[] {
+    const q = query.trim().toLowerCase()
+    if (!q) return []
+    const titleHits: SearchHit[] = []
+    const bodyHits: SearchHit[] = []
+    for (const file of this.allNotes()) {
+      let text: string
+      try {
+        text = readFileSync(file, 'utf8')
+      } catch {
+        continue
+      }
+      const { doc, body } = parseNote(text)
+      const title = getStr(doc, 'title') || basename(file, '.md')
+      const inTitle = title.toLowerCase().includes(q) || basename(file).toLowerCase().includes(q)
+      const idx = body.toLowerCase().indexOf(q)
+      if (!inTitle && idx < 0) continue
+      const snippet =
+        idx >= 0
+          ? (idx > 40 ? '…' : '') +
+            body
+              .slice(Math.max(0, idx - 40), idx + 80)
+              .replace(/[#*=>`_~]/g, '')
+              .replace(/\s+/g, ' ')
+              .trim()
+          : ''
+      ;(inTitle ? titleHits : bodyHits).push({ path: this.rel(file), title, snippet })
+    }
+    return [...titleHits, ...bodyHits].slice(0, 50)
+  }
+
+  findById(id: string): string | null {
+    if (!id) return null
+    const re = new RegExp(`^id:\\s*["']?${id.replace(/[^A-Za-z0-9_-]/g, '')}["']?\\s*$`, 'm')
+    for (const file of [...this.allNotes(), ...this.templateFiles()]) {
+      try {
+        const head = readFileSync(file, 'utf8').slice(0, 2000)
+        if (re.test(head)) return this.rel(file)
+      } catch {
+        /* Datei gerade nicht lesbar – weiter */
+      }
+    }
+    return null
+  }
+
+  private templateFiles(): string[] {
+    const dir = join(this.root, TEMPLATE_DIR)
+    return existsSync(dir) ? readdirSync(dir).filter(isMd).map((f) => join(dir, f)) : []
+  }
+
+  // ---------- Externe Änderungen ----------
+
+  /** true, wenn die Datei sich seit dem letzten Lesen/Schreiben durch die App verändert hat. */
+  changedOutside(rel: string): boolean {
+    const file = this.abs(rel)
+    const prev = this.known.get(key(file))
+    if (prev === undefined || !existsSync(file)) return false
+    try {
+      return readFileSync(file, 'utf8') !== prev
+    } catch {
+      return false
+    }
+  }
+
+  // ---------- Versionsverlauf ----------
+
+  private snapshotDue(id: string): boolean {
+    return Date.now() - (this.lastSnapshot.get(id) ?? 0) > HISTORY_INTERVAL_MS
+  }
+
+  private snapshot(id: string, text: string): void {
+    const dir = join(this.root, META_DIR, 'history', id.replace(/[^A-Za-z0-9_-]/g, '') || 'ohne-id')
+    try {
+      atomicWrite(join(dir, `${stamp()}.md`), text)
+      this.lastSnapshot.set(id, Date.now())
+      const files = readdirSync(dir).filter(isMd).sort()
+      for (const f of files.slice(0, Math.max(0, files.length - HISTORY_KEEP))) rmSync(join(dir, f), { force: true })
+    } catch {
+      // Verlauf ist eine Zusatz-Sicherung: ein Fehler hier darf das eigentliche Speichern nie verhindern.
+    }
+  }
+}

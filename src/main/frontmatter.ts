@@ -1,0 +1,68 @@
+// Liest/schreibt den Frontmatter-Block (--- yaml ---) einer Notiz.
+// Wichtig: unbekannte Felder, Reihenfolge und Kommentare bleiben erhalten.
+import { Document, isMap, parseDocument } from 'yaml'
+
+export interface ParsedNote {
+  doc: Document
+  body: string
+  hadFrontmatter: boolean
+}
+
+const FM = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
+
+export function parseNote(text: string): ParsedNote {
+  const clean = text.replace(/^﻿/, '') // BOM von Windows-Editoren
+  const m = FM.exec(clean)
+  if (m) {
+    const doc = parseDocument(m[1])
+    if (doc.errors.length === 0 && (doc.contents === null || isMap(doc.contents))) {
+      return { doc, body: clean.slice(m[0].length).replace(/^\r?\n/, ''), hadFrontmatter: true }
+    }
+  }
+  // Kein oder ungültiges Frontmatter: ganzer Text ist Inhalt, nichts geht verloren.
+  return { doc: new Document({}), body: clean, hadFrontmatter: false }
+}
+
+export function getStr(doc: Document, key: string): string {
+  const v = doc.get(key)
+  if (v === undefined || v === null) return ''
+  if (v instanceof Date) return v.toISOString()
+  return String(v)
+}
+
+export function setFields(doc: Document, fields: Record<string, string | number>): void {
+  if (!doc.contents) doc.contents = doc.createNode({}) as never
+  for (const [k, v] of Object.entries(fields)) doc.set(k, v)
+}
+
+export function serializeNote(doc: Document, body: string): string {
+  const yaml = doc.toString({ lineWidth: 0 }).replace(/\n+$/, '')
+  const cleanBody = body.replace(/^\n+/, '')
+  return `---\n${yaml}\n---\n\n${cleanBody}${cleanBody.endsWith('\n') ? '' : '\n'}`
+}
+
+/** Lokale Zeit mit Zeitzone, z. B. 2026-11-06T14:32:00+01:00 */
+export function localIso(d = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const off = -d.getTimezoneOffset()
+  const sign = off >= 0 ? '+' : '-'
+  return (
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
+    `T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` +
+    `${sign}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`
+  )
+}
+
+/** Sortierbare, eindeutige ID (Zeit + Zufall), ähnlich ULID. */
+export function newId(): string {
+  const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+  let t = Date.now()
+  let time = ''
+  for (let i = 0; i < 10; i++) {
+    time = alphabet[t % 32] + time
+    t = Math.floor(t / 32)
+  }
+  let rand = ''
+  for (let i = 0; i < 10; i++) rand += alphabet[Math.floor(Math.random() * 32)]
+  return time + rand
+}
