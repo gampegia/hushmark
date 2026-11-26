@@ -78,6 +78,11 @@ describe('open', () => {
     expect(tabs.navigate).not.toHaveBeenCalled()
     expect(tabs.open).not.toHaveBeenCalled()
   })
+  it('Öffnen schlägt fehl: Hinweis statt stillem Fehler', async () => {
+    fakeApi.openExternal.mockRejectedValueOnce(new Error('kein Mailprogramm'))
+    await links.open('mailto:a@b.ch', 'Root.md', false)
+    expect(toasts()).toContain('Link konnte nicht geöffnet werden: kein Mailprogramm')
+  })
   it('andere Adressen werden ignoriert', async () => {
     await links.open('file:///C:/x', 'Root.md', false)
     expect(fakeApi.openExternal).not.toHaveBeenCalled()
@@ -135,6 +140,26 @@ describe('edit', () => {
     key('Enter')
     await p
     expect(e.getMarkdown().trim()).toBe('https://example.ch')
+  })
+
+  it('"[[" inzwischen verschwunden (Tab neu geladen): Link am Cursor einfügen, nichts anderes ersetzen', async () => {
+    const e = make('x [[')
+    const p = links.edit(e, 'Root.md', { from: 3, to: 5 })
+    e.commands.setContent('abcd', { contentType: 'markdown' })
+    e.commands.setTextSelection(5)
+    search('todo')
+    await p
+    expect(e.getMarkdown().trim()).toBe('abcd[Meine Aufgaben](Work/Todo.md)')
+  })
+
+  it('"[["-Auslöser: Position nicht ermittelbar, Picker öffnet trotzdem', async () => {
+    const e = make('x [[')
+    e.view.coordsAtPos = () => {
+      throw new Error('kein Layout')
+    }
+    expect(() => links.host(() => 'Root.md').trigger(e, { from: 3, to: 5 })).not.toThrow()
+    await vi.waitFor(() => expect(document.querySelector('.lp-search')).not.toBeNull())
+    key('Escape')
   })
 
   it('Abbruch: "[[" bleibt stehen', async () => {

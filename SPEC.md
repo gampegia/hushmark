@@ -131,7 +131,7 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - Written as standard relative Markdown links (`[Todo](../Work/Todo.md)`). Umlauts stay readable in the `href`. Links from other editors are read too (`<Work/My note.md>`, vault-root paths)
 - Click opens a note in the same tab (web link: browser). `Ctrl+Click` or middle click opens a note in a new tab. One tab per note: if the note is already open, any click switches to it
 - `Alt+←` / `Alt+→` and mouse buttons 4/5 go back / forward within the tab
-- Right-click on a link: open, open in new tab, edit, remove
+- Right-click on a link: open, open in new tab, edit, remove, copy address
 - Links to missing or ambiguous notes are shown dashed and muted
 - Renaming or moving a note or folder rewrites the affected links in other notes (history snapshot first, `updated` unchanged)
 - Future: a command palette will use `Ctrl+Shift+P`

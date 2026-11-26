@@ -34,21 +34,33 @@ export class LinkController {
       open: (href, newTab) => void this.open(href, getPath(), newTab),
       menu: (editor, href, x, y) => this.menu(editor, getPath(), href, x, y),
       trigger: (editor, range) => {
-        const c = editor.view.coordsAtPos(range.to)
-        void this.edit(editor, getPath(), range, { x: c.left, y: c.bottom })
+        // Läuft mitten in der Texteingabe: ein Fehler hier darf das Tippen nicht stören
+        let at: { x: number; y: number } | undefined
+        try {
+          const c = editor.view.coordsAtPos(range.to)
+          at = { x: c.left, y: c.bottom }
+        } catch {
+          at = undefined // Picker in der Mitte
+        }
+        void this.edit(editor, getPath(), range, at)
       }
     }
   }
 
   /** Link öffnen. Ist die Zielnotiz schon offen, wechseln tabs.open/navigate dorthin. */
   async open(href: string, fromPath: string, newTab: boolean): Promise<void> {
-    const t = resolveLink(href, fromPath, this.index)
-    if (t.kind === 'web') await api.openExternal(t.url)
-    else if (t.kind === 'note') {
-      const from = this.tabs.find(fromPath)
-      if (newTab || !from) await this.tabs.open(t.path)
-      else await this.tabs.navigate(from, t.path)
-    } else if (t.kind === 'broken') toast(`Verlinkte Notiz nicht gefunden: ${t.path}`, 'error')
+    try {
+      const t = resolveLink(href, fromPath, this.index)
+      if (t.kind === 'web') await api.openExternal(t.url)
+      else if (t.kind === 'note') {
+        const from = this.tabs.find(fromPath)
+        if (newTab || !from) await this.tabs.open(t.path)
+        else await this.tabs.navigate(from, t.path)
+      } else if (t.kind === 'broken') toast(`Verlinkte Notiz nicht gefunden: ${t.path}`, 'error')
+    } catch (err) {
+      // z. B. kein Mailprogramm für mailto: – nie still scheitern
+      toast(`Link konnte nicht geöffnet werden: ${errorText(err)}`, 'error')
+    }
   }
 
   /**
@@ -80,6 +92,12 @@ export class LinkController {
       const fragment = target?.kind === 'note' && target.path === pick.path ? target.fragment : ''
       link = { href: noteHref(fromPath, pick.path, fragment), text: await this.titleOf(pick.path) }
       if (editor.isDestroyed) return
+    }
+    // Steht dort nicht mehr "[[" (Tab inzwischen neu geladen), nichts Fremdes ersetzen: am Cursor einfügen
+    const { doc } = editor.state
+    if (replace && (replace.to > doc.content.size || doc.textBetween(replace.from, replace.to) !== '[[')) {
+      const { head } = editor.state.selection
+      replace = { from: head, to: head }
     }
     applyLink(editor, link, replace)
     editor.commands.focus()

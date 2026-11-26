@@ -6,7 +6,7 @@ import { LinkController } from './link-controller'
 import { Ribbon } from './ribbon'
 import { openSearch } from './search'
 import { Tabs } from './tabs'
-import { api, showMenu, toast } from './ui'
+import { api, closeMenu, showMenu, toast } from './ui'
 
 const $ = (id: string) => document.getElementById(id)!
 
@@ -158,6 +158,8 @@ document.addEventListener('keydown', (e) => {
   if (e.altKey && !ctrl && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
     e.preventDefault()
     e.stopPropagation()
+    // Ein offenes Link-Menü gehört zur bisherigen Notiz: zuerst schliessen
+    closeMenu()
     void (e.key === 'ArrowLeft' ? tabs.back() : tabs.forward())
     return
   }
@@ -183,6 +185,7 @@ document.addEventListener('mouseup', (e) => {
   if (e.button !== 3 && e.button !== 4) return
   e.preventDefault()
   if (document.querySelector('.overlay')) return
+  closeMenu()
   void (e.button === 3 ? tabs.back() : tabs.forward())
 })
 
