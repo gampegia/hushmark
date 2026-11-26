@@ -128,6 +128,139 @@ describe('applyLinkUpdate', () => {
     expect(tab.editor.getMarkdown().trim()).toBe('[T](../Job/Todo.md)')
   })
 
+  it('relink: Speichern während eines langsamen Aufrufs schreibt die neuen Links (Notiz mit ID)', async () => {
+    note('Inbox/Idee.md', '[T](../Work/Todo.md) Ende')
+    tabs.noteIndex = () => createNoteIndex(['Inbox/Idee.md', 'Work/Todo.md'])
+    const tab = (await tabs.open('Inbox/Idee.md'))!
+    let finish!: (r: LinkUpdateResult) => void
+    const relinking = tabs.relink(() => new Promise((res) => (finish = res)))
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+
+    // Während der Vault umbenennt: weitertippen, und der Speicher-Timer läuft ab
+    tab.editor.chain().focus('end').insertContent('!').run()
+    void tabs.save(tab)
+    await new Promise((r) => setTimeout(r, 0))
+    note('Inbox/Idee.md', '[T](../Job/Todo.md) Ende') // vom Vault umgeschrieben
+    finish({ ...rename('Work', 'Job'), rewritten: ['Inbox/Idee.md'] })
+    await relinking
+    await vi.waitFor(() => expect(tab.dirty).toBe(false))
+    await tab.queue
+
+    expect(tab.editor.getMarkdown().trim()).toBe('[T](../Job/Todo.md) Ende!')
+    const bodies = fakeApi.saveNote.mock.calls.map((c) => (c[0] as { body: string }).body)
+    expect(bodies.some((b) => b.includes('Work/Todo.md'))).toBe(false)
+    expect(bodies.at(-1)).toContain('[T](../Job/Todo.md) Ende!')
+  })
+
+  it('relink: Speichern während des Verschiebens setzt den Pfad nicht zurück (Notiz ohne ID)', async () => {
+    notes.set('Work/Fremd.md', { path: 'Work/Fremd.md', id: '', title: 'Fremd', created: '', updated: '', body: 'Text' })
+    tabs.noteIndex = () => createNoteIndex(['Work/Fremd.md'])
+    const tab = (await tabs.open('Work/Fremd.md'))!
+    let finish!: (r: LinkUpdateResult) => void
+    const relinking = tabs.relink(() => new Promise((res) => (finish = res)))
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+
+    // Antwort des Speicherns kommt erst nach dem Verschieben (der Vault arbeitet der Reihe nach)
+    let saved: (() => void) | undefined
+    fakeApi.saveNote.mockImplementationOnce(
+      (req: { path: string; id: string }) => new Promise((res) => (saved = () => res({ path: req.path, id: req.id, updated: '' })))
+    )
+    tab.editor.chain().focus('end').insertContent('!').run()
+    void tabs.save(tab)
+    await new Promise((r) => setTimeout(r, 0))
+    finish(rename('Work/Fremd.md', 'Job/Fremd.md'))
+    await relinking
+    await vi.waitFor(() => expect(saved).toBeTypeOf('function'))
+    saved!()
+    await vi.waitFor(() => expect(tab.dirty).toBe(false))
+    await tab.queue
+
+    expect(tab.path).toBe('Job/Fremd.md')
+    const paths = fakeApi.saveNote.mock.calls.map((c) => (c[0] as { path: string }).path)
+    expect(paths).toEqual(['Job/Fremd.md'])
+  })
+
+  it('Umbenennen über den Titel hält die anderen Tabs an: ihr Speichern schreibt die neuen Links', async () => {
+    note('Work/Todo.md', 'Text', 'Todo')
+    note('Inbox/Idee.md', '[Todo](../Work/Todo.md) Ende')
+    tabs.noteIndex = () => createNoteIndex(['Work/Todo.md', 'Inbox/Idee.md'])
+    const other = (await tabs.open('Inbox/Idee.md'))!
+    const tab = (await tabs.open('Work/Todo.md'))!
+    let finish!: (r: LinkUpdateResult) => void
+    fakeApi.setTitle.mockImplementationOnce(() => new Promise((res) => (finish = res)))
+    tab.titleInput.value = 'Aufgaben'
+    tab.titleInput.dispatchEvent(new Event('input'))
+    const committing = tabs.commitTitle(tab)
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+
+    // Im anderen Tab weitertippen, sein Speicher-Timer läuft ab, während der Vault umbenennt
+    other.editor.chain().focus('end').insertContent('!').run()
+    void tabs.save(other)
+    await new Promise((r) => setTimeout(r, 0))
+    note('Inbox/Idee.md', '[Aufgaben](../Work/Aufgaben.md) Ende')
+    finish({
+      path: 'Work/Aufgaben.md',
+      change: { moves: [{ from: 'Work/Todo.md', to: 'Work/Aufgaben.md' }], title: { path: 'Work/Todo.md', from: 'Todo', to: 'Aufgaben' } },
+      rewritten: ['Inbox/Idee.md'],
+      failed: []
+    })
+    await committing
+    await vi.waitFor(() => expect(other.dirty).toBe(false))
+    await other.queue
+
+    expect(other.editor.getMarkdown().trim()).toBe('[Aufgaben](../Work/Aufgaben.md) Ende!')
+    const bodies = fakeApi.saveNote.mock.calls
+      .map((c) => c[0] as { path: string; body: string })
+      .filter((c) => c.path === 'Inbox/Idee.md')
+      .map((c) => c.body)
+    expect(bodies.some((b) => b.includes('Work/Todo.md'))).toBe(false)
+  })
+
+  it('Umbenennen über den Titel und Verschieben im Explorer gleichzeitig: beide laufen nacheinander durch', async () => {
+    note('Work/Todo.md', 'Text', 'Todo')
+    note('Inbox/Idee.md', 'Idee')
+    const other = (await tabs.open('Inbox/Idee.md'))!
+    const tab = (await tabs.open('Work/Todo.md'))!
+    let finish!: (r: LinkUpdateResult) => void
+    fakeApi.setTitle.mockImplementationOnce(() => new Promise((res) => (finish = res)))
+    tab.titleInput.value = 'Aufgaben'
+    tab.titleInput.dispatchEvent(new Event('input'))
+    const committing = tabs.commitTitle(tab)
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    const moveFn = vi.fn(async () => rename('Inbox/Idee.md', 'Idee.md'))
+    const moving = tabs.relink(moveFn)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(moveFn).not.toHaveBeenCalled() // wartet auf das Umbenennen
+    finish(rename('Work/Todo.md', 'Work/Aufgaben.md'))
+    await committing
+    await moving
+    expect(tab.path).toBe('Work/Aufgaben.md')
+    expect(other.path).toBe('Idee.md')
+  })
+
+  it('sauber beim Umbenennen, dann bearbeitet, bevor das Neuladen dran ist: im Speicher umschreiben', async () => {
+    note('Inbox/Idee.md', '[T](../Work/Todo.md) Ende')
+    tabs.noteIndex = () => createNoteIndex(['Inbox/Idee.md', 'Work/Todo.md'])
+    const tab = (await tabs.open('Inbox/Idee.md'))!
+    // Ein Speichern läuft noch (dirty ist schon false): das Neuladen reiht sich dahinter ein
+    tab.editor.chain().focus('end').insertContent(' a').run()
+    let saved: (() => void) | undefined
+    fakeApi.saveNote.mockImplementationOnce(
+      (req: { path: string; id: string }) => new Promise((res) => (saved = () => res({ path: req.path, id: req.id, updated: '' })))
+    )
+    const saving = tabs.save(tab)
+    await vi.waitFor(() => expect(saved).toBeTypeOf('function'))
+    note('Inbox/Idee.md', '[T](../Job/Todo.md) Ende a')
+    tabs.applyLinkUpdate({ ...rename('Work', 'Job'), rewritten: ['Inbox/Idee.md'] })
+    tab.editor.chain().focus('end').insertContent('!').run()
+    saved!()
+    await saving
+    await tab.queue
+
+    expect(tab.dirty).toBe(true)
+    expect(tab.editor.getMarkdown().trim()).toBe('[T](../Job/Todo.md) Ende a!')
+  })
+
   it('Link-Host wird mit dem aktuellen Pfad des Tabs verbunden', async () => {
     note('a.md', '[x](b.md)')
     let getPath: (() => string) | undefined

@@ -67,6 +67,8 @@ export class Tabs {
   noteIndex: () => NoteIndex = () => createNoteIndex([])
   /** Link-Anbindung für neue Editoren (setzt main.ts mit dem LinkController) */
   linkHost: ((getPath: () => string) => EditorLinkHost) | null = null
+  /** Umbenennen/Verschieben/Löschen laufen nacheinander, nie gleichzeitig (siehe exclusive) */
+  private exclusiveQueue: Promise<unknown> = Promise.resolve()
 
   constructor(
     private tabbar: HTMLElement,
@@ -377,31 +379,38 @@ export class Tabs {
     }
   }
 
-  /** Titel übernehmen: speichern + Datei passend umbenennen */
+  /** Titel übernehmen: speichern + Datei passend umbenennen. Unverändert: sofort fertig. */
   commitTitle(tab: Tab): Promise<void> {
-    return this.enqueue(tab, async () => {
-      if (!this.tabs.includes(tab)) return
-      const title = tab.titleInput.value.trim()
-      if (title === tab.savedTitle) return
-      await this.saveInQueue(tab)
-      if (isTemplatePath(tab.path)) {
-        tab.savedTitle = title
-        return
-      }
-      try {
-        // Andere Tabs zuerst speichern: das Umbenennen kann Links in jeder Notiz umschreiben.
-        // Nicht runExclusive: das würde auf die eigene, gerade laufende Warteschlange warten.
-        await Promise.all(this.tabs.filter((t) => t !== tab).map((t) => this.save(t)))
-        const index = this.noteIndex() // vor dem Aufruf festhalten, siehe relink
-        const r = await api.setTitle(tab.path, title, tab.savedTitle)
-        tab.savedTitle = title
-        this.renderTabLabel(tab)
-        // tab.path wird erst hier angepasst (renamePath): zum Umschreiben braucht es den alten Pfad
-        this.applyLinkUpdate(r, index)
-      } catch (err) {
-        toast(`Umbenennen fehlgeschlagen: ${errorText(err)}`, 'error')
-      }
-    })
+    if (tab.titleInput.value.trim() === tab.savedTitle) return Promise.resolve()
+    // Erst die Sperre, dann die eigene Warteschlange: so kann kein relink auf diesen Tab warten,
+    // während dieser auf die Sperre wartet (Verklemmung).
+    return this.exclusive(() =>
+      this.enqueue(tab, async () => {
+        if (!this.tabs.includes(tab)) return
+        const title = tab.titleInput.value.trim()
+        if (title === tab.savedTitle) return
+        await this.saveInQueue(tab)
+        if (isTemplatePath(tab.path)) {
+          tab.savedTitle = title
+          return
+        }
+        // Die anderen Tabs anhalten: das Umbenennen kann Links in jeder Notiz umschreiben (siehe holdQueues).
+        // Die eigene Warteschlange ist schon belegt (diese Aufgabe).
+        const release = await this.holdQueues(this.tabs.filter((t) => t !== tab))
+        try {
+          const index = this.noteIndex() // vor dem Aufruf festhalten, siehe relink
+          const r = await api.setTitle(tab.path, title, tab.savedTitle)
+          tab.savedTitle = title
+          this.renderTabLabel(tab)
+          // tab.path wird erst hier angepasst (renamePath): zum Umschreiben braucht es den alten Pfad
+          this.applyLinkUpdate(r, index)
+        } catch (err) {
+          toast(`Umbenennen fehlgeschlagen: ${errorText(err)}`, 'error')
+        } finally {
+          release()
+        }
+      })
+    )
   }
 
   /** Speichern innerhalb einer bereits laufenden Warteschlangen-Aufgabe */
@@ -421,25 +430,60 @@ export class Tabs {
     this.renderMeta(tab)
   }
 
-  /** Führt eine Dateioperation aus, nachdem alle Tabs gespeichert sind und keine andere läuft
-   *  (Umbenennen/Verschieben kann Links in jeder Notiz umschreiben). */
-  async runExclusive<T>(fn: () => Promise<T>): Promise<T> {
-    await Promise.all(this.tabs.map((t) => this.save(t)))
-    await Promise.all(this.tabs.map((t) => t.queue))
-    return fn()
+  /** Globale Sperre: Dateioperationen, die Links in jeder Notiz umschreiben können, laufen nacheinander. */
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.exclusiveQueue.then(fn, fn)
+    this.exclusiveQueue = run.catch(() => undefined)
+    return run
   }
 
-  /** Umbenennen/Verschieben exklusiv ausführen, danach Pfade und Links in offenen Tabs nachziehen.
+  /**
+   * Warteschlangen der Tabs anhalten: zuerst wird jeder Tab gespeichert, dann wartet seine Warteschlange,
+   * bis release() aufgerufen wird. Ein Speichern, das währenddessen fällig wird, reiht sich dahinter ein und
+   * schreibt erst danach – mit neuem Pfad und (über applyLinkUpdate) umgeschriebenen Links.
+   * Löst auf, sobald alle Tabs angehalten sind. release() immer aufrufen (finally)!
+   */
+  private async holdQueues(tabs: Tab[]): Promise<() => void> {
+    let release!: () => void
+    const gate = new Promise<void>((res) => (release = res))
+    await Promise.all(
+      tabs.map((t) => {
+        void this.save(t)
+        return new Promise<void>((held) => {
+          void this.enqueue(t, () => {
+            held()
+            return gate
+          })
+        })
+      })
+    )
+    return release
+  }
+
+  /** Führt eine Dateioperation aus, nachdem alle Tabs gespeichert sind; währenddessen speichert kein Tab
+   *  (Umbenennen/Verschieben kann Links in jeder Notiz umschreiben). */
+  runExclusive<T>(fn: () => Promise<T>): Promise<T> {
+    return this.exclusive(async () => {
+      const release = await this.holdQueues(this.tabs)
+      try {
+        return await fn()
+      } finally {
+        release()
+      }
+    })
+  }
+
+  /** Umbenennen/Verschieben exklusiv ausführen, danach Pfade und Links in offenen Tabs nachziehen –
+   *  noch während die Tabs angehalten sind, damit kein Speichern alte Links oder den alten Pfad schreibt.
    *  Der Notiz-Index wird VOR dem Aufruf festgehalten: der Datei-Watcher kann den Baum (und damit den
    *  Index) schon während des Aufrufs neu laden, das Umschreiben braucht aber die alten Pfade. */
-  async relink(fn: () => Promise<LinkUpdateResult>): Promise<LinkUpdateResult> {
-    let index!: NoteIndex
-    const r = await this.runExclusive(() => {
-      index = this.noteIndex()
-      return fn()
+  relink(fn: () => Promise<LinkUpdateResult>): Promise<LinkUpdateResult> {
+    return this.runExclusive(async () => {
+      const index = this.noteIndex()
+      const r = await fn()
+      this.applyLinkUpdate(r, index)
+      return r
     })
-    this.applyLinkUpdate(r, index)
-    return r
   }
 
   /** Nach Umbenennen/Verschieben: Pfade und Verlauf der offenen Tabs anpassen */
@@ -478,9 +522,12 @@ export class Tabs {
       const reload = r.rewritten.includes(tab.path)
       void this.enqueue(tab, async () => {
         if (!this.tabs.includes(tab)) return
-        // Inzwischen bearbeitet: der Inhalt stammt noch von vor dem Umbenennen, also im Speicher umschreiben
+        // Inzwischen bearbeitet (auch während des Einlesens): der Inhalt stammt noch von vor dem
+        // Umbenennen, also im Speicher umschreiben
+        if (!tab.dirty && reload) await this.reloadTab(tab)
         if (tab.dirty) this.rewriteInMemory(tab, oldPath, plan)
-        else if (reload) await this.reloadTab(tab)
+      }).catch(() => {
+        // Notiz inzwischen gelöscht oder nicht lesbar: reconcile markiert den Tab als fehlend
       })
     }
   }
@@ -527,6 +574,8 @@ export class Tabs {
   /** Datei neu einlesen und anzeigen. Nur für Tabs ohne ungespeicherte Änderungen, innerhalb der Warteschlange. */
   private async reloadTab(tab: Tab): Promise<void> {
     const n = await api.readNote(tab.path)
+    // Während des Einlesens weitergetippt: nichts überschreiben
+    if (tab.dirty) return
     if (n.body.trimEnd() === tab.editor.getMarkdown().trimEnd() && n.title === tab.titleInput.value.trim()) return
     this.replaceContent(tab, n.body)
     tab.titleInput.value = n.title
