@@ -361,6 +361,44 @@ describe('navigate / back / forward', () => {
     expect(tab.editor.getMarkdown()).toContain('Text A mehr')
   })
 
+  it('Zurück mit noch nicht übernommenem Titel: Datei wird zuerst umbenannt, Links nachgezogen', async () => {
+    note('Inbox/Idee.md', '[b](../b.md) Ende')
+    const tab = (await tabs.open('a.md'))!
+    const other = (await tabs.open('Inbox/Idee.md', { background: true }))!
+    tabs.activate(tab)
+    tabs.noteIndex = () => createNoteIndex(['a.md', 'b.md', 'Inbox/Idee.md'])
+    await tabs.navigate(tab, 'b.md')
+    fakeApi.setTitle.mockImplementationOnce(async () => ({
+      path: 'c.md',
+      change: { moves: [{ from: 'b.md', to: 'c.md' }], title: { path: 'b.md', from: 'b', to: 'c' } },
+      rewritten: ['Inbox/Idee.md'],
+      failed: []
+    }))
+    note('Inbox/Idee.md', '[c](../c.md) Ende')
+    // Neuer Titel getippt, Fokus bleibt im Titelfeld (Zurück-Pfeil, Alt+←): kein blur
+    tab.titleInput.value = 'c'
+    tab.titleInput.dispatchEvent(new Event('input'))
+    await tabs.back()
+    await other.queue
+
+    expect(fakeApi.setTitle).toHaveBeenCalledWith('b.md', 'c', 'b')
+    expect(tab.path).toBe('a.md')
+    expect(tab.history.peekForward()).toBe('c.md')
+    expect(other.editor.getMarkdown().trim()).toBe('[c](../c.md) Ende')
+  })
+
+  it('Zurück, aber das Umbenennen schlägt fehl: Notiz bleibt offen', async () => {
+    const tab = (await tabs.open('a.md'))!
+    await tabs.navigate(tab, 'b.md')
+    fakeApi.setTitle.mockRejectedValueOnce(new Error('gesperrt'))
+    tab.titleInput.value = 'c'
+    tab.titleInput.dispatchEvent(new Event('input'))
+    await tabs.back()
+    expect(tab.path).toBe('b.md')
+    expect(tab.titleInput.value).toBe('c')
+    expect(document.body.textContent).toContain('Umbenennen fehlgeschlagen: gesperrt')
+  })
+
   it('in anderem Tab offene Notiz: dorthin wechseln, Verlauf bleibt', async () => {
     const a = (await tabs.open('a.md'))!
     const b = (await tabs.open('b.md'))!

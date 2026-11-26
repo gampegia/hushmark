@@ -215,7 +215,7 @@ export class Tabs {
       this.activate(open)
       return Promise.resolve()
     }
-    return this.enqueue(tab, async () => {
+    const task = async (): Promise<void> => {
       if (!this.tabs.includes(tab)) return
       const saved = async (): Promise<boolean> => {
         try {
@@ -256,7 +256,19 @@ export class Tabs {
         this.onActiveChange(tab)
       }
       this.onPathsChanged()
-    })
+    }
+    // Neuer Titel noch nicht übernommen (der Fokus blieb im Titelfeld, z. B. Zurück-Pfeil oder Alt+←):
+    // zuerst umbenennen, sonst passen Dateiname und Links nicht mehr zum Titel
+    if (tab.titleInput.value.trim() !== tab.savedTitle) {
+      return this.commitTitle(tab)
+        .catch(() => undefined)
+        .then(() => {
+          // Umbenennen fehlgeschlagen (Hinweis kam schon): hierbleiben, der Titel wird beim Verlassen erneut übernommen
+          if (this.tabs.includes(tab) && tab.titleInput.value.trim() !== tab.savedTitle) return
+          return this.enqueue(tab, task)
+        })
+    }
+    return this.enqueue(tab, task)
   }
 
   async back(): Promise<void> {
@@ -389,7 +401,15 @@ export class Tabs {
         if (!this.tabs.includes(tab)) return
         const title = tab.titleInput.value.trim()
         if (title === tab.savedTitle) return
-        await this.saveInQueue(tab)
+        try {
+          await this.saveInQueue(tab)
+        } catch (err) {
+          // Änderungen bleiben ungespeichert markiert und werden erneut gespeichert; umbenannt wird später
+          tab.dirty = true
+          toast(`Speichern fehlgeschlagen: ${errorText(err)}`, 'error')
+          this.markDirty(tab)
+          return
+        }
         if (isTemplatePath(tab.path)) {
           tab.savedTitle = title
           return
