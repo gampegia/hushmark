@@ -75,3 +75,11 @@ it('matchNotes: alle Begriffe, Gross/Klein egal, Limit', () => {
   expect(matchNotes(notes, '', 5)).toHaveLength(2)
   expect(matchNotes(notes, 'work', 1)).toHaveLength(1)
 })
+it('Titel: einfügen ohne, bearbeiten mit bisherigem Ziel', async () => {
+  const p = openLinkPicker({ tree })
+  expect(q('.lp-title').textContent).toBe('Link einfügen')
+  key(q('.lp-search'), 'Escape'); await p
+  const e = openLinkPicker({ tree, current: { kind: 'web', url: 'https://a.ch' } })
+  expect(q('.lp-title').textContent).toBe('Link bearbeiten')
+  key(q('.lp-search'), 'Escape'); await e
+})

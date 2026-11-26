@@ -69,7 +69,8 @@ function scanLinks(doc: PMNode, kind: (href: string) => LinkKind): DecorationSet
     if (href == null) return
     let k = cache.get(href)
     if (k === undefined) cache.set(href, (k = kind(href)))
-    decos.push(Decoration.inline(pos, pos + node.nodeSize, { class: 'link-' + k }))
+    const attrs = k === 'broken' ? { class: 'link-broken', title: 'Verlinkte Notiz nicht gefunden' } : { class: 'link-' + k }
+    decos.push(Decoration.inline(pos, pos + node.nodeSize, attrs))
   })
   return DecorationSet.create(doc, decos)
 }

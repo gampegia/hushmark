@@ -31,15 +31,15 @@ export function openLinkPicker(opts: LinkPickerOptions): Promise<LinkPick | null
     const { tree, current, at } = opts
     const overlay = el('div', 'overlay')
     const box = el('div', 'link-picker')
-    box.append(el('h3', 'lp-title', 'Link einfügen'))
+    box.append(el('h3', 'lp-title', current ? 'Link bearbeiten' : 'Link einfügen'))
     const head = el('div', 'lp-head')
-    head.innerHTML = `<span class="ico">${icon('search', 16)}</span>`
+    head.innerHTML = `<span class="ico">${icon('search', 14)}</span>`
     const search = el('input', 'lp-search')
     search.placeholder = 'Notiz suchen …'
     head.append(search)
     const list = el('div', 'lp-list')
     const webRow = el('div', 'lp-webrow')
-    const webLabel = el('label', 'lp-weblabel', `<span class="ico">${icon('globe', 15)}</span>Webadresse`)
+    const webLabel = el('label', 'lp-weblabel', `<span class="ico">${icon('globe', 14)}</span>Webadresse`)
     const web = el('input', 'lp-web')
     web.placeholder = 'https://…'
     webLabel.append(web)

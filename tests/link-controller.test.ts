@@ -148,13 +148,16 @@ describe('edit', () => {
 })
 
 describe('menu', () => {
-  const labels = () => [...document.querySelectorAll('.menu-item')].map((b) => b.textContent?.trim())
-  const click = (label: string) => [...document.querySelectorAll<HTMLElement>('.menu-item')].find((b) => b.textContent?.trim() === label)!.click()
+  // Beschriftung ohne Kürzel-Hinweis (zweites span)
+  const label = (b: Element) => b.querySelector('span:nth-child(2)')?.textContent
+  const labels = () => [...document.querySelectorAll('.menu-item')].map(label)
+  const click = (l: string) => [...document.querySelectorAll<HTMLElement>('.menu-item')].find((b) => label(b) === l)!.click()
 
   it('zeigt die fünf Einträge', () => {
     const e = make('[T](Work/Todo.md)')
     links.host(() => 'Root.md').menu(e, 'Work/Todo.md', 10, 10)
     expect(labels()).toEqual(['Öffnen', 'In neuem Tab öffnen', 'Link bearbeiten', 'Link entfernen', 'Adresse kopieren'])
+    expect(document.querySelector('.menu-hint')?.textContent).toBe('Ctrl+Klick')
   })
 
   it('Öffnen / In neuem Tab öffnen', () => {

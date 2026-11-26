@@ -99,7 +99,7 @@ export class LinkController {
   private menu(editor: Editor, fromPath: string, href: string, x: number, y: number): void {
     showMenu(x, y, [
       { label: 'Öffnen', action: () => void this.open(href, fromPath, false) },
-      { label: 'In neuem Tab öffnen', action: () => void this.open(href, fromPath, true) },
+      { label: 'In neuem Tab öffnen', hint: 'Ctrl+Klick', action: () => void this.open(href, fromPath, true) },
       { separator: true },
       { label: 'Link bearbeiten', action: () => void this.edit(editor, fromPath, undefined, { x, y }) },
       {

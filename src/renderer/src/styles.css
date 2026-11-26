@@ -187,8 +187,11 @@ kbd {
   font-weight: 600; font-size: 13px;
 }
 .rb:hover { background: var(--bg-hover); color: var(--text); }
+.rb { transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1); }
+.rb:active { transform: scale(0.97); }
 .rb.on { background: var(--accent-soft); color: var(--accent); }
 .rb:disabled { opacity: .35; pointer-events: none; }
+.rb:focus-visible, .menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .rb-sep { width: 1px; height: 20px; background: var(--border); margin: 0 6px; }
 .rb-spacer { flex: 1; }
 .save-status { font-size: 12px; color: var(--text-faint); display: inline-flex; align-items: center; gap: 4px; }
@@ -228,6 +231,7 @@ kbd {
 .tiptap h4 { font-size: 1em; font-weight: 650; }
 .tiptap > :first-child { margin-top: 0; }
 .tiptap a { color: var(--accent); text-decoration: underline; text-decoration-color: rgba(59, 111, 224, 0.35); text-underline-offset: 2px; cursor: pointer; }
+.tiptap a:hover { text-decoration-color: currentColor; }
 /* Kaputter Notiz-Link: Klasse sitzt auf einem <span> im <a> (ProseMirror-Decoration) */
 .tiptap a:has(.link-broken) { color: var(--text-muted); text-decoration-style: dashed; text-decoration-color: var(--text-faint); }
 .tiptap mark { background: var(--highlight); color: inherit; border-radius: 3px; padding: 0 2px; }
@@ -267,6 +271,7 @@ kbd {
   padding: 6px 10px; border-radius: var(--radius-sm); font-size: 13px;
 }
 .menu-item:hover, .menu-item.focus { background: var(--bg-hover); }
+.menu-item:active { background: var(--bg-active); }
 .menu-item.danger { color: var(--danger); }
 .menu-item .menu-ico { color: var(--text-faint); display: inline-flex; }
 .menu-item .menu-hint { margin-left: auto; color: var(--text-faint); font-size: 12px; }
@@ -336,20 +341,24 @@ kbd {
   background: var(--bg); border-radius: 12px; box-shadow: var(--shadow-md);
   overflow: hidden;
 }
+/* Öffnet per Ctrl+K oder "[[" viele Male am Tag: ohne Einblenden, sofort da (Schliessen ist ebenfalls sofort) */
+.overlay:has(.link-picker) { animation: none; }
 .overlay.anchored { padding-top: 0; }
 .overlay.anchored .link-picker { position: fixed; }
-.lp-title { margin: 0; padding: 14px 16px 4px; font-family: var(--font-display); font-size: 15px; font-weight: 600; }
-.lp-head { display: flex; align-items: center; gap: 10px; padding: 6px 14px 8px; border-bottom: 1px solid var(--border); }
+.lp-title { margin: 0; padding: 14px 16px 2px; font-family: var(--font-display); font-size: 15px; font-weight: 600; }
+.lp-head { display: flex; align-items: center; gap: 8px; padding: 6px 16px 8px; border-bottom: 1px solid var(--border); }
 .lp-head .ico, .lp-row .ico, .lp-weblabel .ico { color: var(--text-faint); display: inline-flex; }
+.lp-head:focus-within .ico { color: var(--accent); }
 .lp-search { border: none; outline: none; font: inherit; font-size: 14px; padding: 6px 0; flex: 1; background: transparent; }
 .lp-list { max-height: 40vh; overflow-y: auto; padding: 6px; }
 .lp-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--radius-sm); cursor: pointer; }
 .lp-row.focus, .lp-row:hover { background: var(--bg-hover); }
-.lp-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-row:active { background: var(--bg-active); }
+.lp-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-row.folder .lp-name { font-weight: 500; }
-.lp-hint { color: var(--text-faint); font-size: 12px; margin-left: auto; white-space: nowrap; }
+.lp-hint { color: var(--text-faint); font-size: 12px; margin-left: auto; flex-shrink: 0; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-empty { padding: 14px; text-align: center; color: var(--text-faint); }
-.lp-webrow { border-top: 1px solid var(--border); padding: 10px 14px; }
+.lp-webrow { border-top: 1px solid var(--border); padding: 10px 16px 12px; }
 .lp-weblabel { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 13px; }
 .lp-web {
   flex: 1; min-width: 0; font: inherit; font-size: 14px; color: var(--text);

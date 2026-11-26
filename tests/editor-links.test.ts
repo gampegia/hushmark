@@ -30,6 +30,7 @@ describe('Link-Darstellung', () => {
     const { e, el } = make('[a](ok.md) [b](gone.md)', { linkKind: (h) => (h === gone ? 'broken' : 'note') })
     expect(broken(el)).toEqual(['b'])
     expect(el.querySelector('a:has(.link-broken)')?.textContent).toBe('b')
+    expect(el.querySelector('.link-broken')?.getAttribute('title')).toBe('Verlinkte Notiz nicht gefunden')
     gone = 'ok.md'
     refreshLinkStyles(e)
     expect(broken(el)).toEqual(['a'])
