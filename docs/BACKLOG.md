@@ -7,14 +7,19 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 
 | # | Item | Status | Branch | Spec / plan |
 |---|---|---|---|---|
-| F1 | Note links: link picker (tree + search + web URL), `[[` trigger, click opens, Ctrl+click new tab, back/forward, links survive rename/move | spec | `feature/note-links` | [spec](superpowers/specs/2026-11-26-note-links-design.md) |
+| F2 | Quick capture / dump lists: capture window on `Ctrl+Alt+N`, lists marked by `dump:` frontmatter, checked entries move to "Erledigt" | spec | `feature/quick-capture` | [spec](superpowers/specs/2026-11-28-quick-capture-design.md) |
 
 ## Next (requested by the user)
 
 | # | Item | Notes |
 |---|---|---|
-| F2 | Quick capture / dump lists | Global shortcut opens a small text field even when the window is hidden; `Enter` saves one bullet and closes it; Hushmark does not come to the front. Choose the target list (global default or per project, stored in the project folder) with Tab / arrow keys. Entries can be checked off. Replaces or complements today's `Ctrl+Alt+N`. |
 | F3 | Render most standard Markdown | Not every element needs a toolbar button. Candidates: footnotes, code syntax highlighting, math, sub/superscript, callouts; check what is missing today. |
+
+## Done
+
+| # | Item | PR |
+|---|---|---|
+| F1 | Note links | [#2](https://github.com/gampegia/hushmark/pull/2) |
 
 ## Later (agreed ideas)
 
@@ -25,6 +30,14 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 | L3 | Command palette (`Ctrl+Shift+P`) | Search and run every action from the keyboard. `Ctrl+K` stays the link picker (F1). |
 | L4 | Slash commands (`/`) | Insert heading, table, link, checklist … while typing. |
 | L5 | Claude integration (subscription, no API key) | Stage 1: a Claude Code skill that knows the vault conventions (Claude Code already reads/edits plain `.md`). Stage 2: a local MCP server shipped with Hushmark (search, read, append to dump lists, tidy up) for Claude Desktop and Claude Code. claude.ai web/mobile would need a public remote MCP server, so not planned. |
+
+## Follow-ups from F1 (not blocking)
+
+- Links from other editors in reference style or `<…>` form are normalised on save (pre-existing; fits F3).
+- Link scanner edge cases: indented code blocks, nested links, unbalanced `[` performance.
+- A tab opened during a slow rename is not held by the save gate.
+- No "changed outside" toast when typing during an external-change reload.
+- e2e window takes focus; stray OS keystrokes can make it flaky (`showInactive()` in test mode).
 
 ## Ideas (not yet agreed)
 
