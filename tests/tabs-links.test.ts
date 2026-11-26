@@ -102,6 +102,30 @@ describe('applyLinkUpdate', () => {
     expect(tab.editor.getMarkdown().trim()).toBe('[T](../Job/Todo.md)')
   })
 
+  it('Rückgängig nach dem Umbenennen holt die alten Links nicht zurück (sauberer Tab)', async () => {
+    note('Inbox/Idee.md', '[T](../Work/Todo.md)')
+    tabs.noteIndex = () => createNoteIndex(['Inbox/Idee.md', 'Work/Todo.md'])
+    const tab = (await tabs.open('Inbox/Idee.md'))!
+    note('Inbox/Idee.md', '[T](../Job/Todo.md)')
+    tabs.applyLinkUpdate({ ...rename('Work', 'Job'), rewritten: ['Inbox/Idee.md'] })
+    await tab.queue
+    tab.editor.commands.undo()
+    expect(tab.editor.getMarkdown().trim()).toBe('[T](../Job/Todo.md)')
+    expect(tab.dirty).toBe(false)
+  })
+
+  it('Rückgängig nach dem Umbenennen holt die alten Links nicht zurück (ungespeicherter Tab)', async () => {
+    note('Inbox/Idee.md', '[T](../Work/Todo.md)')
+    tabs.noteIndex = () => createNoteIndex(['Inbox/Idee.md', 'Work/Todo.md'])
+    const tab = (await tabs.open('Inbox/Idee.md'))!
+    tab.titleInput.value = 'Idee x'
+    tab.titleInput.dispatchEvent(new Event('input'))
+    tabs.applyLinkUpdate(rename('Work', 'Job'))
+    await tab.queue
+    tab.editor.commands.undo()
+    expect(tab.editor.getMarkdown().trim()).toBe('[T](../Job/Todo.md)')
+  })
+
   it('Ordner umbenennen passt Pfade und Verlauf aller Tabs an', async () => {
     note('Work/a.md', 'a')
     note('Work/b.md', 'b')

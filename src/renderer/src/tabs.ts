@@ -540,10 +540,12 @@ export class Tabs {
     this.markDirty(tab)
   }
 
-  /** Inhalt ersetzen, Cursor/Auswahl so gut wie möglich behalten */
+  /** Inhalt ersetzen, Cursor/Auswahl so gut wie möglich behalten. Nicht im Rückgängig-Verlauf:
+   *  sonst holte Ctrl+Z nach einem Umbenennen unbemerkt die alten Links zurück. */
   private replaceContent(tab: Tab, md: string): void {
     const { doc: before, selection: sel } = tab.editor.state
-    tab.editor.commands.setContent(md, { contentType: 'markdown', emitUpdate: false })
+    // Die Markdown-Erweiterung ruft setContent mit derselben (verketteten) Transaktion auf: die Meta-Angabe bleibt
+    tab.editor.chain().setMeta('addToHistory', false).setContent(md, { contentType: 'markdown', emitUpdate: false }).run()
     const after = tab.editor.state.doc
     const size = after.content.size
     // Hinter der geänderten Stelle (z. B. neuer Linktext) um die Längendifferenz verschieben
