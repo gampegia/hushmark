@@ -76,7 +76,7 @@ export function resolveLink(href: string, fromNote: string, index: NoteIndex): L
 export function encodeHrefPath(path: string): string {
   return path
     .split('/')
-    .map((s) => s.replace(/[%\s()[\]#<>?]/g, (c) => (c === ' ' ? '%20' : '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'))))
+    .map((s) => s.replace(/[% ()[\]#<>?]/g, (c) => (c === ' ' ? '%20' : '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'))))
     .join('/')
 }
 
