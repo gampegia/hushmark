@@ -26,6 +26,7 @@ export interface ExtensionOptions {
 
 const linkStyleKey = new PluginKey<LinkStyleState>('linkStyles')
 const RESCAN_DELAY = 250 // ms nach dem letzten Tastendruck
+const TYPING_WINDOW = 100 // ms nach keydown/Texteingabe, in denen Änderungen als Tippen zählen
 
 interface LinkStyleState {
   deco: DecorationSet
@@ -79,11 +80,12 @@ function noteLinks(opts: ExtensionOptions): AnyExtension {
     name: 'noteLinks',
     priority: 1000, // vor den Eingaberegeln, damit jeder Tastendruck hier ankommt
     addProseMirrorPlugins() {
-      // Gesetzt, solange eine Tastatureingabe ihre Transaktion absetzt (synchron).
-      let typing = false
+      // Zeitfenster nach einem Tastendruck, in dem Änderungen als Tippen gelten. Nicht nur
+      // synchron: Backspace/Entf löscht der Browser nativ, ProseMirror meldet das erst später
+      // über den DOM-Observer.
+      let typingUntil = 0
       const markTyping = (): void => {
-        typing = true
-        queueMicrotask(() => (typing = false))
+        typingUntil = Date.now() + TYPING_WINDOW
       }
       const kind = opts.linkKind
       const trigger = opts.onLinkTrigger
@@ -115,7 +117,7 @@ function noteLinks(opts: ExtensionOptions): AnyExtension {
             if (tr.getMeta(linkStyleKey) === 'rescan') return { deco: scanLinks(newState.doc, kind), stale: false }
             if (!tr.docChanged) return old
             // Tippen: nur verschieben, später gesammelt neu bewerten. Alles andere sofort.
-            if (typing || tr.getMeta('composition') !== undefined) return { deco: old.deco.map(tr.mapping, tr.doc), stale: true }
+            if (Date.now() <= typingUntil || tr.getMeta('composition') !== undefined) return { deco: old.deco.map(tr.mapping, tr.doc), stale: true }
             return { deco: scanLinks(newState.doc, kind), stale: false }
           }
         },

@@ -75,6 +75,28 @@ describe('Link-Darstellung', () => {
     }
   })
 
+  it('Löschen per Browser (nach dem keydown, später vom DOM-Observer) bewertet nicht neu', async () => {
+    vi.useFakeTimers()
+    try {
+      let calls = 0
+      let gone = 'x'
+      const { e, el } = make('[a](ok.md) Ende', { linkKind: (h) => (calls++, h === gone ? 'broken' : 'note') })
+      gone = 'ok.md'
+      const before = calls
+      const v = e.view
+      v.someProp('handleKeyDown', (f) => f(v, new KeyboardEvent('keydown', { key: 'Backspace' })))
+      await Promise.resolve() // Mikrotask-Grenze: Browser löscht nativ, Änderung kommt später
+      vi.advanceTimersByTime(20)
+      const end = e.state.doc.content.size - 1
+      v.dispatch(v.state.tr.delete(end - 1, end))
+      expect(calls).toBe(before)
+      vi.advanceTimersByTime(260)
+      expect(broken(el)).toEqual(['a'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('ohne linkKind keine Klassen', () => {
     const { el } = make('[a](ok.md)')
     expect(el.querySelector('[class^="link-"]')).toBeNull()
@@ -115,6 +137,22 @@ describe('Link-Befehle', () => {
     applyLink(e, { href: 'Todo.md', text: 'Todo' })
     e.commands.insertContent(' weiter')
     expect(e.getMarkdown().trim()).toBe('Hallo [Todo](Todo.md) weiter')
+  })
+
+  it('applyLink zweimal hintereinander ergibt zwei Links', () => {
+    const { e } = make('Hallo')
+    e.commands.setTextSelection(6)
+    e.commands.insertContent(' ')
+    applyLink(e, { href: 'A.md', text: 'A' })
+    applyLink(e, { href: 'B.md', text: 'B' })
+    expect(e.getMarkdown().trim()).toBe('Hallo [A](A.md)[B](B.md)')
+  })
+
+  it('applyLink: Cursor im Link ändert ihn', () => {
+    const { e } = make('x [alt](a.md) y')
+    e.commands.setTextSelection(5)
+    applyLink(e, { href: 'b.md', text: 'B' })
+    expect(e.getMarkdown().trim()).toBe('x [alt](b.md) y')
   })
 
   it('applyLink: Auswahl wird Linktext', () => {

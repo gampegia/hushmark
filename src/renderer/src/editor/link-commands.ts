@@ -10,11 +10,19 @@ export interface LinkRange {
   href: string
 }
 
-/** Link an der Position (Standard: Cursor). Direkt hinter einem Link zählt noch dazu. */
+/**
+ * Link an der Position (Standard: Cursor). Direkt hinter einem Link zählt nur dazu, wenn dort
+ * weitergetippter Text noch verlinkt würde (nicht z. B. direkt nach applyLink).
+ */
 export function linkAt(editor: Editor, pos?: number): LinkRange | null {
   const { state } = editor
   const type = state.schema.marks.link
   const $pos = state.doc.resolve(pos ?? state.selection.head)
+  const after = $pos.parent.childAfter($pos.parentOffset).node
+  if (!after || !type.isInSet(after.marks)) {
+    const marks = (pos === undefined && state.storedMarks) || $pos.marks()
+    if (!type.isInSet(marks)) return null
+  }
   const range = getMarkRange($pos, type)
   if (!range) return null
   const mark = state.doc.nodeAt(range.from)?.marks.find((m) => m.type === type)
