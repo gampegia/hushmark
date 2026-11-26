@@ -1,7 +1,7 @@
 // Link-Picker: Notiz (Suche oder Baum) oder Webadresse wählen. Liefert die Wahl oder null bei Abbruch.
 import type { TreeNode } from '../../shared/api'
 import { icon } from './icons'
-import { matchNotes } from './search'
+import { collectNotes, matchNotes } from './search'
 import { el, escapeHtml } from './ui'
 
 export type LinkPick = { kind: 'note'; path: string } | { kind: 'web'; url: string }
@@ -17,14 +17,6 @@ export interface LinkPickerOptions {
 interface Row {
   node: TreeNode
   depth: number
-}
-
-function allNotes(node: TreeNode, out: TreeNode[] = []): TreeNode[] {
-  for (const c of node.children ?? []) {
-    if (c.type === 'note') out.push(c)
-    else allNotes(c, out)
-  }
-  return out
 }
 
 /** Gleiche Regel wie früher der URL-Dialog: http(s)/mailto bleiben, sonst https:// davor. */
@@ -64,7 +56,7 @@ export function openLinkPicker(opts: LinkPickerOptions): Promise<LinkPick | null
     }
     if (current?.kind === 'web') web.value = current.url
 
-    const notes = allNotes(tree)
+    const notes = collectNotes(tree)
     let rows: Row[] = []
     let focus = 0
     // Nach dem Neuaufbau wieder auf diese Zeile springen (Aufklappen, Vorauswahl)

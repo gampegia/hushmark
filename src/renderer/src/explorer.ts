@@ -2,6 +2,7 @@
 import type { TreeNode } from '../../shared/api'
 import { dirOf } from './editor/note-editor'
 import { icon } from './icons'
+import { collectNotes } from './search'
 import type { Tabs } from './tabs'
 import { api, confirmDialog, el, errorText, escapeHtml, promptDialog, showMenu, toast, type MenuEntry } from './ui'
 
@@ -78,11 +79,7 @@ export class Explorer {
   }
 
   allNotes(node: TreeNode = this.tree, out: TreeNode[] = []): TreeNode[] {
-    for (const c of node.children ?? []) {
-      if (c.type === 'note') out.push(c)
-      else this.allNotes(c, out)
-    }
-    return out
+    return collectNotes(node, out)
   }
 
   // ---------- Darstellung ----------
