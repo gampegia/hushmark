@@ -2,7 +2,7 @@
 // Startet die gebaute App mit einem Test-Notizordner, tippt, beendet hart (wie Absturz) und prüft die Dateien.
 // Aufruf: npm run build && node scripts/e2e.mjs [screenshot-ordner]
 import { _electron as electron } from 'playwright-core'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, mkdirSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -25,6 +25,18 @@ const check = (ok, label) => {
   if (!ok) failed++
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// Sucht eine .md-Datei rekursiv im Notizordner (ohne versteckte Ordner), gibt den absoluten Pfad oder null zurück
+const findMd = (name, dir = vault) => {
+  for (const f of readdirSync(dir)) {
+    if (f.startsWith('.')) continue
+    const p = join(dir, f)
+    if (statSync(p).isDirectory()) {
+      const hit = findMd(name, p)
+      if (hit) return hit
+    } else if (f === name) return p
+  }
+  return null
+}
 
 async function launch() {
   const app = await electron.launch({ args: [root], env, cwd: root })
@@ -135,6 +147,75 @@ check(imgOk, 'Bild wird im Editor angezeigt')
 const noteText = readFileSync(join(vault, activePath), 'utf8')
 check(/!\[\]\(_assets\/[\w-]+\.png\)/.test(noteText), 'Bild-Link relativ in der .md-Datei')
 await win.screenshot({ path: join(shots, '5b-bild.png') })
+
+// ---------- 7c. Notiz-Links ----------
+await win.click('#new-note')
+await sleep(300)
+await win.keyboard.type('Linkziel')
+await win.keyboard.press('Enter')
+await win.keyboard.type('Zieltext')
+await sleep(900)
+// Ziel-Tab schliessen: sonst würde der Klick nur den offenen Tab aktivieren (ein Tab pro Notiz)
+await win.keyboard.press('Control+W')
+await sleep(300)
+await win.click('#new-note')
+await sleep(300)
+await win.keyboard.type('Linkquelle')
+await win.keyboard.press('Enter')
+await win.keyboard.type('Siehe ')
+await win.keyboard.press('Control+K')
+await win.waitForSelector('.lp-search')
+await win.keyboard.type('Linkziel')
+await sleep(300)
+await win.keyboard.press('Enter')
+await sleep(900)
+const srcFile = findMd('Linkquelle.md')
+check(!!srcFile && readFileSync(srcFile, 'utf8').includes('[Linkziel](Linkziel.md)'), 'Link in Standardform gespeichert')
+
+const tabsBefore = await win.locator('.tab').count()
+await win.click('.note-view.active .tiptap a:has-text("Linkziel")')
+await sleep(400)
+check(
+  (await win.locator('.tab.active .tab-title').innerText()).trim() === 'Linkziel' && (await win.locator('.tab').count()) === tabsBefore,
+  'Klick auf Link öffnet Notiz im selben Tab'
+)
+check(await win.locator('.nav-back').isEnabled(), 'Zurück-Pfeil ist aktiv')
+await win.keyboard.press('Alt+ArrowLeft')
+await sleep(400)
+check((await win.locator('.tab.active .tab-title').innerText()).trim() === 'Linkquelle', 'Alt+← geht zurück')
+await win.keyboard.press('Alt+ArrowRight')
+await sleep(400)
+check((await win.locator('.tab.active .tab-title').innerText()).trim() === 'Linkziel', 'Alt+→ geht wieder vor')
+await win.keyboard.press('Alt+ArrowLeft')
+await sleep(400)
+
+// Link-Auswahl per Ctrl+K: Screenshot, Escape schliesst sie, Fokus zurück im Editor
+await win.evaluate(() => document.querySelector('.note-view.active .tiptap').focus())
+await win.keyboard.press('Control+End')
+await win.keyboard.press('Control+K')
+await win.waitForSelector('.lp-search')
+await sleep(300)
+await win.screenshot({ path: join(shots, '5d-picker.png') })
+await win.keyboard.press('Escape')
+await sleep(300)
+check((await win.locator('.link-picker').count()) === 0, 'Escape schliesst die Link-Auswahl')
+check(
+  await win.evaluate(() => !!document.activeElement?.closest('.note-view.active .tiptap')),
+  'Fokus ist nach Escape wieder im Editor'
+)
+
+// Umbenennen über den Explorer; die Ziel-Notiz ist dabei in keinem Tab offen
+check((await win.locator('.tab', { hasText: 'Linkziel' }).count()) === 0, 'Ziel-Notiz ist beim Umbenennen in keinem Tab offen')
+await win.click('.tree-row:has-text("Linkziel")', { button: 'right' })
+await win.click('.menu-item:has-text("Umbenennen")')
+await sleep(200)
+await win.keyboard.press('Control+A')
+await win.keyboard.type('Linkziel Neu')
+await win.keyboard.press('Enter')
+await sleep(900)
+check(readFileSync(findMd('Linkquelle.md'), 'utf8').includes('[Linkziel Neu](Linkziel%20Neu.md)'), 'Umbenennen aktualisiert Link in anderer Notiz')
+check((await win.locator('.note-view.active .tiptap a').first().innerText()).trim() === 'Linkziel Neu', 'Offener Tab zeigt neuen Linktext')
+await win.screenshot({ path: join(shots, '5c-links.png') })
 
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
