@@ -259,7 +259,8 @@ export class Explorer {
         tab.titleInput.dispatchEvent(new Event('input'))
         await this.tabs.commitTitle(tab)
       } else {
-        await api.setTitle(node.path, title.trim())
+        const r = await this.tabs.runExclusive(() => api.setTitle(node.path, title.trim()))
+        this.tabs.applyLinkUpdate(r)
       }
       await this.refresh()
     } catch (err) {
@@ -271,9 +272,9 @@ export class Explorer {
     const name = await promptDialog('Ordner umbenennen', node.name, 'Ordnername', 'Umbenennen')
     if (name === null || name.trim() === node.name) return
     try {
-      const newPath = await this.tabs.runExclusive([node.path], async () => (await api.renameFolder(node.path, name)).path)
-      this.tabs.renamePath(node.path, newPath)
-      this.remapExpanded(node.path, newPath)
+      const r = await this.tabs.runExclusive(() => api.renameFolder(node.path, name))
+      this.tabs.applyLinkUpdate(r)
+      this.remapExpanded(node.path, r.path)
       await this.refresh()
     } catch (err) {
       toast(`Umbenennen fehlgeschlagen: ${errorText(err)}`, 'error')
@@ -282,11 +283,11 @@ export class Explorer {
 
   async move(src: string, targetFolder: string): Promise<void> {
     try {
-      const newPath = await this.tabs.runExclusive([src], async () => (await api.move(src, targetFolder)).path)
-      this.tabs.renamePath(src, newPath)
-      this.remapExpanded(src, newPath)
+      const r = await this.tabs.runExclusive(() => api.move(src, targetFolder))
+      this.tabs.applyLinkUpdate(r)
+      this.remapExpanded(src, r.path)
       if (targetFolder) this.expanded.add(targetFolder)
-      this.selected = newPath
+      this.selected = r.path
       await this.refresh()
     } catch (err) {
       toast(`Verschieben fehlgeschlagen: ${errorText(err)}`, 'error')
@@ -307,7 +308,7 @@ export class Explorer {
     const ok = await confirmDialog(node.type === 'note' ? 'Notiz löschen?' : 'Ordner löschen?', message, 'Löschen', true)
     if (!ok) return
     try {
-      await this.tabs.runExclusive([node.path], async () => {
+      await this.tabs.runExclusive(async () => {
         await this.tabs.closeUnder(node.path)
         await api.trash(node.path)
       })

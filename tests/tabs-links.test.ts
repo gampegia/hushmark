@@ -1,0 +1,199 @@
+// @vitest-environment happy-dom
+// Tabs: Verlauf (zurück / vor) und Link-Anpassung nach Umbenennen/Verschieben – ungespeicherte Änderungen bleiben.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createNoteIndex } from '../src/shared/links'
+import type { LinkUpdateResult, NoteData } from '../src/shared/api'
+
+const notes = new Map<string, NoteData>()
+const note = (path: string, body: string, title = path.replace(/^.*\//, '').replace(/\.md$/, '')): void => {
+  notes.set(path, { path, id: 'id-' + path, title, created: '', updated: '', body })
+}
+const fakeApi = {
+  readNote: vi.fn(async (path: string) => {
+    const n = notes.get(path)
+    if (!n) throw new Error('nicht gefunden')
+    return { ...n }
+  }),
+  saveNote: vi.fn(async (req: { path: string; id: string; body?: string }) => ({ path: req.path, id: req.id, updated: '' })),
+  setTitle: vi.fn(),
+  findById: vi.fn(async () => null)
+}
+;(window as any).api = fakeApi
+const { Tabs } = await import('../src/renderer/src/tabs')
+
+const div = () => document.body.appendChild(Object.assign(document.createElement('div'), { className: 'test-area' }))
+let tabs: InstanceType<typeof Tabs>
+beforeEach(() => {
+  notes.clear()
+  vi.clearAllMocks()
+  // Toast-Container bleibt (ui.ts merkt ihn sich), nur die Tab-Bereiche ersetzen
+  document.querySelectorAll('.test-area').forEach((e) => e.remove())
+  tabs = new Tabs(div(), div(), div())
+})
+
+const rename = (from: string, to: string, extra: Partial<LinkUpdateResult> = {}): LinkUpdateResult => ({
+  path: to,
+  change: { moves: [{ from, to }] },
+  rewritten: [],
+  failed: [],
+  ...extra
+})
+
+describe('applyLinkUpdate', () => {
+  it('applyLinkUpdate rewrites a dirty tab in memory', async () => {
+    fakeApi.readNote.mockResolvedValueOnce({ path: 'Work/Todo.md', id: 'T1', title: 'Todo', created: '', updated: '', body: '[Ich](Todo.md)' })
+    tabs.noteIndex = () => createNoteIndex(['Work/Todo.md'])
+    const tab = (await tabs.open('Work/Todo.md'))!
+    // Über den Titel schmutzig machen: insertContent('x') würde den (inklusiven) Link verlängern
+    tab.titleInput.value = 'Todo x'
+    tab.titleInput.dispatchEvent(new Event('input'))
+    tabs.applyLinkUpdate(rename('Work/Todo.md', 'Work/Aufgaben.md'))
+    await tab.queue
+    expect(tab.path).toBe('Work/Aufgaben.md')
+    expect(tab.dirty).toBe(true)
+    expect(tab.editor.getMarkdown()).toContain('[Ich](Aufgaben.md)')
+  })
+
+  it('Umbenennen über den Titel: Selbst-Link und Tippen während des Umbenennens bleiben erhalten', async () => {
+    note('Work/Todo.md', '[Todo](Todo.md) Ende', 'Todo')
+    tabs.noteIndex = () => createNoteIndex(['Work/Todo.md'])
+    const tab = (await tabs.open('Work/Todo.md'))!
+    let finish!: (r: LinkUpdateResult) => void
+    fakeApi.setTitle.mockImplementationOnce(() => new Promise((res) => (finish = res)))
+
+    tab.titleInput.value = 'Aufgaben'
+    tab.titleInput.dispatchEvent(new Event('input'))
+    const committing = tabs.commitTitle(tab)
+    await vi.waitFor(() => expect(fakeApi.setTitle).toHaveBeenCalledWith('Work/Todo.md', 'Aufgaben', 'Todo'))
+
+    // Während das Umbenennen läuft: weitertippen, und der Speicher-Timer läuft ab
+    tab.editor.chain().focus('end').insertContent('!').run()
+    const cursor = tab.editor.state.selection.from
+    const saving = tabs.save(tab)
+    finish(
+      rename('Work/Todo.md', 'Work/Aufgaben.md', {
+        change: {
+          moves: [{ from: 'Work/Todo.md', to: 'Work/Aufgaben.md' }],
+          title: { path: 'Work/Todo.md', from: 'Todo', to: 'Aufgaben' }
+        },
+        rewritten: ['Work/Aufgaben.md']
+      })
+    )
+    await committing
+    await saving
+    await tab.queue
+
+    expect(tab.path).toBe('Work/Aufgaben.md')
+    expect(tab.editor.getMarkdown().trim()).toBe('[Aufgaben](Aufgaben.md) Ende!')
+    expect(tab.editor.state.selection.from).toBe(cursor + 'Aufgaben'.length - 'Todo'.length)
+    const last = fakeApi.saveNote.mock.calls.at(-1)![0] as { path: string; body: string }
+    expect(last.path).toBe('Work/Aufgaben.md')
+    expect(last.body).toContain('[Aufgaben](Aufgaben.md) Ende!')
+  })
+
+  it('sauberer Tab wird neu geladen, wenn seine Datei umgeschrieben wurde', async () => {
+    note('Inbox/Idee.md', '[T](../Work/Todo.md)')
+    tabs.noteIndex = () => createNoteIndex(['Inbox/Idee.md', 'Work/Todo.md'])
+    const tab = (await tabs.open('Inbox/Idee.md'))!
+    note('Inbox/Idee.md', '[T](../Job/Todo.md)')
+    tabs.applyLinkUpdate({ ...rename('Work', 'Job'), rewritten: ['Inbox/Idee.md'] })
+    await tab.queue
+    expect(tab.dirty).toBe(false)
+    expect(tab.editor.getMarkdown().trim()).toBe('[T](../Job/Todo.md)')
+  })
+
+  it('Ordner umbenennen passt Pfade und Verlauf aller Tabs an', async () => {
+    note('Work/a.md', 'a')
+    note('Work/b.md', 'b')
+    const tab = (await tabs.open('Work/a.md'))!
+    await tabs.navigate(tab, 'Work/b.md')
+    tabs.applyLinkUpdate(rename('Work', 'Job'))
+    await tab.queue
+    expect(tab.path).toBe('Job/b.md')
+    expect(tab.history.back).toEqual(['Job/a.md'])
+  })
+
+  it('nicht angepasste Notizen werden gemeldet', async () => {
+    tabs.applyLinkUpdate(rename('a.md', 'b.md', { failed: ['x.md', 'y.md'] }))
+    expect(document.body.textContent).toContain('2 Notizen')
+  })
+})
+
+describe('navigate / back / forward', () => {
+  beforeEach(() => {
+    note('a.md', 'Text A')
+    note('b.md', 'Text B')
+  })
+
+  it('wechselt im selben Tab, zurück und vor; Rückgängig holt die alte Notiz nicht zurück', async () => {
+    const tab = (await tabs.open('a.md'))!
+    await tabs.navigate(tab, 'b.md')
+    expect(tabs.tabs).toHaveLength(1)
+    expect(tab.path).toBe('b.md')
+    expect(tab.titleInput.value).toBe('b')
+    expect(tab.editor.getMarkdown().trim()).toBe('Text B')
+    tab.editor.commands.undo()
+    expect(tab.editor.getMarkdown().trim()).toBe('Text B')
+
+    await tabs.back()
+    expect(tab.path).toBe('a.md')
+    expect(tab.history.peekForward()).toBe('b.md')
+    await tabs.forward()
+    expect(tab.path).toBe('b.md')
+    expect(tab.history.back).toEqual(['a.md'])
+  })
+
+  it('speichert ungespeicherte Änderungen vor dem Wechsel', async () => {
+    const tab = (await tabs.open('a.md'))!
+    tab.editor.chain().focus('end').insertContent(' mehr').run()
+    await tabs.navigate(tab, 'b.md')
+    expect(fakeApi.saveNote).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'a.md', body: expect.stringContaining('Text A mehr') })
+    )
+    expect(tab.dirty).toBe(false)
+  })
+
+  it('Tippen während des Einlesens geht nicht verloren', async () => {
+    const tab = (await tabs.open('a.md'))!
+    let finish!: (n: NoteData) => void
+    fakeApi.readNote.mockImplementationOnce(() => new Promise((res) => (finish = res)))
+    const going = tabs.navigate(tab, 'b.md')
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    tab.editor.chain().focus('end').insertContent(' spät').run()
+    finish({ ...notes.get('b.md')! })
+    await going
+    expect(fakeApi.saveNote).toHaveBeenLastCalledWith(
+      expect.objectContaining({ path: 'a.md', body: expect.stringContaining('Text A spät') })
+    )
+    expect(tab.path).toBe('b.md')
+  })
+
+  it('Speichern schlägt fehl: Notiz bleibt mit den Änderungen offen', async () => {
+    const tab = (await tabs.open('a.md'))!
+    tab.editor.chain().focus('end').insertContent(' mehr').run()
+    fakeApi.saveNote.mockRejectedValueOnce(new Error('voll'))
+    await tabs.navigate(tab, 'b.md')
+    expect(tab.path).toBe('a.md')
+    expect(tab.dirty).toBe(true)
+    expect(tab.editor.getMarkdown()).toContain('Text A mehr')
+  })
+
+  it('in anderem Tab offene Notiz: dorthin wechseln, Verlauf bleibt', async () => {
+    const a = (await tabs.open('a.md'))!
+    const b = (await tabs.open('b.md'))!
+    await tabs.navigate(a, 'b.md')
+    expect(tabs.active).toBe(b)
+    expect(a.path).toBe('a.md')
+    expect(a.history.canBack).toBe(false)
+  })
+
+  it('fehlende Notiz: Hinweis, und der Eintrag verschwindet aus dem Verlauf', async () => {
+    const tab = (await tabs.open('a.md'))!
+    await tabs.navigate(tab, 'b.md')
+    notes.delete('a.md')
+    await tabs.back()
+    expect(tab.path).toBe('b.md')
+    expect(tab.history.canBack).toBe(false)
+    expect(document.body.textContent).toContain('Notiz nicht gefunden: a.md')
+  })
+})

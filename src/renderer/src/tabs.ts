@@ -3,9 +3,13 @@
 // - alle Dateioperationen eines Tabs laufen nacheinander (Warteschlange), nie gleichzeitig
 // - beim Beenden/Herunterfahren wird blockierend gespeichert (flushSync)
 import type { Editor } from '@tiptap/core'
-import { TEMPLATE_DIR, type CreatedNote, type TreeNode } from '../../shared/api'
+import { EditorState, TextSelection } from '@tiptap/pm/state'
+import { TEMPLATE_DIR, type CreatedNote, type LinkUpdateResult, type NoteData, type TreeNode } from '../../shared/api'
+import { planRewrite, rewriteLinks, type RewritePlan } from '../../shared/link-rewrite'
+import { createNoteIndex, type NoteIndex } from '../../shared/links'
 import { createNoteEditor, placeCursorToken } from './editor/note-editor'
 import { icon } from './icons'
+import { NavHistory } from './nav-history'
 import { api, el, errorText, toast } from './ui'
 
 const SAVE_DELAY = 500
@@ -25,6 +29,7 @@ export interface Tab {
   queue: Promise<unknown>
   savedTitle: string
   missing: boolean
+  history: NavHistory
 }
 
 export type SaveStatus = 'saved' | 'saving' | 'error'
@@ -58,6 +63,8 @@ export class Tabs {
   onStatus: (s: SaveStatus) => void = () => {}
   onPathsChanged: () => void = () => {}
   onEditorTransaction: () => void = () => {}
+  /** Aktueller Notiz-Index (setzt main.ts); Grundlage für das Umschreiben von Links in ungespeicherten Tabs */
+  noteIndex: () => NoteIndex = () => createNoteIndex([])
 
   constructor(
     private tabbar: HTMLElement,
@@ -95,7 +102,6 @@ export class Tabs {
     const page = el('div', 'note-page')
     const titleInput = el('input', 'note-title')
     titleInput.placeholder = 'Unbenannt'
-    titleInput.value = note.title
     titleInput.spellcheck = true
     const metaEl = el('div', 'note-meta')
     const editorEl = el('div', 'note-editor')
@@ -109,9 +115,9 @@ export class Tabs {
 
     const tab: Tab = {
       path,
-      id: note.id,
-      created: note.created,
-      updated: note.updated,
+      id: '',
+      created: '',
+      updated: '',
       editor: null as unknown as Editor,
       view,
       tabEl,
@@ -119,10 +125,11 @@ export class Tabs {
       metaEl,
       dirty: false,
       queue: Promise.resolve(),
-      savedTitle: titleInput.value,
-      missing: false
+      savedTitle: '',
+      missing: false,
+      history: new NavHistory()
     }
-    tab.editor = createNoteEditor(editorEl, note.body, {
+    tab.editor = createNoteEditor(editorEl, '', {
       getPath: () => tab.path,
       onChange: () => this.markDirty(tab)
     })
@@ -156,8 +163,7 @@ export class Tabs {
     })
 
     this.tabs.push(tab)
-    this.renderTabLabel(tab)
-    this.renderMeta(tab)
+    this.loadInto(tab, note)
     if (!opts.background) this.activate(tab, opts.focusTitle || opts.cursor ? 'none' : 'editor')
 
     if (opts.cursor && placeCursorToken(tab.editor)) {
@@ -172,6 +178,92 @@ export class Tabs {
     }
     this.onPathsChanged()
     return tab
+  }
+
+  /** Notiz in einen Tab laden (Öffnen und Navigieren). Rückgängig reicht danach nicht in die vorige Notiz zurück. */
+  private loadInto(tab: Tab, note: NoteData): void {
+    tab.path = note.path
+    tab.id = note.id
+    tab.created = note.created
+    tab.updated = note.updated
+    tab.titleInput.value = note.title
+    tab.savedTitle = note.title
+    if (tab.missing) this.setMissing(tab, false)
+    tab.editor.commands.setContent(note.body, { contentType: 'markdown', emitUpdate: false })
+    // Frischer Zustand mit leerem Rückgängig-Verlauf
+    const { state } = tab.editor
+    tab.editor.view.updateState(
+      EditorState.create({ doc: state.doc, plugins: state.plugins, selection: TextSelection.atStart(state.doc) })
+    )
+    this.renderTabLabel(tab)
+    this.renderMeta(tab)
+  }
+
+  // ---------- Navigieren im selben Tab ----------
+
+  /** Andere Notiz im selben Tab zeigen. Vorher wird gespeichert wie beim Tab-Wechsel. */
+  navigate(tab: Tab, path: string, mode: 'push' | 'back' | 'forward' = 'push'): Promise<void> {
+    if (path === tab.path) return Promise.resolve()
+    const open = this.find(path)
+    if (open) {
+      // Eine Notiz = ein Tab: dorthin wechseln, Verlauf bleibt unverändert
+      this.activate(open)
+      return Promise.resolve()
+    }
+    return this.enqueue(tab, async () => {
+      if (!this.tabs.includes(tab)) return
+      const saved = async (): Promise<boolean> => {
+        try {
+          await this.saveInQueue(tab)
+          return true
+        } catch (err) {
+          // Nicht wegnavigieren: ungespeicherte Änderungen bleiben im Tab und werden erneut gespeichert
+          tab.dirty = true
+          toast(`Speichern fehlgeschlagen: ${errorText(err)}`, 'error')
+          this.markDirty(tab)
+          return false
+        }
+      }
+      if (!(await saved())) return
+      let note: NoteData
+      try {
+        note = await api.readNote(path)
+      } catch {
+        toast(`Notiz nicht gefunden: ${path}`, 'error')
+        tab.history.drop(path)
+        this.onPathsChanged()
+        return
+      }
+      // Während des Einlesens weitergetippt: auch das zuerst speichern
+      if (tab.dirty && !(await saved())) return
+      const opened = this.find(path)
+      if (opened) {
+        this.activate(opened)
+        return
+      }
+      if (mode === 'push') tab.history.push(tab.path)
+      else if (mode === 'back') tab.history.goBack(tab.path)
+      else tab.history.goForward(tab.path)
+      this.loadInto(tab, note)
+      tab.view.scrollTop = 0
+      if (tab === this.active) {
+        if (document.activeElement !== tab.titleInput) tab.editor.commands.focus('start')
+        this.onActiveChange(tab)
+      }
+      this.onPathsChanged()
+    })
+  }
+
+  async back(): Promise<void> {
+    const tab = this.active
+    const p = tab?.history.peekBack()
+    if (tab && p) await this.navigate(tab, p, 'back')
+  }
+
+  async forward(): Promise<void> {
+    const tab = this.active
+    const p = tab?.history.peekForward()
+    if (tab && p) await this.navigate(tab, p, 'forward')
   }
 
   /** Neue Notiz (oder Schnellnotiz) öffnen */
@@ -294,10 +386,14 @@ export class Tabs {
         return
       }
       try {
-        tab.path = (await api.setTitle(tab.path, title, tab.savedTitle)).path
+        // Andere Tabs zuerst speichern: das Umbenennen kann Links in jeder Notiz umschreiben.
+        // Nicht runExclusive: das würde auf die eigene, gerade laufende Warteschlange warten.
+        await Promise.all(this.tabs.filter((t) => t !== tab).map((t) => this.save(t)))
+        const r = await api.setTitle(tab.path, title, tab.savedTitle)
         tab.savedTitle = title
         this.renderTabLabel(tab)
-        this.onPathsChanged()
+        // tab.path wird erst hier angepasst (renamePath): zum Umschreiben braucht es den alten Pfad
+        this.applyLinkUpdate(r)
       } catch (err) {
         toast(`Umbenennen fehlgeschlagen: ${errorText(err)}`, 'error')
       }
@@ -321,24 +417,80 @@ export class Tabs {
     this.renderMeta(tab)
   }
 
-  /** Führt eine Dateioperation aus, nachdem alles gespeichert ist und keine andere läuft. */
-  async runExclusive<T>(paths: string[], fn: () => Promise<T>): Promise<T> {
-    const affected = this.tabs.filter((t) => paths.some((p) => t.path === p || t.path.startsWith(p + '/')))
-    await Promise.all(affected.map((t) => this.save(t)))
-    await Promise.all(affected.map((t) => t.queue))
+  /** Führt eine Dateioperation aus, nachdem alle Tabs gespeichert sind und keine andere läuft
+   *  (Umbenennen/Verschieben kann Links in jeder Notiz umschreiben). */
+  async runExclusive<T>(fn: () => Promise<T>): Promise<T> {
+    await Promise.all(this.tabs.map((t) => this.save(t)))
+    await Promise.all(this.tabs.map((t) => t.queue))
     return fn()
   }
 
-  /** Nach Umbenennen/Verschieben von aussen (Explorer): Pfade der offenen Tabs anpassen */
+  /** Nach Umbenennen/Verschieben: Pfade und Verlauf der offenen Tabs anpassen */
   renamePath(oldPath: string, newPath: string): void {
     for (const t of this.tabs) {
+      t.history.rename(oldPath, newPath)
       if (t.path === oldPath || t.path.startsWith(oldPath + '/')) {
         t.path = newPath + t.path.slice(oldPath.length)
         // Bilder mit neuem Ordner neu darstellen
-        t.editor.commands.setContent(t.editor.getMarkdown(), { contentType: 'markdown', emitUpdate: false })
+        this.replaceContent(t, t.editor.getMarkdown())
       }
     }
     this.onPathsChanged()
+  }
+
+  /** Nach Umbenennen/Verschieben (Ergebnis aus dem Vault): Pfade anpassen und Links in offenen Tabs nachziehen.
+   *  Ungespeicherte Änderungen werden nie überschrieben: dort werden die Links im Speicher umgeschrieben. */
+  applyLinkUpdate(r: LinkUpdateResult): void {
+    const oldPaths = new Map(this.tabs.map((t) => [t, t.path]))
+    // Plan jetzt (synchron) aus dem Index VOR dem Umbenennen bauen. Später in der Warteschlange könnte ein
+    // Baum-Refresh schon den neuen Index liefern: dann würde ein ungespeicherter Tab nicht umgeschrieben,
+    // und sein Speichern brächte die alten Links zurück.
+    const plan = planRewrite([...this.noteIndex().byPath.values()], r.change)
+    for (const m of r.change.moves) this.renamePath(m.from, m.to)
+    if (r.failed.length) {
+      const n = r.failed.length
+      toast(`Links in ${n} ${n === 1 ? 'Notiz' : 'Notizen'} konnten nicht angepasst werden.`, 'error')
+    }
+    for (const tab of this.tabs) {
+      const oldPath = oldPaths.get(tab)!
+      // Ungespeichert: sofort umschreiben, damit auch ein schon wartendes Speichern die neuen Links schreibt
+      if (tab.dirty) {
+        this.rewriteInMemory(tab, oldPath, plan)
+        continue
+      }
+      const reload = r.rewritten.includes(tab.path)
+      void this.enqueue(tab, async () => {
+        if (!this.tabs.includes(tab)) return
+        // Inzwischen bearbeitet: der Inhalt stammt noch von vor dem Umbenennen, also im Speicher umschreiben
+        if (tab.dirty) this.rewriteInMemory(tab, oldPath, plan)
+        else if (reload) await this.reloadTab(tab)
+      })
+    }
+  }
+
+  private rewriteInMemory(tab: Tab, oldPath: string, plan: RewritePlan): void {
+    const md = tab.editor.getMarkdown()
+    const next = rewriteLinks(md, oldPath, plan)
+    if (next === md) return
+    this.replaceContent(tab, next)
+    this.markDirty(tab)
+  }
+
+  /** Inhalt ersetzen, Cursor/Auswahl so gut wie möglich behalten */
+  private replaceContent(tab: Tab, md: string): void {
+    const { doc: before, selection: sel } = tab.editor.state
+    tab.editor.commands.setContent(md, { contentType: 'markdown', emitUpdate: false })
+    const after = tab.editor.state.doc
+    const size = after.content.size
+    // Hinter der geänderten Stelle (z. B. neuer Linktext) um die Längendifferenz verschieben
+    const start = before.content.findDiffStart(after.content)
+    const end = start === null ? null : before.content.findDiffEnd(after.content)
+    const map = (pos: number) => Math.min(end && pos >= end.a ? pos + end.b - end.a : pos, size)
+    try {
+      tab.editor.commands.setTextSelection({ from: map(sel.from), to: map(sel.to) })
+    } catch {
+      /* Auswahl nicht mehr gültig */
+    }
   }
 
   // ---------- Externe Änderungen ----------
@@ -351,21 +503,20 @@ export class Tabs {
         toast('Notiz wurde ausserhalb geändert. Deine Version wird gespeichert, die andere liegt im Verlauf (.notes/history).')
         return
       }
-      const n = await api.readNote(tab.path)
-      if (n.body.trimEnd() === tab.editor.getMarkdown().trimEnd() && n.title === tab.titleInput.value.trim()) return
-      const sel = tab.editor.state.selection
-      tab.editor.commands.setContent(n.body, { contentType: 'markdown', emitUpdate: false })
-      try {
-        tab.editor.commands.setTextSelection(Math.min(sel.from, tab.editor.state.doc.content.size))
-      } catch {
-        /* Auswahl nicht mehr gültig */
-      }
-      tab.titleInput.value = n.title
-      tab.savedTitle = n.title
-      tab.updated = n.updated
-      this.renderTabLabel(tab)
-      this.renderMeta(tab)
+      await this.reloadTab(tab)
     })
+  }
+
+  /** Datei neu einlesen und anzeigen. Nur für Tabs ohne ungespeicherte Änderungen, innerhalb der Warteschlange. */
+  private async reloadTab(tab: Tab): Promise<void> {
+    const n = await api.readNote(tab.path)
+    if (n.body.trimEnd() === tab.editor.getMarkdown().trimEnd() && n.title === tab.titleInput.value.trim()) return
+    this.replaceContent(tab, n.body)
+    tab.titleInput.value = n.title
+    tab.savedTitle = n.title
+    tab.updated = n.updated
+    this.renderTabLabel(tab)
+    this.renderMeta(tab)
   }
 
   /** Nach Baumänderung: Tabs, deren Datei verschwunden ist, über die ID wiederfinden */
