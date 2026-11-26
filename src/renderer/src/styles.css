@@ -329,3 +329,30 @@ body.ctrl-down .tiptap a { cursor: pointer; text-decoration-color: var(--accent)
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #d6d6dc; border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-thumb:hover { background: #bfc0c7; background-clip: content-box; border: 3px solid transparent; }
+
+/* Link-Picker */
+.link-picker {
+  width: 440px; max-width: calc(100vw - 32px);
+  background: var(--bg); border-radius: 12px; box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+.overlay.anchored { padding-top: 0; }
+.overlay.anchored .link-picker { position: fixed; }
+.lp-title { margin: 0; padding: 14px 16px 4px; font-family: var(--font-display); font-size: 15px; font-weight: 600; }
+.lp-head { display: flex; align-items: center; gap: 10px; padding: 6px 14px 8px; border-bottom: 1px solid var(--border); }
+.lp-head .ico, .lp-row .ico, .lp-weblabel .ico { color: var(--text-faint); display: inline-flex; }
+.lp-search { border: none; outline: none; font: inherit; font-size: 14px; padding: 6px 0; flex: 1; background: transparent; }
+.lp-list { max-height: 40vh; overflow-y: auto; padding: 6px; }
+.lp-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--radius-sm); cursor: pointer; }
+.lp-row.focus, .lp-row:hover { background: var(--bg-hover); }
+.lp-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-row.folder .lp-name { font-weight: 500; }
+.lp-hint { color: var(--text-faint); font-size: 12px; margin-left: auto; white-space: nowrap; }
+.lp-empty { padding: 14px; text-align: center; color: var(--text-faint); }
+.lp-webrow { border-top: 1px solid var(--border); padding: 10px 14px; }
+.lp-weblabel { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 13px; }
+.lp-web {
+  flex: 1; min-width: 0; font: inherit; font-size: 14px; color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 6px 10px; outline: none;
+}
+.lp-web:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
