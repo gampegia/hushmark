@@ -57,6 +57,7 @@ export interface LinkUpdateResult {
   path: string // neuer Pfad der umbenannten/verschobenen Notiz bzw. des Ordners
   change: LinkChange // was verschoben wurde / welcher Titel sich geändert hat
   rewritten: string[] // NEUE Pfade der Notizen, deren Dateitext umgeschrieben wurde
+  failed: string[] // NEUE Pfade der Notizen, deren Umschreiben fehlschlug (Links dort bleiben alt)
 }
 
 export interface NotesApi {

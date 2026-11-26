@@ -1,7 +1,21 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// Schreibfehler gezielt auslösen: Dateien, deren Pfad in `failWrite` endet, werfen EPERM.
+const failWrite = vi.hoisted(() => ({ suffix: '' }))
+vi.mock('../src/main/atomic', async (orig) => {
+  const m = await orig<typeof import('../src/main/atomic')>()
+  return {
+    ...m,
+    atomicWrite: (file: string, data: string | Uint8Array) => {
+      if (failWrite.suffix && file.split('\\').join('/').endsWith(failWrite.suffix))
+        throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
+      return m.atomicWrite(file, data)
+    }
+  }
+})
 import { Vault } from '../src/main/vault'
 
 const TODO = '---\nid: T1\ntitle: Todo\nupdated: 2026-01-01T00:00:00+01:00\n---\n\nListe [Ich](Todo.md)\n'
@@ -24,7 +38,10 @@ beforeEach(() => {
   writeFileSync(join(dir, 'Other.md'), OTHER)
   vault = new Vault(dir, async (p) => rmSync(p, { recursive: true, force: true }))
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  failWrite.suffix = ''
+  rmSync(dir, { recursive: true, force: true })
+})
 
 describe('Vault schreibt Links um', () => {
   it('setTitle schreibt Links in anderen Notizen um, textgenau', () => {
@@ -100,8 +117,34 @@ describe('Vault schreibt Links um', () => {
     expect(read('Über Arbeit/Todo.md')).toContain('[Ich](Todo.md)') // innerhalb unverändert
   })
 
+  it('move: eigene Links der verschobenen Notiz bei Tiefenwechsel', () => {
+    const r = vault.move('Inbox/Idee.md', '')
+    expect(r.path).toBe('Idee.md')
+    expect(read('Idee.md')).toContain('[Todo](Work/Todo.md)')
+    expect(r.rewritten).toContain('Idee.md')
+  })
+
+  it('Schreibfehler bei einer Notiz bricht den Rest nicht ab und landet in failed', () => {
+    failWrite.suffix = 'Inbox/Idee.md'
+    const r = vault.setTitle('Work/Todo.md', 'Aufgaben')
+    expect(r.path).toBe('Work/Aufgaben.md')
+    expect(r.failed).toEqual(['Inbox/Idee.md'])
+    expect([...r.rewritten].sort()).toEqual(['Plain.md', 'Work/Aufgaben.md'])
+    expect(read('Inbox/Idee.md')).toBe(IDEE) // unverändert
+    expect(read('Plain.md')).toBe('Link: [Aufgaben](Work/Aufgaben.md)\n')
+  })
+
+  it('fehlgeschlagene Sicherung: Notiz wird nicht umgeschrieben, steht in failed', () => {
+    mkdirSync(join(dir, '.notes', 'history'), { recursive: true })
+    writeFileSync(join(dir, '.notes', 'history', 'I1'), 'blockiert') // Verlaufsordner nicht anlegbar
+    const r = vault.setTitle('Work/Todo.md', 'Aufgaben')
+    expect(r.failed).toEqual(['Inbox/Idee.md'])
+    expect(read('Inbox/Idee.md')).toBe(IDEE)
+    expect(r.rewritten).toContain('Plain.md')
+  })
+
   it('keine Änderung = keine Datei angefasst', () => {
     const r = vault.move('Other.md', '') // gleicher Ordner
-    expect(r).toEqual({ path: 'Other.md', change: { moves: [] }, rewritten: [] })
+    expect(r).toEqual({ path: 'Other.md', change: { moves: [] }, rewritten: [], failed: [] })
   })
 })
