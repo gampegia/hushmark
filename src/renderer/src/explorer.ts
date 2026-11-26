@@ -11,6 +11,8 @@ export class Explorer {
   expanded = new Set<string>()
   selected: string | null = null
   onStateChange: () => void = () => {}
+  /** Nach jedem Einlesen des Baums (z. B. Notiz-Index für Links neu bauen) */
+  onTreeLoaded: () => void = () => {}
   private activePath: string | null = null
   private dragPath: string | null = null
 
@@ -47,6 +49,7 @@ export class Explorer {
       toast(`Notizordner nicht lesbar: ${errorText(err)}`, 'error')
     }
     this.render()
+    this.onTreeLoaded()
   }
 
   /** Ordner, in den neue Notizen/Ordner kommen: ausgewählter Ordner bzw. Ordner der ausgewählten Notiz */
@@ -256,8 +259,7 @@ export class Explorer {
         tab.titleInput.dispatchEvent(new Event('input'))
         await this.tabs.commitTitle(tab)
       } else {
-        const r = await this.tabs.runExclusive(() => api.setTitle(node.path, title.trim()))
-        this.tabs.applyLinkUpdate(r)
+        await this.tabs.relink(() => api.setTitle(node.path, title.trim()))
       }
       await this.refresh()
     } catch (err) {
@@ -269,8 +271,7 @@ export class Explorer {
     const name = await promptDialog('Ordner umbenennen', node.name, 'Ordnername', 'Umbenennen')
     if (name === null || name.trim() === node.name) return
     try {
-      const r = await this.tabs.runExclusive(() => api.renameFolder(node.path, name))
-      this.tabs.applyLinkUpdate(r)
+      const r = await this.tabs.relink(() => api.renameFolder(node.path, name))
       this.remapExpanded(node.path, r.path)
       await this.refresh()
     } catch (err) {
@@ -280,8 +281,7 @@ export class Explorer {
 
   async move(src: string, targetFolder: string): Promise<void> {
     try {
-      const r = await this.tabs.runExclusive(() => api.move(src, targetFolder))
-      this.tabs.applyLinkUpdate(r)
+      const r = await this.tabs.relink(() => api.move(src, targetFolder))
       this.remapExpanded(src, r.path)
       if (targetFolder) this.expanded.add(targetFolder)
       this.selected = r.path

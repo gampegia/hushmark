@@ -1,7 +1,8 @@
-// Einstiegspunkt der Oberfläche: verbindet Explorer, Tabs, Ribbon, Suche und Speicher-Ereignisse.
+// Einstiegspunkt der Oberfläche: verbindet Explorer, Tabs, Ribbon, Links, Suche und Speicher-Ereignisse.
 import './styles.css'
 import { Explorer } from './explorer'
 import { icon } from './icons'
+import { LinkController } from './link-controller'
 import { Ribbon } from './ribbon'
 import { openSearch } from './search'
 import { Tabs } from './tabs'
@@ -12,6 +13,7 @@ const $ = (id: string) => document.getElementById(id)!
 const tabs = new Tabs($('tabbar'), $('views'), $('empty'))
 const ribbon = new Ribbon($('ribbon'))
 const explorer = new Explorer($('tree'), tabs)
+const links = new LinkController(tabs, explorer)
 const sidebar = $('sidebar')
 let switchingVault = false
 
@@ -42,18 +44,29 @@ function refreshTreeSoon(): void {
 
 // ---------- Verbindungen ----------
 
+const updateNav = () => ribbon.setNav(!!tabs.active?.history.canBack, !!tabs.active?.history.canForward)
 tabs.onActiveChange = (t) => {
   ribbon.setEditor(t?.editor ?? null)
   explorer.setActive(t?.path ?? null)
+  updateNav()
 }
 tabs.onEditorTransaction = () => ribbon.update()
 tabs.onStatus = (s) => ribbon.setStatus(s)
 tabs.onPathsChanged = () => {
+  updateNav()
   explorer.setActive(tabs.active?.path ?? null)
   refreshTreeSoon()
   saveState()
 }
 explorer.onStateChange = saveState
+
+// Links: Index nach jedem Baum-Refresh, Editor-Anbindung, Picker, Zurück/Vor
+tabs.linkHost = (getPath) => links.host(getPath)
+tabs.noteIndex = () => links.index
+explorer.onTreeLoaded = () => links.refreshIndex()
+ribbon.onLink = (e) => tabs.active && void links.edit(e, tabs.active.path)
+ribbon.onBack = () => void tabs.back()
+ribbon.onForward = () => void tabs.forward()
 
 api.onTreeChanged(refreshTreeSoon)
 api.onExternalChange((p) => void tabs.reloadIfOpen(p))
@@ -139,9 +152,15 @@ resizer.addEventListener('mousedown', (e) => {
 // ---------- Tastenkürzel ----------
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Control') document.body.classList.add('ctrl-down')
   if (document.querySelector('.overlay')) return
   const ctrl = e.ctrlKey || e.metaKey
+  // Alt+←/→: im Verlauf des Tabs zurück/vor
+  if (e.altKey && !ctrl && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault()
+    e.stopPropagation()
+    void (e.key === 'ArrowLeft' ? tabs.back() : tabs.forward())
+    return
+  }
   if (!ctrl) return
   const k = e.key.toLowerCase()
   let handled = true
@@ -158,10 +177,14 @@ document.addEventListener('keydown', (e) => {
     e.stopPropagation()
   }
 }, true)
-document.addEventListener('keyup', (e) => {
-  if (e.key === 'Control') document.body.classList.remove('ctrl-down')
+
+// Maustasten 4/5 (Zurück/Vor) wie Alt+←/→
+document.addEventListener('mouseup', (e) => {
+  if (e.button !== 3 && e.button !== 4) return
+  e.preventDefault()
+  if (document.querySelector('.overlay')) return
+  void (e.button === 3 ? tabs.back() : tabs.forward())
 })
-window.addEventListener('blur', () => document.body.classList.remove('ctrl-down'))
 
 // ---------- Start ----------
 

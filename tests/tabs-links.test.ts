@@ -113,6 +113,32 @@ describe('applyLinkUpdate', () => {
     expect(tab.history.back).toEqual(['Job/a.md'])
   })
 
+  it('relink: Index von vor dem Umbenennen, auch wenn der Baum während des Aufrufs neu geladen wird', async () => {
+    note('Inbox/Idee.md', '[T](../Work/Todo.md)')
+    tabs.noteIndex = () => createNoteIndex(['Inbox/Idee.md', 'Work/Todo.md'])
+    const tab = (await tabs.open('Inbox/Idee.md'))!
+    await tabs.relink(async () => {
+      // Während des Aufrufs: weitergetippt, und der Datei-Watcher hat den Index schon erneuert
+      tab.titleInput.value = 'Idee x'
+      tab.titleInput.dispatchEvent(new Event('input'))
+      tabs.noteIndex = () => createNoteIndex(['Inbox/Idee.md', 'Job/Todo.md'])
+      return rename('Work', 'Job')
+    })
+    await tab.queue
+    expect(tab.editor.getMarkdown().trim()).toBe('[T](../Job/Todo.md)')
+  })
+
+  it('Link-Host wird mit dem aktuellen Pfad des Tabs verbunden', async () => {
+    note('a.md', '[x](b.md)')
+    let getPath: (() => string) | undefined
+    const kind = vi.fn(() => 'note' as const)
+    tabs.linkHost = (g) => ((getPath = g), { kind, open: vi.fn(), menu: vi.fn(), trigger: vi.fn() })
+    const tab = (await tabs.open('a.md'))!
+    expect(kind).toHaveBeenCalledWith('b.md')
+    tab.path = 'c.md'
+    expect(getPath?.()).toBe('c.md')
+  })
+
   it('nicht angepasste Notizen werden gemeldet', async () => {
     tabs.applyLinkUpdate(rename('a.md', 'b.md', { failed: ['x.md', 'y.md'] }))
     expect(document.body.textContent).toContain('2 Notizen')

@@ -188,6 +188,7 @@ kbd {
 }
 .rb:hover { background: var(--bg-hover); color: var(--text); }
 .rb.on { background: var(--accent-soft); color: var(--accent); }
+.rb:disabled { opacity: .35; pointer-events: none; }
 .rb-sep { width: 1px; height: 20px; background: var(--border); margin: 0 6px; }
 .rb-spacer { flex: 1; }
 .save-status { font-size: 12px; color: var(--text-faint); display: inline-flex; align-items: center; gap: 4px; }
@@ -226,8 +227,7 @@ kbd {
 .tiptap h3 { font-size: 1.12em; font-weight: 650; }
 .tiptap h4 { font-size: 1em; font-weight: 650; }
 .tiptap > :first-child { margin-top: 0; }
-.tiptap a { color: var(--accent); text-decoration: underline; text-decoration-color: rgba(59, 111, 224, 0.35); text-underline-offset: 2px; }
-body.ctrl-down .tiptap a { cursor: pointer; text-decoration-color: var(--accent); }
+.tiptap a { color: var(--accent); text-decoration: underline; text-decoration-color: rgba(59, 111, 224, 0.35); text-underline-offset: 2px; cursor: pointer; }
 /* Kaputter Notiz-Link: Klasse sitzt auf einem <span> im <a> (ProseMirror-Decoration) */
 .tiptap a:has(.link-broken) { color: var(--text-muted); text-decoration-style: dashed; text-decoration-color: var(--text-faint); }
 .tiptap mark { background: var(--highlight); color: inherit; border-radius: 3px; padding: 0 2px; }

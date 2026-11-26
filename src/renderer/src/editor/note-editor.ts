@@ -1,5 +1,6 @@
-// Erzeugt einen Editor für eine Notiz: Markdown laden, Bilder einfügen, Links per Ctrl+Klick.
+// Erzeugt einen Editor für eine Notiz: Markdown laden, Bilder einfügen, Links öffnen (über den Link-Host).
 import { Editor } from '@tiptap/core'
+import type { LinkKind } from '../../../shared/links'
 import { api, errorText, toast } from '../ui'
 import { createExtensions } from './extensions'
 
@@ -18,10 +19,20 @@ export function joinRel(dir: string, rel: string): string {
   return parts.join('/')
 }
 
+/** Was der Editor mit Links tun kann; liefert der LinkController. */
+export interface EditorLinkHost {
+  kind(href: string): LinkKind
+  open(href: string, newTab: boolean): void
+  menu(editor: Editor, href: string, x: number, y: number): void
+  /** Nach getipptem "[["; range umfasst die beiden Klammern */
+  trigger(editor: Editor, range: { from: number; to: number }): void
+}
+
 export interface NoteEditorHost {
   /** Aktueller Pfad der Notiz (ändert sich beim Umbenennen/Verschieben) */
   getPath(): string
   onChange(): void
+  links?: EditorLinkHost
 }
 
 export function createNoteEditor(element: HTMLElement, body: string, host: NoteEditorHost): Editor {
@@ -51,11 +62,16 @@ export function createNoteEditor(element: HTMLElement, body: string, host: NoteE
     }
   }
 
+  const links = host.links
   const imageFiles = (list?: FileList | null) => [...(list ?? [])].filter((f) => f.type.startsWith('image/'))
 
   const editor: Editor = new Editor({
     element,
-    extensions: createExtensions({ resolveImage }),
+    extensions: createExtensions({
+      resolveImage,
+      linkKind: links && ((href) => links.kind(href)),
+      onLinkTrigger: links && ((range) => links.trigger(editor, range))
+    }),
     editorProps: {
       attributes: { spellcheck: 'true' },
       handlePaste: (_view, event) => {
@@ -77,18 +93,50 @@ export function createNoteEditor(element: HTMLElement, body: string, host: NoteE
   })
   editor.commands.setContent(body, { contentType: 'markdown', emitUpdate: false })
 
-  // Links: Ctrl+Klick öffnet im Browser (normaler Klick setzt nur den Cursor)
-  element.addEventListener('click', (e) => {
-    const a = (e.target as HTMLElement).closest('a')
-    if (!a || !(e.ctrlKey || e.metaKey)) return
-    e.preventDefault()
-    const href = a.getAttribute('href') ?? ''
-    if (/^(https?:|mailto:)/i.test(href)) void api.openExternal(href)
-    else if (/^www\./i.test(href)) void api.openExternal('https://' + href)
-  })
+  if (links) listenForLinks(editor, element, links)
 
   ;(editor as Editor & { insertImages?: unknown }).insertImages = (files: File[]) => insertImages(editor, files)
   return editor
+}
+
+// Links: Klick öffnet (Ctrl+Klick und Mittelklick in neuem Tab), Rechtsklick zeigt das Link-Menü.
+function listenForLinks(editor: Editor, element: HTMLElement, links: EditorLinkHost): void {
+  const linkOf = (e: MouseEvent) => {
+    const a = (e.target as HTMLElement).closest('a')
+    return a && element.contains(a) ? { a, href: a.getAttribute('href') ?? '' } : null
+  }
+  element.addEventListener('click', (e) => {
+    const l = e.button === 0 && linkOf(e)
+    // Markierter Text: der Klick gehört zum Markieren (z. B. Shift+Klick), nicht zum Öffnen
+    if (!l || !editor.state.selection.empty) return
+    e.preventDefault()
+    links.open(l.href, e.ctrlKey || e.metaKey)
+  })
+  // Mittelklick: kein Autoscroll; preventDefault auch beim auxclick, sonst öffnet der Browser den Link zusätzlich
+  element.addEventListener('mousedown', (e) => {
+    if (e.button === 1 && linkOf(e)) e.preventDefault()
+  })
+  element.addEventListener('auxclick', (e) => {
+    const l = e.button === 1 && linkOf(e)
+    if (!l) return
+    e.preventDefault()
+    links.open(l.href, true)
+  })
+  element.addEventListener('contextmenu', (e) => {
+    const l = linkOf(e)
+    if (!l) return
+    e.preventDefault()
+    // Cursor in den Link setzen: "Link bearbeiten/entfernen" wirken am Cursor
+    let pos: number | undefined
+    try {
+      pos = editor.view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos
+    } catch {
+      /* ohne Layout (z. B. ausgeblendet) keine Position */
+    }
+    pos ??= editor.view.posAtDOM(l.a, 0)
+    editor.chain().focus().setTextSelection(pos).run()
+    links.menu(editor, l.href, e.clientX, e.clientY)
+  })
 }
 
 export function insertImageFiles(editor: Editor, files: File[]): void {

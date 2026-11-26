@@ -7,7 +7,7 @@ import { EditorState, TextSelection } from '@tiptap/pm/state'
 import { TEMPLATE_DIR, type CreatedNote, type LinkUpdateResult, type NoteData, type TreeNode } from '../../shared/api'
 import { planRewrite, rewriteLinks, type RewritePlan } from '../../shared/link-rewrite'
 import { createNoteIndex, type NoteIndex } from '../../shared/links'
-import { createNoteEditor, placeCursorToken } from './editor/note-editor'
+import { createNoteEditor, placeCursorToken, type EditorLinkHost } from './editor/note-editor'
 import { icon } from './icons'
 import { NavHistory } from './nav-history'
 import { api, el, errorText, toast } from './ui'
@@ -65,6 +65,8 @@ export class Tabs {
   onEditorTransaction: () => void = () => {}
   /** Aktueller Notiz-Index (setzt main.ts); Grundlage für das Umschreiben von Links in ungespeicherten Tabs */
   noteIndex: () => NoteIndex = () => createNoteIndex([])
+  /** Link-Anbindung für neue Editoren (setzt main.ts mit dem LinkController) */
+  linkHost: ((getPath: () => string) => EditorLinkHost) | null = null
 
   constructor(
     private tabbar: HTMLElement,
@@ -131,7 +133,8 @@ export class Tabs {
     }
     tab.editor = createNoteEditor(editorEl, '', {
       getPath: () => tab.path,
-      onChange: () => this.markDirty(tab)
+      onChange: () => this.markDirty(tab),
+      links: this.linkHost?.(() => tab.path)
     })
     tab.editor.on('transaction', () => {
       if (tab === this.active) this.onEditorTransaction()
@@ -389,11 +392,12 @@ export class Tabs {
         // Andere Tabs zuerst speichern: das Umbenennen kann Links in jeder Notiz umschreiben.
         // Nicht runExclusive: das würde auf die eigene, gerade laufende Warteschlange warten.
         await Promise.all(this.tabs.filter((t) => t !== tab).map((t) => this.save(t)))
+        const index = this.noteIndex() // vor dem Aufruf festhalten, siehe relink
         const r = await api.setTitle(tab.path, title, tab.savedTitle)
         tab.savedTitle = title
         this.renderTabLabel(tab)
         // tab.path wird erst hier angepasst (renamePath): zum Umschreiben braucht es den alten Pfad
-        this.applyLinkUpdate(r)
+        this.applyLinkUpdate(r, index)
       } catch (err) {
         toast(`Umbenennen fehlgeschlagen: ${errorText(err)}`, 'error')
       }
@@ -425,6 +429,19 @@ export class Tabs {
     return fn()
   }
 
+  /** Umbenennen/Verschieben exklusiv ausführen, danach Pfade und Links in offenen Tabs nachziehen.
+   *  Der Notiz-Index wird VOR dem Aufruf festgehalten: der Datei-Watcher kann den Baum (und damit den
+   *  Index) schon während des Aufrufs neu laden, das Umschreiben braucht aber die alten Pfade. */
+  async relink(fn: () => Promise<LinkUpdateResult>): Promise<LinkUpdateResult> {
+    let index!: NoteIndex
+    const r = await this.runExclusive(() => {
+      index = this.noteIndex()
+      return fn()
+    })
+    this.applyLinkUpdate(r, index)
+    return r
+  }
+
   /** Nach Umbenennen/Verschieben: Pfade und Verlauf der offenen Tabs anpassen */
   renamePath(oldPath: string, newPath: string): void {
     for (const t of this.tabs) {
@@ -440,12 +457,12 @@ export class Tabs {
 
   /** Nach Umbenennen/Verschieben (Ergebnis aus dem Vault): Pfade anpassen und Links in offenen Tabs nachziehen.
    *  Ungespeicherte Änderungen werden nie überschrieben: dort werden die Links im Speicher umgeschrieben. */
-  applyLinkUpdate(r: LinkUpdateResult): void {
+  applyLinkUpdate(r: LinkUpdateResult, index: NoteIndex = this.noteIndex()): void {
     const oldPaths = new Map(this.tabs.map((t) => [t, t.path]))
     // Plan jetzt (synchron) aus dem Index VOR dem Umbenennen bauen. Später in der Warteschlange könnte ein
     // Baum-Refresh schon den neuen Index liefern: dann würde ein ungespeicherter Tab nicht umgeschrieben,
     // und sein Speichern brächte die alten Links zurück.
-    const plan = planRewrite([...this.noteIndex().byPath.values()], r.change)
+    const plan = planRewrite([...index.byPath.values()], r.change)
     for (const m of r.change.moves) this.renamePath(m.from, m.to)
     if (r.failed.length) {
       const n = r.failed.length

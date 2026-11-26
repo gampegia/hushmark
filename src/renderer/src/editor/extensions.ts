@@ -174,7 +174,7 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
       return title ? `[${text}](${dest} "${title}")` : `[${text}](${dest})`
     }
   }).configure({
-    openOnClick: false, // Öffnen nur mit Ctrl+Klick (siehe note-editor.ts)
+    openOnClick: false, // Öffnen übernimmt note-editor.ts (Link-Host)
     autolink: true,
     linkOnPaste: true,
     defaultProtocol: 'https'
