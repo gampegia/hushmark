@@ -30,10 +30,16 @@ Uninstall "Notizen" afterwards (Settings → Apps); your notes stay where they a
 | `Ctrl+Shift+F` | Full-text search |
 | `Ctrl+Tab` / `Ctrl+W` | Switch / close tab |
 | `Ctrl+1/2/3` | Heading 1–3 |
-| `Ctrl+B/I/E/K` | Bold / italic / code / link |
+| `Ctrl+B/I/E` | Bold / italic / code |
+| `Ctrl+K` | Insert link (note or web address) |
+| `[[` | Link picker while typing |
 | `Ctrl+Shift+H` | Highlight (yellow) |
-| `Ctrl+Click` | Open link in browser |
+| Click a link | Open (note in same tab, web link in browser) |
+| `Ctrl+Click` / middle click | Open note in new tab |
+| `Alt+←` / `Alt+→` (mouse buttons 4/5) | Back / forward in this tab |
 | `Ctrl+V` | Paste image from clipboard |
+
+Links are standard relative Markdown links (`[Todo](../Work/Todo.md)`). They are updated automatically when notes or folders are renamed or moved. Broken links are shown dashed.
 
 - Closing the window keeps Hushmark running in the system tray. Quit via right-click on the tray icon → Quit.
 - Autostart: Hushmark starts hidden in the tray at login so `Ctrl+Alt+N` always works.
@@ -63,6 +69,8 @@ npm run dist                            # build the installer into dist\
 | `src/main/atomic.ts` | Safe writes (temp → fsync → rename) |
 | `src/main/config.ts` | App settings in `%APPDATA%\Hushmark\config.json` |
 | `src/main/index.ts` | Window, tray, shortcuts, shutdown handling, IPC |
+| `src/shared/links.ts`, `src/shared/link-rewrite.ts` | Link resolving and rewriting, no Electron, fully tested |
+| `src/renderer/src/link-picker.ts` | Link picker (`Ctrl+K`, `[[`, link button) |
 | `src/renderer/src/tabs.ts` | Tabs + autosave queue |
 | `src/renderer/src/editor/extensions.ts` | Editor features (one list, also used by tests) |
 | `src/renderer/src/ribbon.ts` | Formatting toolbar: add buttons in `GROUPS` |

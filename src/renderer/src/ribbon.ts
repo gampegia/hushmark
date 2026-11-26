@@ -2,32 +2,16 @@
 import type { Editor } from '@tiptap/core'
 import { insertImageFiles } from './editor/note-editor'
 import { icon, type IconName } from './icons'
-import { el, promptDialog } from './ui'
+import { el } from './ui'
 import type { SaveStatus } from './tabs'
 
 interface Button {
   icon?: IconName
   text?: string
   title: string
-  run: (e: Editor) => void
+  /** ribbon: für Einträge, die Rückrufe der Leiste brauchen (z. B. onLink) */
+  run: (e: Editor, ribbon: Ribbon) => void
   active?: (e: Editor) => boolean
-}
-
-async function editLink(e: Editor): Promise<void> {
-  const current = (e.getAttributes('link').href as string | undefined) ?? ''
-  const url = await promptDialog('Link', current, 'https://…', current ? 'Übernehmen' : 'Einfügen')
-  if (url === null) return
-  const href = url.trim()
-  if (!href) {
-    e.chain().focus().extendMarkRange('link').unsetLink().run()
-    return
-  }
-  const full = /^(https?:|mailto:|\.|\/|#)/i.test(href) ? href : `https://${href}`
-  if (e.state.selection.empty && !current) {
-    e.chain().focus().insertContent({ type: 'text', text: href, marks: [{ type: 'link', attrs: { href: full } }] }).run()
-  } else {
-    e.chain().focus().extendMarkRange('link').setLink({ href: full }).run()
-  }
 }
 
 function pickImage(e: Editor): void {
@@ -63,7 +47,7 @@ const GROUPS: Button[][] = [
   ],
   [
     { icon: 'quote', title: 'Zitat (Ctrl+Shift+B)', run: (e) => e.chain().focus().toggleBlockquote().run(), active: (e) => e.isActive('blockquote') },
-    { icon: 'link', title: 'Link (Ctrl+K) – öffnen mit Ctrl+Klick', run: (e) => void editLink(e), active: (e) => e.isActive('link') },
+    { icon: 'link', title: 'Link (Ctrl+K)', run: (e, r) => r.onLink(e), active: (e) => e.isActive('link') },
     { icon: 'image', title: 'Bild einfügen (oder einfach Ctrl+V / hineinziehen)', run: pickImage },
     { icon: 'hr', title: 'Trennlinie', run: (e) => e.chain().focus().setHorizontalRule().run() }
   ]
@@ -72,16 +56,34 @@ const GROUPS: Button[][] = [
 export class Ribbon {
   private buttons: { btn: HTMLButtonElement; def: Button }[] = []
   private status: HTMLElement
+  private navBack: HTMLButtonElement
+  private navForward: HTMLButtonElement
   editor: Editor | null = null
+  /** Link-Picker öffnen (setzt main.ts) */
+  onLink: (editor: Editor) => void = () => {}
+  onBack: () => void = () => {}
+  onForward: () => void = () => {}
 
   constructor(root: HTMLElement) {
-    GROUPS.forEach((group, i) => {
-      if (i > 0) root.append(el('div', 'rb-sep'))
+    // Zurück/Vor im Verlauf des Tabs
+    const nav = (cls: string, ico: IconName, title: string, run: () => void) => {
+      const btn = el('button', `rb ${cls}`, icon(ico, 17))
+      btn.title = title
+      btn.disabled = true
+      btn.addEventListener('mousedown', (e) => e.preventDefault())
+      btn.addEventListener('click', run)
+      root.append(btn)
+      return btn
+    }
+    this.navBack = nav('nav-back', 'arrowLeft', 'Zurück (Alt+←)', () => this.onBack())
+    this.navForward = nav('nav-forward', 'arrowRight', 'Vorwärts (Alt+→)', () => this.onForward())
+    GROUPS.forEach((group) => {
+      root.append(el('div', 'rb-sep'))
       for (const def of group) {
         const btn = el('button', 'rb', def.icon ? icon(def.icon, 17) : def.text)
         btn.title = def.title
         btn.addEventListener('mousedown', (e) => e.preventDefault()) // Fokus im Editor behalten
-        btn.addEventListener('click', () => this.editor && def.run(this.editor))
+        btn.addEventListener('click', () => this.editor && def.run(this.editor, this))
         root.append(btn)
         this.buttons.push({ btn, def })
       }
@@ -96,6 +98,11 @@ export class Ribbon {
     this.editor = editor
     this.buttons[0].btn.closest('#ribbon')?.classList.toggle('disabled', !editor)
     this.update()
+  }
+
+  setNav(canBack: boolean, canForward: boolean): void {
+    this.navBack.disabled = !canBack
+    this.navForward.disabled = !canForward
   }
 
   update(): void {
@@ -116,7 +123,7 @@ export class Ribbon {
       return true
     }
     if (!e.shiftKey && e.key.toLowerCase() === 'k') {
-      void editLink(this.editor)
+      this.onLink(this.editor)
       return true
     }
     if (e.shiftKey && e.code === 'Digit9') {

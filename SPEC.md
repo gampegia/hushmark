@@ -12,7 +12,7 @@ Goal: help you keep focus and stay organized without getting chaotic.
 | Editor | **WYSIWYG** (like Typora): Markdown characters hidden |
 | File name | **= title**, renamed automatically when the title changes |
 | Timestamps | **Created + modified** below the title, automatic, not editable |
-| Links between notes | **Later** (V2). Web links clickable from V1 |
+| Links between notes | **Standard Markdown links**, relative, kept valid on rename/move. Web links clickable |
 | Highlight | **`==text==`**, yellow only |
 | Taskbar | App icon **+ tray icon + global shortcut for quick notes** |
 | Storage | **One folder, freely chosen** (OneDrive allowed, no sync logic) |
@@ -121,11 +121,20 @@ Target: on crash/power loss at most ~0.5 s of typing lost, never a broken file.
 | Code | Inline code, code block | `Ctrl+E`, `Ctrl+Shift+E` |
 | Insert | Quote, link, image, divider | `Ctrl+K` (link) |
 
+Back and forward arrows sit at the left end of the toolbar. The link button and `Ctrl+K` open the link picker.
+
 Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox, `` ` `` → code.
 
 ### Links
-- URLs detected automatically
-- `Ctrl+Click` opens in the browser (normal click = place cursor)
+- URLs detected automatically; plain URLs stay plain in the file
+- Link picker: `Ctrl+K`, the link button, or `[[` while typing. Search notes by title, or type a web address
+- Written as standard relative Markdown links (`[Todo](../Work/Todo.md)`). Umlauts stay readable in the `href`. Links from other editors are read too (`<Work/My note.md>`, vault-root paths)
+- Click opens a note in the same tab (web link: browser). `Ctrl+Click` or middle click opens a note in a new tab. One tab per note: if the note is already open, any click switches to it
+- `Alt+←` / `Alt+→` and mouse buttons 4/5 go back / forward within the tab
+- Right-click on a link: open, open in new tab, edit, remove, copy address
+- Links to missing or ambiguous notes are shown dashed and muted
+- Renaming or moving a note or folder rewrites the affected links in other notes (history snapshot first, `updated` unchanged)
+- Future: a command palette will use `Ctrl+Shift+P`
 
 ### Images
 - Insert via `Ctrl+V` (screenshot) or drag & drop
@@ -175,10 +184,10 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 3. Images, templates, title + timestamps, automatic file names
 4. Tray, quick-note shortcut, search
 5. Windows installer with icon
+6. Links between notes (V2 feature F1)
 
 ### Later (V2+)
-1. Links between notes (including updates when moving)
-2. Favorites / recently opened
-3. Edit tables
-4. Dark mode
-5. Export (PDF/HTML)
+1. Favorites / recently opened
+2. Edit tables
+3. Dark mode
+4. Export (PDF/HTML)

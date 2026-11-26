@@ -26,7 +26,16 @@ const CASES: Record<string, string> = {
   image: '![Skizze](_assets/2026-11-06-skizze.png)',
   hr: 'oben\n\n---\n\nunten',
   // Tabellen werden auf Spaltenbreite aufgefüllt (Inhalt bleibt gleich) – das ist die Normalform.
-  table: '| A   | B   |\n| --- | --- |\n| 1   | 2   |'
+  table: '| A   | B   |\n| --- | --- |\n| 1   | 2   |',
+  // Notiz-Links: relative Pfade, Anker, <…>-Form und Umlaute bleiben beim Speichern gleich.
+  noteLink: '[Todo](../Work/Todo.md)',
+  noteLinkAnchor: '[Meeting](../Work/Meeting%20Alpha.md#agenda)',
+  angleLink: 'Siehe [x](<Work/My note.md>) hier.',
+  umlautLink: '[Ärger](../Über/Ärger.md)',
+  oddLink: '[x](Notes%20%28alt%29/%5B1%5D%20%232%20100%25.md)',
+  balancedParens: '[x](a(b).md)',
+  angleParen: '[x](<a(b.md>)',
+  angleBracket: '[x](<a\\<b.md>)'
 }
 
 describe('Markdown Round-Trip', () => {

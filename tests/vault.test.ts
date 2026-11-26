@@ -64,7 +64,7 @@ describe('Vault', () => {
     expect(path).toBe('Inbox/Unbenannt.md')
     const n = vault.readNote(path)
     vault.saveNote({ path, id: n.id, title: '', body: 'Hallo **Welt**' })
-    const newPath = vault.setTitle(path, 'Meeting: Q4?')
+    const newPath = vault.setTitle(path, 'Meeting: Q4?').path
     expect(newPath).toBe('Inbox/Meeting Q4.md')
     const again = vault.readNote(newPath)
     expect(again.title).toBe('Meeting: Q4?')
@@ -77,10 +77,10 @@ describe('Vault', () => {
     vault.createFolder('', 'B')
     const a = vault.createNote('A').path
     const b = vault.createNote('B').path
-    expect(vault.setTitle(a, 'Todo')).toBe('A/Todo.md')
-    expect(vault.setTitle(b, 'Todo')).toBe('B/Todo.md')
+    expect(vault.setTitle(a, 'Todo').path).toBe('A/Todo.md')
+    expect(vault.setTitle(b, 'Todo').path).toBe('B/Todo.md')
     const c = vault.createNote('A').path
-    expect(vault.setTitle(c, 'todo')).toBe('A/todo (2).md')
+    expect(vault.setTitle(c, 'todo').path).toBe('A/todo (2).md')
   })
 
   it('Vorlagen füllen Titel und markieren Cursor', () => {
@@ -97,7 +97,7 @@ describe('Vault', () => {
     const img = vault.saveImage(path, new Uint8Array([1, 2, 3]), 'Skizze.png')
     const n = vault.readNote(path)
     vault.saveNote({ path, id: n.id, title: 'Bild', body: `![x](${img})` })
-    const moved = vault.move(path, 'Ziel')
+    const moved = vault.move(path, 'Ziel').path
     expect(moved).toBe('Ziel/Unbenannt.md')
     expect(existsSync(join(dir, 'Ziel', img))).toBe(true)
     expect(existsSync(join(dir, 'Inbox', img))).toBe(false)

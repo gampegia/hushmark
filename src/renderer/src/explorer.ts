@@ -2,6 +2,7 @@
 import type { TreeNode } from '../../shared/api'
 import { dirOf } from './editor/note-editor'
 import { icon } from './icons'
+import { collectNotes } from './search'
 import type { Tabs } from './tabs'
 import { api, confirmDialog, el, errorText, escapeHtml, promptDialog, showMenu, toast, type MenuEntry } from './ui'
 
@@ -10,6 +11,8 @@ export class Explorer {
   expanded = new Set<string>()
   selected: string | null = null
   onStateChange: () => void = () => {}
+  /** Nach jedem Einlesen des Baums (z. B. Notiz-Index für Links neu bauen) */
+  onTreeLoaded: () => void = () => {}
   private activePath: string | null = null
   private dragPath: string | null = null
 
@@ -46,6 +49,7 @@ export class Explorer {
       toast(`Notizordner nicht lesbar: ${errorText(err)}`, 'error')
     }
     this.render()
+    this.onTreeLoaded()
   }
 
   /** Ordner, in den neue Notizen/Ordner kommen: ausgewählter Ordner bzw. Ordner der ausgewählten Notiz */
@@ -78,11 +82,7 @@ export class Explorer {
   }
 
   allNotes(node: TreeNode = this.tree, out: TreeNode[] = []): TreeNode[] {
-    for (const c of node.children ?? []) {
-      if (c.type === 'note') out.push(c)
-      else this.allNotes(c, out)
-    }
-    return out
+    return collectNotes(node, out)
   }
 
   // ---------- Darstellung ----------
@@ -259,7 +259,7 @@ export class Explorer {
         tab.titleInput.dispatchEvent(new Event('input'))
         await this.tabs.commitTitle(tab)
       } else {
-        await api.setTitle(node.path, title.trim())
+        await this.tabs.relink(() => api.setTitle(node.path, title.trim()))
       }
       await this.refresh()
     } catch (err) {
@@ -271,9 +271,8 @@ export class Explorer {
     const name = await promptDialog('Ordner umbenennen', node.name, 'Ordnername', 'Umbenennen')
     if (name === null || name.trim() === node.name) return
     try {
-      const newPath = await this.tabs.runExclusive([node.path], () => api.renameFolder(node.path, name))
-      this.tabs.renamePath(node.path, newPath)
-      this.remapExpanded(node.path, newPath)
+      const r = await this.tabs.relink(() => api.renameFolder(node.path, name))
+      this.remapExpanded(node.path, r.path)
       await this.refresh()
     } catch (err) {
       toast(`Umbenennen fehlgeschlagen: ${errorText(err)}`, 'error')
@@ -282,11 +281,10 @@ export class Explorer {
 
   async move(src: string, targetFolder: string): Promise<void> {
     try {
-      const newPath = await this.tabs.runExclusive([src], () => api.move(src, targetFolder))
-      this.tabs.renamePath(src, newPath)
-      this.remapExpanded(src, newPath)
+      const r = await this.tabs.relink(() => api.move(src, targetFolder))
+      this.remapExpanded(src, r.path)
       if (targetFolder) this.expanded.add(targetFolder)
-      this.selected = newPath
+      this.selected = r.path
       await this.refresh()
     } catch (err) {
       toast(`Verschieben fehlgeschlagen: ${errorText(err)}`, 'error')
@@ -307,7 +305,7 @@ export class Explorer {
     const ok = await confirmDialog(node.type === 'note' ? 'Notiz löschen?' : 'Ordner löschen?', message, 'Löschen', true)
     if (!ok) return
     try {
-      await this.tabs.runExclusive([node.path], async () => {
+      await this.tabs.runExclusive(async () => {
         await this.tabs.closeUnder(node.path)
         await api.trash(node.path)
       })

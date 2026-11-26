@@ -1,11 +1,26 @@
 // Suche: Ctrl+P = Notiz per Titel öffnen, Ctrl+Shift+F = Volltext.
-import type { SearchHit } from '../../shared/api'
+import type { SearchHit, TreeNode } from '../../shared/api'
 import type { Explorer } from './explorer'
 import { icon } from './icons'
 import type { Tabs } from './tabs'
 import { api, el, escapeHtml } from './ui'
 
 type Mode = 'title' | 'text'
+
+/** Alle Notizen des Baums (ohne Ordner), in Baumreihenfolge. */
+export function collectNotes(node: TreeNode, out: TreeNode[] = []): TreeNode[] {
+  for (const c of node.children ?? []) {
+    if (c.type === 'note') out.push(c)
+    else collectNotes(c, out)
+  }
+  return out
+}
+
+/** Titelsuche: alle Begriffe (durch Leerzeichen getrennt) müssen im Pfad vorkommen, Gross-/Kleinschreibung egal. */
+export function matchNotes(notes: TreeNode[], query: string, limit = 50): TreeNode[] {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  return notes.filter((n) => terms.every((t) => n.path.toLowerCase().includes(t))).slice(0, limit)
+}
 
 export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title'): void {
   if (document.querySelector('.search-box')) return
@@ -64,12 +79,7 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title')
     const q = input.value.trim().toLowerCase()
     focus = 0
     if (mode === 'title') {
-      const terms = q.split(/\s+/).filter(Boolean)
-      hits = explorer
-        .allNotes()
-        .filter((n) => terms.every((t) => n.path.toLowerCase().includes(t)))
-        .slice(0, 50)
-        .map((n) => ({ path: n.path, title: n.name, snippet: '' }))
+      hits = matchNotes(explorer.allNotes(), q).map((n) => ({ path: n.path, title: n.name, snippet: '' }))
       if (!q) hits = []
       render()
     } else {

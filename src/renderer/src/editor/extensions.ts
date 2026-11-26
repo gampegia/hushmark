@@ -1,6 +1,9 @@
 // Zentrale Liste aller Editor-Erweiterungen.
 // Wird von der App UND von den Round-Trip-Tests genutzt, damit Tests exakt den echten Editor prüfen.
-import { mergeAttributes, type AnyExtension } from '@tiptap/core'
+import { Extension, mergeAttributes, type AnyExtension, type Editor } from '@tiptap/core'
+import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import StarterKit from '@tiptap/starter-kit'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import Highlight from '@tiptap/extension-highlight'
@@ -9,11 +12,142 @@ import Link from '@tiptap/extension-link'
 import { TableKit } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
+import type { LinkKind } from '../../../shared/links'
 
 export interface ExtensionOptions {
   /** Wandelt einen relativen Bildpfad (z. B. "_assets/x.png") in eine anzeigbare URL um. */
   resolveImage?: (src: string) => string
   placeholder?: string
+  /** Art eines Link-Ziels (Notiz, Web, kaputt …); steuert die CSS-Klasse "link-<art>". */
+  linkKind?: (href: string) => LinkKind
+  /** Wird nach getipptem "[[" aufgerufen; range umfasst die beiden Klammern. */
+  onLinkTrigger?: (range: { from: number; to: number }) => void
+}
+
+const linkStyleKey = new PluginKey<LinkStyleState>('linkStyles')
+const RESCAN_DELAY = 250 // ms nach dem letzten Tastendruck
+const TYPING_WINDOW = 100 // ms nach keydown/Texteingabe, in denen Änderungen als Tippen zählen
+
+interface LinkStyleState {
+  deco: DecorationSet
+  stale: boolean // true: nach Tippen nur verschoben, Neubewertung steht aus
+}
+
+/** Bewertet alle Links neu, z. B. wenn sich der Notiz-Index geändert hat. */
+export function refreshLinkStyles(editor: Editor): void {
+  if (editor.isDestroyed) return
+  editor.view.dispatch(editor.state.tr.setMeta(linkStyleKey, 'rescan').setMeta('addToHistory', false))
+}
+
+// Nach Markdown-Regeln muss das Linkziel in <…>, wenn es Leerraum, spitze Klammern
+// oder unausgeglichene runde Klammern enthält – sonst liest der Parser es anders zurück.
+function needsAngle(href: string): boolean {
+  if (/[\s<>]/.test(href)) return true
+  let depth = 0
+  for (let i = 0; i < href.length; i++) {
+    const c = href[i]
+    if (c === '\\') i++
+    else if (c === '(') depth++
+    else if (c === ')' && --depth < 0) return true
+  }
+  return depth !== 0
+}
+
+function formatHref(href: string): string {
+  return needsAngle(href) ? `<${href.replace(/[<>]/g, (c) => '\\' + c)}>` : href
+}
+
+// Ein Inline-Decoration pro verlinktem Textstück. ProseMirror legt dafür ein <span>
+// innerhalb des <a> an; CSS greift deshalb über "a:has(.link-broken)".
+function scanLinks(doc: PMNode, kind: (href: string) => LinkKind): DecorationSet {
+  const cache = new Map<string, LinkKind>()
+  const decos: Decoration[] = []
+  doc.descendants((node, pos) => {
+    if (!node.isText) return
+    const mark = node.marks.find((m) => m.type.name === 'link')
+    const href: string | undefined = mark?.attrs.href
+    if (href == null) return
+    let k = cache.get(href)
+    if (k === undefined) cache.set(href, (k = kind(href)))
+    const attrs = k === 'broken' ? { class: 'link-broken', title: 'Verlinkte Notiz nicht gefunden' } : { class: 'link-' + k }
+    decos.push(Decoration.inline(pos, pos + node.nodeSize, attrs))
+  })
+  return DecorationSet.create(doc, decos)
+}
+
+// Notiz-Links: Klassen je Linkart und der "[["-Auslöser für den Link-Picker.
+function noteLinks(opts: ExtensionOptions): AnyExtension {
+  return Extension.create({
+    name: 'noteLinks',
+    priority: 1000, // vor den Eingaberegeln, damit jeder Tastendruck hier ankommt
+    addProseMirrorPlugins() {
+      // Zeitfenster nach einem Tastendruck, in dem Änderungen als Tippen gelten. Nicht nur
+      // synchron: Backspace/Entf löscht der Browser nativ, ProseMirror meldet das erst später
+      // über den DOM-Observer.
+      let typingUntil = 0
+      const markTyping = (): void => {
+        typingUntil = Date.now() + TYPING_WINDOW
+      }
+      const kind = opts.linkKind
+      const trigger = opts.onLinkTrigger
+
+      const handleTextInput = (
+        view: { state: EditorState; dispatch: (tr: Transaction) => void },
+        from: number,
+        to: number,
+        text: string
+      ): boolean => {
+        markTyping()
+        if (!trigger || text !== '[' || from !== to) return false
+        const { state } = view
+        const $from = state.doc.resolve(from)
+        if ($from.parent.type.spec.code || $from.parentOffset === 0) return false
+        if ((state.storedMarks ?? $from.marks()).some((m) => m.type.spec.code)) return false
+        if (state.doc.textBetween(from - 1, from) !== '[') return false
+        view.dispatch(state.tr.insertText('[', from, to))
+        trigger({ from: from - 1, to: from + 1 })
+        return true
+      }
+
+      const plugin = new Plugin<LinkStyleState>({
+        key: linkStyleKey,
+        state: {
+          init: (_, state) => ({ deco: kind ? scanLinks(state.doc, kind) : DecorationSet.empty, stale: false }),
+          apply(tr, old, _oldState, newState) {
+            if (!kind) return old
+            if (tr.getMeta(linkStyleKey) === 'rescan') return { deco: scanLinks(newState.doc, kind), stale: false }
+            if (!tr.docChanged) return old
+            // Tippen: nur verschieben, später gesammelt neu bewerten. Alles andere sofort.
+            if (Date.now() <= typingUntil || tr.getMeta('composition') !== undefined) return { deco: old.deco.map(tr.mapping, tr.doc), stale: true }
+            return { deco: scanLinks(newState.doc, kind), stale: false }
+          }
+        },
+        props: {
+          decorations: (state) => linkStyleKey.getState(state)?.deco,
+          handleTextInput,
+          // Backspace, Entf, Enter … zählen als Tippen; Tastenkürzel (z. B. Ctrl+Z) nicht.
+          handleKeyDown: (_view, ev) => {
+            if (!ev.ctrlKey && !ev.metaKey && !ev.altKey) markTyping()
+            return false
+          }
+        },
+        view: () => {
+          let timer: ReturnType<typeof setTimeout> | undefined
+          return {
+            update(view) {
+              if (!linkStyleKey.getState(view.state)?.stale) return
+              clearTimeout(timer)
+              timer = setTimeout(() => {
+                if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(linkStyleKey, 'rescan').setMeta('addToHistory', false))
+              }, RESCAN_DELAY)
+            },
+            destroy: () => clearTimeout(timer)
+          }
+        }
+      })
+      return [plugin]
+    }
+  })
 }
 
 export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
@@ -37,10 +171,11 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
       const text = h.renderChildren(node)
       const markText = (ctx as { meta?: { markText?: string } } | undefined)?.meta?.markText
       if (!title && markText === href && /^https?:\/\/\S+$/i.test(href)) return text
-      return title ? `[${text}](${href} "${title}")` : `[${text}](${href})`
+      const dest = formatHref(href)
+      return title ? `[${text}](${dest} "${title}")` : `[${text}](${dest})`
     }
   }).configure({
-    openOnClick: false, // Öffnen nur mit Ctrl+Klick (siehe note-editor.ts)
+    openOnClick: false, // Öffnen übernimmt note-editor.ts (Link-Host)
     autolink: true,
     linkOnPaste: true,
     defaultProtocol: 'https'
@@ -58,6 +193,7 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     VaultImage,
     TableKit.configure({ table: { resizable: false } }),
     Placeholder.configure({ placeholder: opts.placeholder ?? 'Schreib los …' }),
-    Markdown
+    Markdown,
+    noteLinks(opts)
   ]
 }

@@ -10,6 +10,7 @@ import {
   rmSync,
   statSync
 } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { Document } from 'yaml'
 import {
@@ -18,12 +19,14 @@ import {
   META_DIR,
   TEMPLATE_DIR,
   type CreatedNote,
+  type LinkUpdateResult,
   type NoteData,
   type SaveRequest,
   type SaveResult,
   type SearchHit,
   type TreeNode
 } from '../shared/api'
+import { mapPath, planRewrite, rewriteLinks, type LinkChange } from '../shared/link-rewrite'
 import { atomicWrite, withRetry } from './atomic'
 import { sanitizeAssetName, sanitizeName, uniqueName } from './filenames'
 import { getStr, localIso, newId, parseNote, serializeNote, setFields } from './frontmatter'
@@ -199,18 +202,30 @@ export class Vault {
     return { path: this.rel(file), id, updated: now }
   }
 
-  /** Speichert den Titel und benennt die Datei passend um. Gibt den neuen Pfad zurück. */
-  setTitle(rel: string, title: string): string {
+  /**
+   * Speichert den Titel, benennt die Datei passend um und schreibt Links in anderen Notizen um.
+   * `previousTitle` = Titel, mit dem die Links geschrieben wurden (der Tab kann den neuen schon gespeichert haben).
+   */
+  setTitle(rel: string, title: string, previousTitle?: string): LinkUpdateResult {
     const note = this.readNote(rel)
+    const oldTitle = previousTitle ?? note.title
+    const oldPaths = this.allNotes().map((p) => this.rel(p))
     const saved = this.saveNote({ path: rel, id: note.id, title, body: note.body })
     const current = this.abs(saved.path)
     const dir = dirname(current)
     const name = uniqueName(dir, sanitizeName(title), '.md', basename(current))
-    if (name === basename(current)) return saved.path
-    const target = join(dir, name)
-    withRetry(() => renameSync(current, target))
-    this.rekey(current, target)
-    return this.rel(target)
+    let newRel = saved.path
+    const moves: LinkChange['moves'] = []
+    if (name !== basename(current)) {
+      const target = join(dir, name)
+      withRetry(() => renameSync(current, target))
+      this.rekey(current, target)
+      newRel = this.rel(target)
+      moves.push({ from: saved.path, to: newRel })
+    }
+    const change: LinkChange = { moves }
+    if (oldTitle !== title) change.title = { path: saved.path, from: oldTitle, to: title }
+    return { path: newRel, change, ...this.updateLinks(oldPaths, change) }
   }
 
   createNote(folderRel: string, template?: string): CreatedNote {
@@ -252,23 +267,27 @@ export class Vault {
     return this.rel(join(parent, dirName))
   }
 
-  renameFolder(rel: string, name: string): string {
+  renameFolder(rel: string, name: string): LinkUpdateResult {
     if (!rel) throw new VaultError('Der Hauptordner kann nicht umbenannt werden')
     const current = this.abs(rel)
     const parent = dirname(current)
     const newName = uniqueName(parent, sanitizeName(name, 'Neuer Ordner'), '', basename(current))
-    if (newName === basename(current)) return rel
+    if (newName === basename(current)) return { path: rel, change: { moves: [] }, rewritten: [], failed: [] }
     const target = join(parent, newName)
+    const oldPaths = this.allNotes().map((p) => this.rel(p))
     withRetry(() => renameSync(current, target))
     this.rekey(current, target)
-    return this.rel(target)
+    const newRel = this.rel(target)
+    const change: LinkChange = { moves: [{ from: rel, to: newRel }] }
+    return { path: newRel, change, ...this.updateLinks(oldPaths, change) }
   }
 
-  move(rel: string, targetFolderRel: string): string {
+  move(rel: string, targetFolderRel: string): LinkUpdateResult {
     if (!rel) throw new VaultError('Der Hauptordner kann nicht verschoben werden')
     const src = this.abs(rel)
     const targetDir = this.abs(targetFolderRel)
-    if (dirname(src) === targetDir) return rel
+    if (dirname(src) === targetDir) return { path: rel, change: { moves: [] }, rewritten: [], failed: [] }
+    const oldPaths = this.allNotes().map((p) => this.rel(p))
 
     if (statSync(src).isDirectory()) {
       const r = relative(src, targetDir)
@@ -277,7 +296,7 @@ export class Vault {
       const target = join(targetDir, uniqueName(targetDir, basename(src), ''))
       withRetry(() => renameSync(src, target))
       this.rekey(src, target)
-      return this.rel(target)
+      return this.moved(rel, this.rel(target), oldPaths)
     }
 
     // Notiz: zugehörige Bilder zuerst KOPIEREN, dann Notiz verschieben, dann Originale aufräumen.
@@ -305,7 +324,51 @@ export class Vault {
     withRetry(() => renameSync(src, target))
     this.rekey(src, target)
     for (const f of toRemove) rmSync(f, { force: true })
-    return this.rel(target)
+    return this.moved(rel, this.rel(target), oldPaths)
+  }
+
+  private moved(from: string, to: string, oldPaths: string[]): LinkUpdateResult {
+    const change: LinkChange = { moves: from === to ? [] : [{ from, to }] }
+    return { path: to, change, ...this.updateLinks(oldPaths, change) }
+  }
+
+  /**
+   * Schreibt Links in allen Notizen um (textgenau, ohne `updated`, ohne Frontmatter zu ergänzen).
+   * `oldPaths` = alle Notizpfade VOR dem Umbenennen/Verschieben. Wirft nie: Das Umbenennen auf der Platte ist
+   * schon passiert, ein Fehler bei einer Notiz (Schreiben oder Sicherung) landet in `failed` und der Rest läuft weiter.
+   * Gibt die NEUEN Pfade der umgeschriebenen bzw. fehlgeschlagenen Notizen zurück.
+   */
+  private updateLinks(oldPaths: string[], change: LinkChange): { rewritten: string[]; failed: string[] } {
+    const rewritten: string[] = []
+    const failed: string[] = []
+    if (!change.moves.length && !change.title) return { rewritten, failed }
+    const plan = planRewrite(oldPaths, change)
+    for (const old of oldPaths) {
+      const newRel = mapPath(old, change.moves)
+      const abs = this.abs(newRel)
+      let text: string
+      try {
+        text = readFileSync(abs, 'utf8')
+      } catch {
+        continue // Datei nicht lesbar: nichts umzuschreiben
+      }
+      if (!text.includes('](')) continue
+      const out = rewriteLinks(text, old, plan)
+      if (out === text) continue
+      try {
+        // Ohne Sicherung wird nicht umgeschrieben
+        if (!this.snapshot(getStr(parseNote(text).doc, 'id'), text, newRel)) {
+          failed.push(newRel)
+          continue
+        }
+        atomicWrite(abs, out)
+        this.known.set(key(abs), out)
+        rewritten.push(newRel)
+      } catch {
+        failed.push(newRel)
+      }
+    }
+    return { rewritten, failed }
   }
 
   private assetUsedElsewhere(dir: string, except: string, assetName: string): boolean {
@@ -429,15 +492,24 @@ export class Vault {
     return Date.now() - (this.lastSnapshot.get(id) ?? 0) > HISTORY_INTERVAL_MS
   }
 
-  private snapshot(id: string, text: string): void {
-    const dir = join(this.root, META_DIR, 'history', id.replace(/[^A-Za-z0-9_-]/g, '') || 'ohne-id')
+  /** Notizen ohne ID bekommen einen eigenen Verlaufsordner pro Pfad (statt eines gemeinsamen). Gibt zurück, ob die Sicherung geschrieben wurde. */
+  private snapshot(id: string, text: string, rel = ''): boolean {
+    const safeId = id.replace(/[^A-Za-z0-9_-]/g, '')
+    const folder = safeId || `ohne-id-${createHash('sha1').update(rel.toLowerCase()).digest('hex').slice(0, 12)}`
+    const dir = join(this.root, META_DIR, 'history', folder)
     try {
-      atomicWrite(join(dir, `${stamp()}.md`), text)
+      atomicWrite(join(dir, uniqueName(dir, stamp(), '.md')), text)
       this.lastSnapshot.set(id, Date.now())
+    } catch {
+      // Verlauf ist eine Zusatz-Sicherung: ein Fehler hier darf das eigentliche Speichern nie verhindern.
+      return false
+    }
+    try {
       const files = readdirSync(dir).filter(isMd).sort()
       for (const f of files.slice(0, Math.max(0, files.length - HISTORY_KEEP))) rmSync(join(dir, f), { force: true })
     } catch {
-      // Verlauf ist eine Zusatz-Sicherung: ein Fehler hier darf das eigentliche Speichern nie verhindern.
+      // Aufräumen ist optional
     }
+    return true
   }
 }
