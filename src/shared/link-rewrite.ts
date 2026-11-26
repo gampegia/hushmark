@@ -11,9 +11,14 @@ export interface MdLink {
   hrefEnd: number
 }
 
+// Zaun-Zeile, auch in Zitaten (">") und Listeneinträgen (beliebige Einrückung, Marker).
+const FENCE = /^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(`{3,}|~{3,})/
+// Absatzgrenze: Leerzeile oder Zaun-Zeile (Code-Spans reichen nicht darüber hinaus).
+const PARA_END = /\r?\n[ \t>]*\r?\n|\n(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(?:`{3,}|~{3,})/
+
 // Ende des Frontmatter-Blocks (Offset hinter der schliessenden Zeile) oder 0.
 function frontmatterEnd(s: string): number {
-  const open = /^---[ \t]*\r?\n/.exec(s)
+  const open = /^\uFEFF?---[ \t]*\r?\n/.exec(s)
   if (!open) return 0
   const re = /^---[ \t]*$/gm
   re.lastIndex = open[0].length
@@ -96,10 +101,10 @@ export function findLinks(markdown: string): MdLink[] {
     if (lineStart) {
       const lineEnd = s.indexOf('\n', i) < 0 ? s.length : s.indexOf('\n', i)
       const line = s.slice(i, lineEnd)
-      const m = /^ {0,3}(`{3,}|~{3,})/.exec(line)
+      const m = FENCE.exec(line)
       if (fence) {
-        const c = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(line)
-        if (c && c[1][0] === fence.ch && c[1].length >= fence.len) fence = null
+        const c = FENCE.exec(line)
+        if (c && c[1][0] === fence.ch && c[1].length >= fence.len && /^[ \t]*\r?$/.test(line.slice(c[0].length))) fence = null
         i = lineEnd + 1
         continue
       }
@@ -118,8 +123,10 @@ export function findLinks(markdown: string): MdLink[] {
       let n = 1
       while (s[i + n] === '`') n++
       // schliessender Lauf: genau gleich lang
+      const cut = PARA_END.exec(s.slice(i + n))
+      const limit = cut ? i + n + cut.index : s.length
       let k = -1
-      for (let p = s.indexOf('`', i + n); p >= 0; ) {
+      for (let p = s.indexOf('`', i + n); p >= 0 && p < limit; ) {
         let e = p
         while (s[e] === '`') e++
         if (e - p === n) {
@@ -192,7 +199,7 @@ export function rewriteLinks(markdown: string, oldNotePath: string, plan: Rewrit
     const now = resolveLink(l.href, newNote, newIndex)
     if (!(now.kind === 'note' && now.path === t1)) edits.push({ start: l.hrefStart, end: l.hrefEnd, value: noteHref(newNote, t1, t0.fragment) })
     const title = change.title
-    if (title && t0.path === title.path && l.text === title.from) edits.push({ start: l.textStart, end: l.textEnd, value: escapeText(title.to) })
+    if (title && t0.path === title.path && (l.text === title.from || l.text === escapeText(title.from))) edits.push({ start: l.textStart, end: l.textEnd, value: escapeText(title.to) })
   }
   if (!edits.length) return markdown
   edits.sort((a, b) => b.start - a.start)

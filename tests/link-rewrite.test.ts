@@ -52,4 +52,25 @@ describe('link-rewrite', () => {
     const p = planRewrite(PATHS, { moves: [], title: { path: 'Work/Todo.md', from: 'Todo', to: 'A [b]' } })
     expect(rewriteLinks('[Todo](../Work/Todo.md)', 'Inbox/Idee.md', p)).toBe('[A \\[b\\]](../Work/Todo.md)')
   })
+
+  describe('Fix-Runde 1', () => {
+    const mv = planRewrite(PATHS, { moves: [{ from: 'Work/Todo.md', to: 'Work/X.md' }] })
+    const keep = (md: string) => expect(rewriteLinks(md, 'Root.md', mv)).toBe(md)
+    it('einzelner Backtick verschiebt die Code-Span-Paarung nicht', () => {
+      keep('Ein ` Zeichen\n\nText `[c](Work/Todo.md)` hier\n')
+      keep('Ein ` Zeichen\n\n```\nx `y\n```\n\n```\n[c](Work/Todo.md)\n```\n')
+      expect(rewriteLinks('Ein ` Zeichen [c](Work/Todo.md)\n', 'Root.md', mv)).toBe('Ein ` Zeichen [c](Work/X.md)\n')
+    })
+    it('Zäune in Zitaten und Listen werden erkannt', () => {
+      keep('> ~~~\n> [c](Work/Todo.md)\n> ~~~\n')
+      keep('- a\n  - b\n         ~~~\n         [c](Work/Todo.md)\n         ~~~\n')
+    })
+    it('Frontmatter mit BOM wird übersprungen', () => {
+      keep('\uFEFF---\nrel: "[a](Work/Todo.md)"\n---\ntext\n')
+    })
+    it('Titel mit Klammern wird beim nächsten Umbenennen erkannt', () => {
+      const p = planRewrite(PATHS, { moves: [], title: { path: 'Work/Todo.md', from: 'A [b]', to: 'C' } })
+      expect(rewriteLinks(String.raw`[A \[b\]](Work/Todo.md)`, 'Root.md', p)).toBe('[C](Work/Todo.md)')
+    })
+  })
 })
