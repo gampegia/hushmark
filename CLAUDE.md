@@ -17,8 +17,10 @@ Read `README.md` (overview, commands) and `SPEC.md` (behavior) before changing a
 2. `superpowers:writing-plans` → plan in `docs/superpowers/plans/`.
 3. `superpowers:using-git-worktrees` + `superpowers:subagent-driven-development`
    (TDD via `superpowers:test-driven-development`).
-4. `superpowers:requesting-code-review`, then `superpowers:verification-before-completion`.
-5. `superpowers:finishing-a-development-branch` → push and open a PR.
+4. UI changes: run the `unslop-ui` skill as a final pass on the touched screens (copy and
+   decoration; add `--surface` for visual polish). Repo docs: apply the `unslop` writing rules.
+5. `superpowers:requesting-code-review`, then `superpowers:verification-before-completion`.
+6. `superpowers:finishing-a-development-branch` → push and open a PR.
 Bugs: `superpowers:systematic-debugging` first.
 
 ## Git
