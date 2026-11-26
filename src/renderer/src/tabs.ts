@@ -294,7 +294,7 @@ export class Tabs {
         return
       }
       try {
-        tab.path = await api.setTitle(tab.path, title)
+        tab.path = (await api.setTitle(tab.path, title, tab.savedTitle)).path
         tab.savedTitle = title
         this.renderTabLabel(tab)
         this.onPathsChanged()

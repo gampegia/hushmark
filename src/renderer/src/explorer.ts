@@ -271,7 +271,7 @@ export class Explorer {
     const name = await promptDialog('Ordner umbenennen', node.name, 'Ordnername', 'Umbenennen')
     if (name === null || name.trim() === node.name) return
     try {
-      const newPath = await this.tabs.runExclusive([node.path], () => api.renameFolder(node.path, name))
+      const newPath = await this.tabs.runExclusive([node.path], async () => (await api.renameFolder(node.path, name)).path)
       this.tabs.renamePath(node.path, newPath)
       this.remapExpanded(node.path, newPath)
       await this.refresh()
@@ -282,7 +282,7 @@ export class Explorer {
 
   async move(src: string, targetFolder: string): Promise<void> {
     try {
-      const newPath = await this.tabs.runExclusive([src], () => api.move(src, targetFolder))
+      const newPath = await this.tabs.runExclusive([src], async () => (await api.move(src, targetFolder)).path)
       this.tabs.renamePath(src, newPath)
       this.remapExpanded(src, newPath)
       if (targetFolder) this.expanded.add(targetFolder)

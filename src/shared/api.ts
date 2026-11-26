@@ -1,5 +1,6 @@
 // Gemeinsame Typen zwischen Main-Prozess (Dateisystem) und Oberfläche.
 // Alle Pfade sind RELATIV zum Notizordner und nutzen "/" als Trenner.
+import type { LinkChange } from './link-rewrite'
 
 export interface TreeNode {
   type: 'folder' | 'note'
@@ -52,6 +53,12 @@ export interface UiState {
   sidebarWidth: number
 }
 
+export interface LinkUpdateResult {
+  path: string // neuer Pfad der umbenannten/verschobenen Notiz bzw. des Ordners
+  change: LinkChange // was verschoben wurde / welcher Titel sich geändert hat
+  rewritten: string[] // NEUE Pfade der Notizen, deren Dateitext umgeschrieben wurde
+}
+
 export interface NotesApi {
   getVault(): Promise<string>
   chooseVault(): Promise<string | null>
@@ -60,11 +67,11 @@ export interface NotesApi {
   saveNote(req: SaveRequest): Promise<SaveResult>
   /** Blockierendes Speichern – nur für Beenden/Herunterfahren */
   saveNoteSync(req: SaveRequest): SaveResult | null
-  setTitle(path: string, title: string): Promise<string>
+  setTitle(path: string, title: string, previousTitle?: string): Promise<LinkUpdateResult>
   createNote(folder: string, template?: string): Promise<CreatedNote>
   createFolder(parent: string, name: string): Promise<string>
-  renameFolder(path: string, name: string): Promise<string>
-  move(path: string, targetFolder: string): Promise<string>
+  renameFolder(path: string, name: string): Promise<LinkUpdateResult>
+  move(path: string, targetFolder: string): Promise<LinkUpdateResult>
   trash(path: string): Promise<void>
   countNotes(folder: string): Promise<number>
   saveImage(notePath: string, bytes: Uint8Array, fileName: string): Promise<string>

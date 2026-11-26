@@ -265,7 +265,7 @@ function registerIpc(): void {
       e.returnValue = null
     }
   })
-  h('setTitle', (p: string, t: string) => vault.setTitle(p, t))
+  h('setTitle', (p: string, t: string, prev?: string) => vault.setTitle(p, t, prev))
   h('createNote', (folder: string, tpl?: string) => vault.createNote(folder, tpl))
   h('createFolder', (parent: string, name: string) => vault.createFolder(parent, name))
   h('renameFolder', (p: string, name: string) => vault.renameFolder(p, name))
