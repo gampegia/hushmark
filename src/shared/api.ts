@@ -35,6 +35,8 @@ export interface CaptureState {
   /** Index into lists: the restored draft's list, else 0 (Allgemein) */
   selected: number
   text: string
+  /** Short German note for the alert line (e.g. the restored draft's list is gone) */
+  notice?: string
 }
 
 export type SubmitResult = { ok: true } | { ok: false; error: string }

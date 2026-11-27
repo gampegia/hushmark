@@ -320,3 +320,36 @@ it('Esc or empty Enter in a reopened window while a submit is pending only hides
   key('Escape')
   expect(api.cancel).toHaveBeenCalledOnce()
 })
+
+it('show displays the state notice in the alert line without blocking Enter', async () => {
+  api.submit.mockResolvedValue({ ok: true })
+  view.show({ ...state, text: 'Halb', notice: 'Liste nicht mehr vorhanden, Allgemein gewählt.' })
+  const alert = document.querySelector('[role="alert"]')!
+  expect(alert.textContent).toBe('Liste nicht mehr vorhanden, Allgemein gewählt.')
+  key('Enter')
+  expect(api.submit).toHaveBeenCalledWith('Halb', '')
+  expect(alert.textContent).toBe('')
+})
+
+it('show without a notice clears an earlier notice', () => {
+  view.show({ ...state, notice: 'Hinweis' })
+  view.show(state)
+  expect(document.querySelector('[role="alert"]')!.textContent).toBe('')
+})
+
+it('Enter while an earlier submit is pending shows a status, keeps the text, no second submit', async () => {
+  const reply = deferred()
+  api.submit.mockReturnValue(reply.promise)
+  type('Eins')
+  key('Enter')
+  view.show({ ...state, text: 'Zwei' }) // window reopened while the first submit is pending
+  key('Enter')
+  const alert = document.querySelector('[role="alert"]')!
+  expect(api.submit).toHaveBeenCalledTimes(1)
+  expect(input.value).toBe('Zwei')
+  expect(alert.textContent).toBe('Wird noch gespeichert …')
+  // The pending submit settles: the status line is not left behind
+  reply.resolve({ ok: true })
+  await settle()
+  expect(alert.textContent).toBe('')
+})

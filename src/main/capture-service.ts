@@ -17,6 +17,8 @@ export interface CaptureDeps {
 export const RECENT_MAX = 20
 
 export const MISSING_LIST = 'Diese Liste gibt es nicht mehr. Wähle eine andere.'
+/** The restored draft pointed at a list that is no longer in the chooser: Allgemein is selected. */
+export const LIST_GONE_NOTICE = 'Liste nicht mehr vorhanden, Allgemein gewählt.'
 // The entry is already in the open tab, which retries the save: a second Enter would duplicate it
 const TAB_SAVE_FAILED = 'Steht in der offenen Liste, Speichern wird wiederholt. Nicht nochmals senden.'
 
@@ -34,7 +36,9 @@ export class CaptureService {
     const lists = buildChooser(this.deps.index().lists(), this.capture.recent)
     const draft = this.capture.draft
     const i = draft ? lists.findIndex((l) => sameKey(l.key, draft.list)) : -1
-    return { lists, selected: Math.max(i, 0), text: draft?.text ?? '' }
+    const state: CaptureState = { lists, selected: Math.max(i, 0), text: draft?.text ?? '' }
+    if (draft && i < 0) state.notice = LIST_GONE_NOTICE
+    return state
   }
 
   /** Blank text → no draft. Always saves the config synchronously. */

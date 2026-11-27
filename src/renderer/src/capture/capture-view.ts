@@ -27,6 +27,9 @@ export const DRAFT_DELAY = 250
 /** Shown when the submit itself fails (IPC error); main's own errors are already German. */
 export const SUBMIT_FAILED = 'Nicht gespeichert. Der Text bleibt erhalten.'
 
+/** Enter in a reopened window while an earlier submit has not been answered yet. */
+export const STILL_SAVING = 'Wird noch gespeichert …'
+
 export class CaptureView {
   private input: HTMLInputElement
   private chooser: HTMLElement
@@ -67,7 +70,7 @@ export class CaptureView {
     this.session++
     this.closing = false
     // `submitting` stays as it is: Enter is blocked until a pending submit settles
-    this.setError('')
+    this.setError(s.notice ?? '')
     this.lists = s.lists
     this.selected = Math.min(Math.max(s.selected, 0), Math.max(s.lists.length - 1, 0))
     this.renderLists()
@@ -102,7 +105,11 @@ export class CaptureView {
   }
 
   private async submit(): Promise<void> {
-    if (this.submitting) return
+    if (this.submitting) {
+      // A reopened window: the text stays, main still holds it as the draft
+      this.setError(STILL_SAVING)
+      return
+    }
     const session = this.session
     const text = this.input.value
     this.submitting = true
@@ -117,6 +124,8 @@ export class CaptureView {
       error = SUBMIT_FAILED
     }
     this.submitting = false
+    // A status shown to a reopened window while this submit was pending is stale now
+    if (session !== this.session && this.error.textContent === STILL_SAVING) this.setError('')
     if (error === null) {
       // The entry is saved and main cleared the draft. Text typed meanwhile (or a reopened
       // window whose restored text was edited) is newer: keep it and save it as the draft.

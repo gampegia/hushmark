@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CaptureService, MISSING_LIST, RECENT_MAX } from '../src/main/capture-service'
+import { CaptureService, LIST_GONE_NOTICE, MISSING_LIST, RECENT_MAX } from '../src/main/capture-service'
 import type { Config } from '../src/main/config'
 import { DumpIndex } from '../src/main/dump-lists'
 import { TabAppendBridge } from '../src/main/tab-append'
@@ -149,6 +149,20 @@ describe('CaptureService', () => {
   it('draft falls back to Allgemein', () => {
     svc.saveDraft('Halb', 'Weg/Dump.md')
     expect(svc.state()).toMatchObject({ text: 'Halb', selected: 0 })
+  })
+
+  it('draft whose list is gone: Allgemein plus a German notice', () => {
+    svc.saveDraft('Halb', 'Weg/Dump.md')
+    expect(svc.state().notice).toBe(LIST_GONE_NOTICE)
+    expect(LIST_GONE_NOTICE).toBe('Liste nicht mehr vorhanden, Allgemein gewählt.')
+  })
+
+  it('no notice for a draft of the global list, an existing list or no draft', () => {
+    expect(svc.state()).not.toHaveProperty('notice')
+    svc.saveDraft('Halb', '')
+    expect(svc.state()).not.toHaveProperty('notice')
+    svc.saveDraft('Halb', 'p/dump.md')
+    expect(svc.state()).not.toHaveProperty('notice')
   })
 
   it('last used project list comes right after Allgemein', async () => {
