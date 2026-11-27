@@ -277,6 +277,27 @@ await sleep(900)
 check(readFileSync(mathFile, 'utf8').includes('Fläche $y^3$ fertig'), 'Bearbeitete Formel gespeichert')
 check((await win.locator('.note-view.active .tiptap input.math-source').count()) === 0, 'Enter schliesst den Quelltext')
 
+// ---------- 7e. KI-Antwort einfügen (Auswahl aus ChatGPT mit KaTeX) ----------
+await win.click('#new-note')
+await sleep(300)
+await win.keyboard.type('Eingefuegt')
+await win.keyboard.press('Enter')
+const aiHtml = readFileSync(join(root, 'tests', 'fixtures', 'paste', 'chatgpt-selection.html'), 'utf8')
+await win.evaluate((html) => {
+  const dt = new DataTransfer()
+  dt.setData('text/html', html)
+  dt.setData('text/plain', 'Energie und Masse')
+  const target = document.querySelector('.note-view.active .tiptap')
+  target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+}, aiHtml)
+await sleep(900)
+const pasteFile = findMd('Eingefuegt.md')
+const pasted = pasteFile ? readFileSync(pasteFile, 'utf8') : ''
+check(pasted.includes('$E = mc^2$') && pasted.includes('$$\n\\int_0^1 x\\,dx = \\frac{1}{2}\n$$'), 'Eingefügte Formeln als $ und $$ gespeichert')
+check(pasted.includes('```python') && pasted.includes('**Joule**') && !pasted.includes('katex'), 'Code, Fett und Tabelle ohne KaTeX-Reste gespeichert')
+check((await win.locator('.note-view.active .tiptap .math-render .katex').count()) === 3, 'Eingefügte Formeln mit KaTeX dargestellt')
+await win.screenshot({ path: join(shots, '5g-einfuegen.png') })
+
 // ---------- 9. Schnell erfassen ----------
 await win.click('#new-folder')
 await win.keyboard.type('Projekt Ä')

@@ -15,6 +15,7 @@ import { Markdown } from '@tiptap/markdown'
 import { Marked, type marked } from 'marked'
 import type { LinkKind } from '../../../shared/links'
 import { dumpListMove } from './dump-move'
+import { aiPaste } from './nodes/ai-paste'
 import { markdownSafety } from './nodes/markdown-safety'
 import { Callout, CalloutTitle, QuoteBlockquote } from './nodes/callout'
 import { FootnoteDef, FootnoteGroup, FootnoteLiteral, FootnoteRef } from './nodes/footnotes'
@@ -228,6 +229,7 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     Markdown.configure({ marked: new Marked() as unknown as typeof marked }), // option is typed as the default export
     markdownSafety(), // after Markdown: installs the text escaping on editor.markdown
     noteLinks(opts),
+    aiPaste(),
     dumpListMove(opts.isDumpList ?? (() => false))
   ]
 }
