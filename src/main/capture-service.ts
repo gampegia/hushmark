@@ -1,0 +1,91 @@
+// Quick capture without Electron: draft and recently used lists in the app config, the append
+// itself (open tab first, else the file). Never shows or focuses the main window.
+import type { CaptureState, SubmitResult, TabAppendResult } from '../shared/api'
+import { GLOBAL_KEY, entryText } from '../shared/dump'
+import type { Config } from './config'
+import { buildChooser, type DumpIndex } from './dump-lists'
+import type { Vault } from './vault'
+
+export interface CaptureDeps {
+  config: { data: Config; save(): void }
+  vault(): Vault
+  index(): DumpIndex
+  /** Offers the entry to a tab that has the list open; see TabAppendResult. */
+  appendInOpenTab(path: string, text: string): Promise<TabAppendResult>
+}
+
+export const RECENT_MAX = 20
+
+export const MISSING_LIST = 'Diese Liste gibt es nicht mehr. Wähle eine andere.'
+const TAB_SAVE_FAILED = 'Die Liste ist offen, konnte aber nicht gespeichert werden.'
+
+// Same rule as the DumpIndex keys: Windows paths are case-insensitive.
+const sameKey = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
+
+export class CaptureService {
+  constructor(private deps: CaptureDeps) {}
+
+  private get capture() {
+    return this.deps.config.data.capture
+  }
+
+  state(): CaptureState {
+    const lists = buildChooser(this.deps.index().lists(), this.capture.recent)
+    const draft = this.capture.draft
+    const i = draft ? lists.findIndex((l) => sameKey(l.key, draft.list)) : -1
+    return { lists, selected: Math.max(i, 0), text: draft?.text ?? '' }
+  }
+
+  /** Blank text → no draft. Always saves the config synchronously. */
+  saveDraft(text: string, list: string): void {
+    this.capture.draft = text.trim() === '' ? null : { text, list }
+    this.deps.config.save()
+  }
+
+  discard(): void {
+    this.capture.draft = null
+    this.deps.config.save()
+  }
+
+  /**
+   * The order is the "never lost" guarantee: the draft is on disk before anything is written,
+   * and cleared only after the entry is saved (file written or the open tab's save succeeded).
+   */
+  async submit(text: string, list: string): Promise<SubmitResult> {
+    const t = entryText(text)
+    if (!t) {
+      this.discard()
+      return { ok: true }
+    }
+    this.saveDraft(text, list)
+    let path: string
+    let project = false
+    try {
+      if (list === GLOBAL_KEY) {
+        path = this.deps.index().global()?.path ?? this.createGlobal()
+      } else {
+        const hit = this.deps.index().lists().find((l) => l.kind === 'project' && sameKey(l.path, list))
+        if (!hit) return { ok: false, error: MISSING_LIST }
+        path = hit.path
+        project = true
+      }
+      const routed = await this.deps.appendInOpenTab(path, t)
+      if (routed === 'save-failed') throw new Error(TAB_SAVE_FAILED)
+      if (routed !== 'saved') this.deps.vault().appendDumpEntry(path, t)
+    } catch (err) {
+      return { ok: false, error: 'Nicht gespeichert: ' + (err instanceof Error ? err.message : String(err)) }
+    }
+    if (project) {
+      this.capture.recent = [path, ...this.capture.recent.filter((r) => !sameKey(r, path))].slice(0, RECENT_MAX)
+    }
+    this.capture.draft = null
+    this.deps.config.save()
+    return { ok: true }
+  }
+
+  private createGlobal(): string {
+    const path = this.deps.vault().createGlobalDumpList()
+    this.deps.index().update([path])
+    return path
+  }
+}

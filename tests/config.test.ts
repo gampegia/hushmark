@@ -34,4 +34,14 @@ describe('ConfigStore', () => {
     const c = new ConfigStore(join(dir, 'new'), 'D:/vault', join(dir, 'old'))
     expect(c.data.vaultPath).toBe('new-vault')
   })
+
+  it('adds capture defaults to an old config', () => {
+    writeConfig('new', { vaultPath: 'v' })
+    expect(new ConfigStore(join(dir, 'new'), 'D:/vault').data.capture).toEqual({ draft: null, recent: [] })
+    writeConfig('new', { vaultPath: 'v', capture: { draft: { text: 'Halb', list: 'P/Dump.md' } } })
+    expect(new ConfigStore(join(dir, 'new'), 'D:/vault').data.capture).toEqual({
+      draft: { text: 'Halb', list: 'P/Dump.md' },
+      recent: []
+    })
+  })
 })

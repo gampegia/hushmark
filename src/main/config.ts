@@ -12,12 +12,25 @@ export interface Bounds {
   maximized: boolean
 }
 
+/** Unfinished capture; list = DumpListOption.key (GLOBAL_KEY or the list's path). */
+export interface CaptureDraft {
+  text: string
+  list: string
+}
+
+export interface CaptureConfig {
+  draft: CaptureDraft | null
+  /** Project list paths, most recently used first (capped at RECENT_MAX). */
+  recent: string[]
+}
+
 export interface Config {
   vaultPath: string
   bounds: Bounds
   ui: UiState
   trayHintShown: boolean
   autostartInitialized: boolean
+  capture: CaptureConfig
 }
 
 export const DEFAULT_UI: UiState = { tabs: [], active: null, expanded: [], sidebarWidth: 260 }
@@ -36,7 +49,8 @@ export class ConfigStore {
       bounds: { width: 1200, height: 800, maximized: false },
       ui: { ...DEFAULT_UI },
       trayHintShown: false,
-      autostartInitialized: false
+      autostartInitialized: false,
+      capture: { draft: null, recent: [] }
     }
     let loaded: Partial<Config> = {}
     if (source) {
@@ -46,7 +60,12 @@ export class ConfigStore {
         // Kaputte Einstellungen: mit Standardwerten weiter (Notizen sind davon nicht betroffen).
       }
     }
-    this.data = { ...defaults, ...loaded, ui: { ...DEFAULT_UI, ...(loaded.ui ?? {}) } }
+    this.data = {
+      ...defaults,
+      ...loaded,
+      ui: { ...DEFAULT_UI, ...(loaded.ui ?? {}) },
+      capture: { draft: null, recent: [], ...(loaded.capture ?? {}) }
+    }
   }
 
   save(): void {

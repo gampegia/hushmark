@@ -29,6 +29,25 @@ export interface DumpListOption {
   label: string
 }
 
+/** What the capture window shows when it opens. */
+export interface CaptureState {
+  lists: DumpListOption[]
+  /** Index into lists: the restored draft's list, else 0 (Allgemein) */
+  selected: number
+  text: string
+}
+
+export type SubmitResult = { ok: true } | { ok: false; error: string }
+
+/**
+ * Reply of the renderer to `dump-append` (an entry for a list that may be open in a tab).
+ * - `not-open`: no tab has the list (or the renderer did not take the entry); main writes the file.
+ * - `saved`: a tab took the entry and its save succeeded; main writes nothing.
+ * - `save-failed`: a tab took the entry but the save failed; main writes nothing and keeps the draft.
+ * Once the entry is in a tab, any error must reply `save-failed`, never `not-open`.
+ */
+export type TabAppendResult = 'not-open' | 'saved' | 'save-failed'
+
 export interface CreatedDumpList {
   path: string
   created: boolean
