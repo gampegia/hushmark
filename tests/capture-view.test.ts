@@ -157,12 +157,18 @@ it('submit error shows the message and keeps the text', async () => {
   await vi.waitFor(() => expect(document.querySelector('[role="alert"]')!.textContent).toBe(''))
 })
 
-it('a rejected submit shows an error and keeps the text', async () => {
-  api.submit.mockRejectedValue(new Error('IPC weg'))
+it('a rejected submit shows a German message, logs the details and keeps the text', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const err = new Error("Error invoking remote method 'capture:submit': boom")
+  api.submit.mockRejectedValue(err)
   type('Idee')
   key('Enter')
-  await vi.waitFor(() => expect(document.querySelector('[role="alert"]')!.textContent).toContain('IPC weg'))
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe('Nicht gespeichert. Der Text bleibt erhalten.')
+  )
   expect(input.value).toBe('Idee')
+  expect(log).toHaveBeenCalledWith(expect.any(String), err)
+  log.mockRestore()
 })
 
 it('second Enter while submitting is ignored', () => {
@@ -202,18 +208,72 @@ it('Enter, blur before the reply, then ok: no saveDraft with the text', async ()
   expect(api.saveDraft).toHaveBeenCalledWith('Neu', '')
 })
 
-it('a reply that arrives after the window was shown again leaves the new state alone', async () => {
+const settle = () => new Promise((r) => setTimeout(r, 0))
+
+it('reopened with the submitted text: a late ok clears it and nothing re-saves it', async () => {
   const reply = deferred()
   api.submit.mockReturnValue(reply.promise)
   type('Alt')
   key('Enter')
-  view.show({ ...state, text: 'Neu' })
-  reply.resolve({ ok: false, error: 'E' })
-  await new Promise((r) => setTimeout(r, 0))
-  expect(input.value).toBe('Neu')
-  expect(document.querySelector('[role="alert"]')!.textContent).toBe('')
-  // The new session is not stuck behind the old submit
+  // Main saved the in-flight text as the draft, so the reopened window shows it again
+  view.show({ ...state, text: 'Alt' })
+  reply.resolve({ ok: true })
+  await settle()
+  expect(input.value).toBe('')
+  window.dispatchEvent(new Event('blur'))
+  expect(api.saveDraft).not.toHaveBeenCalledWith('Alt', expect.anything())
+})
+
+it('reopened and edited: a late ok keeps the edit and saves it as the draft', async () => {
+  const reply = deferred()
+  api.submit.mockReturnValue(reply.promise)
+  type('Alt')
+  key('Enter')
+  view.show({ ...state, text: 'Alt' })
+  type('Alt und mehr')
+  reply.resolve({ ok: true })
+  await settle()
+  expect(input.value).toBe('Alt und mehr')
+  expect(api.saveDraft).toHaveBeenLastCalledWith('Alt und mehr', '')
+})
+
+it('Enter in a reopened window while the old submit is pending starts no second submit', async () => {
+  const reply = deferred()
+  api.submit.mockReturnValue(reply.promise)
+  type('Alt')
+  key('Enter')
+  view.show({ ...state, text: 'Alt' })
+  key('Enter')
+  expect(api.submit).toHaveBeenCalledTimes(1)
+  // Once it settled, Enter works again
+  reply.resolve({ ok: true })
+  await settle()
   api.submit.mockResolvedValue({ ok: true })
+  type('Neu')
   key('Enter')
   expect(api.submit).toHaveBeenLastCalledWith('Neu', '')
+})
+
+it('a late error after reopening is ignored: main kept the draft', async () => {
+  const reply = deferred()
+  api.submit.mockReturnValue(reply.promise)
+  type('Alt')
+  key('Enter')
+  view.show({ ...state, text: 'Alt' })
+  reply.resolve({ ok: false, error: 'E' })
+  await settle()
+  expect(input.value).toBe('Alt')
+  expect(document.querySelector('[role="alert"]')!.textContent).toBe('')
+})
+
+it('text typed while the submit is pending survives the ok as a draft', async () => {
+  const reply = deferred()
+  api.submit.mockReturnValue(reply.promise)
+  type('Idee')
+  key('Enter')
+  type('Idee 2')
+  reply.resolve({ ok: true })
+  await settle()
+  expect(input.value).toBe('Idee 2')
+  expect(api.saveDraft).toHaveBeenCalledWith('Idee 2', '')
 })

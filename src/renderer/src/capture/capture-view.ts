@@ -24,6 +24,9 @@ export function keyAction(e: { key: string; shiftKey: boolean; isComposing?: boo
 
 export const DRAFT_DELAY = 250
 
+/** Shown when the submit itself fails (IPC error); main's own errors are already German. */
+export const SUBMIT_FAILED = 'Nicht gespeichert. Der Text bleibt erhalten.'
+
 export class CaptureView {
   private input: HTMLInputElement
   private chooser: HTMLElement
@@ -37,7 +40,7 @@ export class CaptureView {
    * While set, neither the blur nor the debounce may save the text as a draft again.
    */
   private closing = false
-  /** Bumped by show(): a submit reply from an earlier opening must not touch the new one */
+  /** Bumped by show(): tells a reply to an earlier opening's submit apart */
   private session = 0
 
   constructor(
@@ -63,7 +66,7 @@ export class CaptureView {
     this.clearTimer()
     this.session++
     this.closing = false
-    this.submitting = false
+    // `submitting` stays as it is: Enter is blocked until a pending submit settles
     this.setError('')
     this.lists = s.lists
     this.selected = Math.min(Math.max(s.selected, 0), Math.max(s.lists.length - 1, 0))
@@ -98,21 +101,25 @@ export class CaptureView {
   private async submit(): Promise<void> {
     if (this.submitting) return
     const session = this.session
+    const text = this.input.value
     this.submitting = true
     this.beginClose()
     this.setError('')
     let error: string | null
     try {
-      const r = await this.api.submit(this.input.value, this.key())
+      const r = await this.api.submit(text, this.key())
       error = r.ok ? null : r.error
     } catch (err) {
-      error = 'Nicht gespeichert: ' + (err instanceof Error ? err.message : String(err))
+      console.error('Erfassen fehlgeschlagen:', err)
+      error = SUBMIT_FAILED
     }
-    if (session !== this.session) return
     this.submitting = false
     if (error === null) {
-      this.input.value = ''
-    } else {
+      // The entry is saved and main cleared the draft. Text typed meanwhile (or a reopened
+      // window whose restored text was edited) is newer: keep it and save it as the draft.
+      if (this.input.value === text) this.input.value = ''
+      else this.api.saveDraft(this.input.value, this.key())
+    } else if (session === this.session) {
       // The window stays open with the text: draft saving works again
       this.closing = false
       this.setError(error)
