@@ -15,6 +15,11 @@ describe('entryText', () => {
     expect(entryText('  Idee\r\nzwei\ndrei  ')).toBe('Idee zwei drei')
     expect(entryText(' \n ')).toBe('')
   })
+  it('keeps internal double spaces as typed', () => {
+    expect(entryText('a  b')).toBe('a  b')
+    // a line break (with surrounding spaces) becomes exactly one space; inner double spaces stay
+    expect(entryText('a  b \n c  d')).toBe('a  b c  d')
+  })
 })
 
 describe('appendEntry', () => {
