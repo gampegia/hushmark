@@ -258,19 +258,29 @@ function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JS
 }
 
 /**
- * A list item that starts with a block formula (`- $$` / `  x` / `  $$`) loads as an empty
- * paragraph plus the formula, which the stock list item would save as `- ` and a blank first
- * line. Such items save the formula as the item's first lines again (verbatim, not escaped).
+ * A list item that starts with a block formula (`- $$` / `  x` / `  $$`) or a fence loads as an empty
+ * paragraph plus the block, which the stock list item would save as `- ` and a blank first
+ * line. Such items save the block as the item's first lines again (verbatim, not escaped).
  */
-function leadingMathItems(node: JSONContent): JSONContent {
+function leadingMathItems(node: JSONContent, width = 2): JSONContent {
   const kids = node.content
   if (!kids) return node
-  let out = kids.map(leadingMathItems)
+  // Indent of an item's continuation lines: the marker width (`- ` 2, `1. ` 3, `10. ` 4).
+  const start = Number(node.attrs?.start ?? 1)
+  let out = kids.map((kid, i) => leadingMathItems(kid, node.type === 'orderedList' ? String(start + i).length + 2 : 2))
   const [first, second] = out
-  if (node.type === 'listItem' && first?.type === 'paragraph' && !first.content?.length && second?.type === 'blockMath') {
-    const latex = String(second.attrs?.latex ?? '')
-    const text = { type: 'text', text: `$$\n${latex}\n$$`, marks: [{ type: 'rawHtmlInline' }] }
-    out = [{ type: 'paragraph', content: [text] }, ...out.slice(2)]
+  if (node.type === 'listItem' && first?.type === 'paragraph' && !first.content?.length) {
+    let raw: string | undefined
+    if (second?.type === 'blockMath') raw = `$$\n${String(second.attrs?.latex ?? '')}\n$$`
+    // Same for a fence (`1. ```` / `   x` / `   ````): it must keep the item indent.
+    if (second?.type === 'codeBlock') {
+      const code = (second.content ?? []).map((c) => c.text ?? '').join('')
+      const ticks = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)))
+      const pad = ' '.repeat(width)
+      const body = [...code.split('\n'), ticks].map((line) => (line ? pad + line : line)).join('\n')
+      raw = `${ticks}${String(second.attrs?.language ?? '')}\n${body}`
+    }
+    if (raw !== undefined) out = [{ type: 'paragraph', content: [{ type: 'text', text: raw, marks: [{ type: 'rawHtmlInline' }] }] }, ...out.slice(2)]
   }
   return out.every((k, i) => k === kids[i]) && out.length === kids.length ? node : { ...node, content: out }
 }

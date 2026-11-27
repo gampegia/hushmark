@@ -242,6 +242,17 @@ const CASES: Record<string, string> = {
   olWideMarker: '10. Zehn:\n    $$\n    y\n    $$',
   olNested: '1. a\n   1. b\n      $$\n      c\n      $$',
   olFirstMath: '1. $$\nx\n$$\n2. b',
+  // Ordered items that start with a checkbox or a block: kept as before the ordered list fix.
+  olTaskLike: '1. \\[ \\] a',
+  olTaskLikeChecked: '3. \\[x\\] erledigt\n4. offen',
+  olTaskLikeNested: '1. a\n   1. \\[ \\] b',
+  olFirstHeadingText: '1. \\# H',
+  olFirstRule: '1. \\---',
+  olFirstQuote: '1. \\> q',
+  olFirstFence: '1. ```\n   x\n   ```',
+  olFirstFenceLang: '1. ```js\n   const a = 1\n\n   b()\n   ```\n2. weiter',
+  olWideFirstFence: '9. a\n10. ```\n    x\n    ```',
+  bulletFirstFence: '- ```\n  x\n  ```',
   // A mark or link around a formula stays.
   mathBold: 'Fett **$x = 3$** hier',
   mathInBold: '**Formel $x$ gilt**',
@@ -311,6 +322,15 @@ const NORMALISED: Record<string, [string, string]> = {
   olLooseMath: ['1. Berechne:\n\n   $$\n   x = 2\n   $$\n\n2. Weiter', '1. Berechne:\n   $$\n   x = 2\n   $$\n2. Weiter'],
   olLooseFence: ['1. Code:\n\n   ```js\n   const a = 1\n   ```\n\n2. Weiter', '1. Code:\n   ```js\n   const a = 1\n   ```\n2. Weiter'],
   olFirstMathIndented: ['1. $$\n   x\n   $$', '1. $$\nx\n$$'],
+  // As before the ordered list fix: a checkbox or a block marker that starts an ordered item is text.
+  olTask: ['1. [ ] a', '1. \\[ \\] a'],
+  olTaskChecked: ['3. [x] erledigt\n4. offen', '3. \\[x\\] erledigt\n4. offen'],
+  olTaskNested: ['1. a\n   1. [ ] b', '1. a\n   1. \\[ \\] b'],
+  olHeadingFirst: ['1. # H', '1. \\# H'],
+  olRuleFirst: ['1. ---', '1. \\---'],
+  olQuoteFirst: ['1. > q', '1. \\> q'],
+  // Blank lines between ordered items: the list stays one list, numbered on.
+  olBlankLines: ['1. a\n2. b\n\n\n1. c', '1. a\n2. b\n3. c'],
   mathBlockTightInQuote:['> $$\n> x\n> $$\n> weiter', '> $$\n> x\n> $$\n>\n> weiter']
 }
 
@@ -335,6 +355,36 @@ describe('Markdown Round-Trip', () => {
       expect(roundTrip(expected).trim()).toBe(expected)
     })
   }
+
+  it('ordered lists never lose a character over three saves', () => {
+    // Escapes and the numbering may change, `~~~` fences become ````` (stock); every other character stays.
+    const counts = (s: string): Map<string, number> => {
+      const m = new Map<string, number>()
+      for (const c of s.replace(/[\s\\\d]/g, '').replace(/~/g, '`')) m.set(c, (m.get(c) ?? 0) + 1)
+      return m
+    }
+    const layouts = [
+      ...[...Object.values(CASES), ...Object.values(NORMALISED).map(([md]) => md)].filter((md) => /^ *\d+[.)] /m.test(md)),
+      '1. a\n   ```\n   x\n   ```\n2. b',
+      '1. ~~~\n   x\n   ~~~',
+      '1. - a\n   - b',
+      '1. 2. x',
+      '1. <div>x</div>',
+      '1. ***',
+      // Not '1. a\n\n   ---': the item drops the blank line, `---` then reads as a setext
+      // underline. Same with the stock ordered tokenizer and with bullets (pre-existing).
+      '1. [x] a\n   b\n2. c',
+      '1. # H\n   text',
+      '1. a\n\n\n2. b'
+    ]
+    expect(layouts.length).toBeGreaterThan(20)
+    for (const md of layouts) {
+      let out = md
+      for (let i = 0; i < 3; i++) out = roundTrip(out)
+      const after = counts(out)
+      for (const [c, n] of counts(md)) expect((after.get(c) ?? 0) >= n, `${JSON.stringify(md)} -> ${JSON.stringify(out)} lost ${c}`).toBe(true)
+    }
+  })
 
   it('list items with formulas and fences stay the same over three saves', () => {
     const lists = [...Object.entries(CASES), ...Object.entries(NORMALISED).map(([k, [md]]) => [k, md] as const)]
