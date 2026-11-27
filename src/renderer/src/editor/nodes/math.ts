@@ -9,7 +9,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { findTypedInlineMath, scanBlockMath, scanInlineMath } from '../syntax/math-scan'
 import { tightBeforeToken } from './raw-html'
 import { mathDelim } from './markdown-safety'
-import { createMathView, MATH_DISPLAY } from './math-view'
+import { createMathView, MATH_DISPLAY, mathHistoryPlugin } from './math-view'
 
 export type MathDelim = '$' | '$$'
 
@@ -68,7 +68,8 @@ export const MathInline = InlineMath.extend({
           apply: (tr, old) => (tr.docChanged ? displayDecorations(tr.doc) : old)
         },
         props: { decorations: (state) => DISPLAY_KEY.getState(state) }
-      })
+      }),
+      mathHistoryPlugin()
     ]
   },
 

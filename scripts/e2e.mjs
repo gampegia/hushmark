@@ -69,6 +69,15 @@ async function launch() {
 const focusTaken = (app) =>
   app.evaluate(({ BrowserWindow }) => globalThis.__focusTaken + BrowserWindow.getAllWindows().filter((w) => w.isFocused()).length)
 
+// ---------- 0. Build: KaTeX-Schriften als lokale Dateien (CSP blockiert data:- und Fremd-Schriften) ----------
+{
+  const dir = join(root, 'out', 'renderer', 'assets')
+  const assets = existsSync(dir) ? readdirSync(dir) : []
+  check(assets.some((f) => /^KaTeX_Main-Regular.*\.woff2$/.test(f)), 'KaTeX-Schriften als Dateien gebaut')
+  const css = assets.filter((f) => f.endsWith('.css')).map((f) => readFileSync(join(dir, f), 'utf8')).join('\n')
+  check(!/url\(\s*['"]?(?:https?:|data:)/.test(css), 'Gebautes CSS ohne http- oder data:-URLs')
+}
+
 // ---------- 1. Start ----------
 let { app, win } = await launch()
 await win.screenshot({ path: join(shots, '1-leer.png') })

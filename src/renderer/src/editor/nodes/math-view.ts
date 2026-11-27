@@ -2,7 +2,8 @@
 // One view per formula; KaTeX runs on create and when this node's latex (or display mode) changes,
 // never per keystroke elsewhere in the document.
 import type { NodeViewRenderer } from '@tiptap/core'
-import { Selection } from '@tiptap/pm/state'
+import { isHistoryTransaction } from '@tiptap/pm/history'
+import { Plugin, PluginKey, Selection, type Transaction } from '@tiptap/pm/state'
 import type { Decoration } from '@tiptap/pm/view'
 import katex from 'katex'
 
@@ -11,6 +12,22 @@ export const MATH_DISPLAY = 'mathDisplay'
 
 const INVALID_DOLLAR = 'Ein $ ist in einer Formel nicht erlaubt.'
 const INVALID_BLOCK = 'Leere Zeilen und Zeilen nur mit $$ sind in einer Formel nicht erlaubt.'
+
+// Keys a field handles itself with Ctrl/Cmd; any other Ctrl/Cmd shortcut is meant for the app.
+const FIELD_KEYS = new Set(['a', 'c', 'v', 'x', 'z', 'y', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Control', 'Meta', 'Shift', 'Alt'])
+
+/** True after an undo/redo transaction: selecting a formula that way does not open its field. */
+const HISTORY_SELECT = new PluginKey<boolean>('mathHistorySelect')
+
+export function mathHistoryPlugin(): Plugin<boolean> {
+  return new Plugin<boolean>({
+    key: HISTORY_SELECT,
+    state: {
+      init: () => false,
+      apply: (tr) => isHistoryTransaction((tr.getMeta('appendedTransaction') as Transaction | undefined) ?? tr)
+    }
+  })
+}
 
 const isDisplay = (decorations: readonly Decoration[]): boolean =>
   decorations.some((d) => (d.spec as Record<string, unknown>)[MATH_DISPLAY] === true)
@@ -40,6 +57,7 @@ export function createMathView(display: boolean): NodeViewRenderer {
     let current = node
     let shownDisplay = display || isDisplay(decorations)
     let source: HTMLInputElement | HTMLTextAreaElement | null = null
+    let selected = false
 
     function render(): void {
       const latex = current.attrs.latex as string
@@ -104,14 +122,29 @@ export function createMathView(display: boolean): NodeViewRenderer {
 
     function onKey(e: KeyboardEvent): void {
       const el = e.target as HTMLInputElement | HTMLTextAreaElement
+      const mod = e.ctrlKey || e.metaKey
+      const altGr = e.ctrlKey && e.altKey // AltGr types characters like { } \ on German keyboards
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
+      // Undo / redo with nothing typed: the editor's history, not the field's.
+      if (mod && !altGr && (key === 'z' || key === 'y') && el.value === current.attrs.latex) {
+        e.preventDefault()
+        close(0)
+        const redo = key === 'y' || e.shiftKey
+        if (redo) editor.commands.redo()
+        else editor.commands.undo()
+        editor.view.focus()
+        return
+      }
       if (e.key === 'Escape') {
         e.preventDefault()
         return close(1)
       }
-      if (e.key === 'Enter' && (!display || e.ctrlKey || e.metaKey)) {
+      if (e.key === 'Enter' && (!display || mod)) {
         e.preventDefault()
         return commit(1)
       }
+      // An app shortcut (close tab, save, switch note): save the source first, then let it through.
+      if (mod && !altGr && !FIELD_KEYS.has(key)) return commit(0)
       // Arrow keys leave the field at its edges, like moving over the formula.
       const collapsed = el.selectionStart === el.selectionEnd
       if (collapsed && el.selectionStart === 0 && (e.key === 'ArrowLeft' || e.key === 'ArrowUp')) {
@@ -156,6 +189,11 @@ export function createMathView(display: boolean): NodeViewRenderer {
       el.setSelectionRange(el.value.length, el.value.length)
     }
 
+    // Clicking a formula that is still selected (after a blur or an undo) reopens the field.
+    dom.addEventListener('click', () => {
+      if (selected && !source) open()
+    })
+
     render()
 
     return {
@@ -164,21 +202,32 @@ export function createMathView(display: boolean): NodeViewRenderer {
         if (next.type !== current.type) return false
         const nextDisplay = display || isDisplay(decos)
         const changed = next.attrs.latex !== current.attrs.latex || nextDisplay !== shownDisplay
+        // New source from outside (reload, undo): an untouched field follows, a typed value wins.
+        if (source && source.value === current.attrs.latex) {
+          source.value = next.attrs.latex as string
+          onInput()
+        }
         current = next
         shownDisplay = nextDisplay
         if (changed) render()
         return true
       },
       selectNode() {
+        selected = true
         dom.classList.add('ProseMirror-selectednode')
-        open()
+        if (!HISTORY_SELECT.getState(editor.state)) open()
       },
+      // Runs inside ProseMirror's update; commit(0) dispatches there. ProseMirror allows a dispatch
+      // from a node view hook (the state is already applied), and the field is detached first.
       deselectNode() {
+        selected = false
         dom.classList.remove('ProseMirror-selectednode')
         commit(0)
       },
       stopEvent: (e) => e.target instanceof Element && e.target.closest('.math-source') !== null,
       ignoreMutation: () => true,
+      // An open field is not committed here: the view is gone or replaced (reload, tab closed after
+      // its save). Blur, Enter and app shortcuts commit before that happens.
       destroy() {
         source = null
       }

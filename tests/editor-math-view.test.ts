@@ -3,6 +3,7 @@
 import type { Editor } from '@tiptap/core'
 import katex from 'katex'
 import { closeHistory } from '@tiptap/pm/history'
+import { NodeSelection } from '@tiptap/pm/state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mountEditor } from './helpers/round-trip'
 
@@ -245,6 +246,115 @@ describe('Formelansicht', () => {
     key(input, 'Enter')
     expect(spy).toHaveBeenCalledTimes(1)
     expect(spy.mock.calls[0][0]).toBe('q')
+    ed.destroy()
+  })
+})
+
+describe('Formelansicht: Review-Runde 1', () => {
+  const field = (ed: Editor) => ed.view.dom.querySelector<HTMLInputElement>('input.math-source')
+  const commitEdit = (ed: Editor, latex: string): void => {
+    const input = openInline(ed)
+    input.value = latex
+    key(input, 'Enter')
+    ed.view.dispatch(closeHistory(ed.state.tr)) // separate undo steps
+  }
+
+  it('a click reopens the field after a blur left the formula selected', () => {
+    const ed = mountEditor('A $x$ B')
+    const input = openInline(ed)
+    input.dispatchEvent(new FocusEvent('blur')) // unchanged: the node selection stays
+    expect(field(ed)).toBeNull()
+    ed.view.dom.querySelector('.math-inline')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(field(ed)).not.toBeNull()
+    ed.destroy()
+  })
+
+  it('undo and redo go through edits without opening the field', () => {
+    const ed = mountEditor('A $x$ B')
+    ed.view.dispatch(closeHistory(ed.state.tr))
+    commitEdit(ed, 'y')
+    commitEdit(ed, 'z')
+    expect(ed.getMarkdown()).toBe('A $z$ B')
+    ed.commands.undo()
+    expect(field(ed)).toBeNull()
+    ed.commands.undo()
+    expect(field(ed)).toBeNull()
+    expect(ed.getMarkdown()).toBe('A $x$ B')
+    ed.commands.redo()
+    ed.commands.redo()
+    expect(field(ed)).toBeNull()
+    expect(ed.getMarkdown()).toBe('A $z$ B')
+    ed.destroy()
+  })
+
+  it('Ctrl+Z in an untouched field undoes in the editor', () => {
+    const ed = mountEditor('A $x$ B')
+    ed.view.dispatch(closeHistory(ed.state.tr))
+    commitEdit(ed, 'y')
+    const input = openInline(ed)
+    key(input, 'z', { ctrlKey: true })
+    expect(ed.getMarkdown()).toBe('A $x$ B')
+    expect(field(ed)).toBeNull()
+    // The undo left the formula selected: a click opens the field again.
+    ed.view.dom.querySelector('.math-inline')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    key(field(ed)!, 'y', { ctrlKey: true })
+    expect(ed.getMarkdown()).toBe('A $y$ B')
+    ed.destroy()
+  })
+
+  it('an app shortcut in the field commits first and still reaches the app', () => {
+    const ed = mountEditor('A $x$ B')
+    const host = ed.view.dom.parentElement!
+    document.body.append(host)
+    const seen: string[] = []
+    const onKey = (e: KeyboardEvent): void => {
+      seen.push(`${e.key}:${ed.getMarkdown()}:${e.defaultPrevented}`)
+    }
+    window.addEventListener('keydown', onKey)
+    const input = openInline(ed)
+    input.value = 'w'
+    key(input, 'w', { ctrlKey: true }) // e.g. close tab: the save must see the edit
+    expect(seen).toEqual(['w:A $w$ B:false'])
+    window.removeEventListener('keydown', onKey)
+    ed.destroy()
+    host.remove()
+  })
+
+  it('AltGr characters and field shortcuts do not commit', () => {
+    const ed = mountEditor('A $x$ B')
+    const input = openInline(ed)
+    input.value = 'x_'
+    key(input, '{', { ctrlKey: true, altKey: true }) // AltGr+7 on a German keyboard
+    key(input, 'a', { ctrlKey: true })
+    key(input, 'c', { ctrlKey: true })
+    expect(ed.getMarkdown()).toBe('A $x$ B')
+    expect(field(ed)).toBe(input)
+    ed.destroy()
+  })
+
+  it('a new latex from outside refreshes an untouched field', () => {
+    const ed = mountEditor('A $x$ B')
+    const input = openInline(ed)
+    const pos = posOf(ed, 'inlineMath')
+    const tr = ed.state.tr.setNodeAttribute(pos, 'latex', 'neu')
+    ed.view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)))
+    expect(field(ed)).toBe(input)
+    expect(input.value).toBe('neu')
+    input.dispatchEvent(new FocusEvent('blur'))
+    expect(ed.getMarkdown()).toBe('A $neu$ B') // the blur does not write the old source back
+    ed.destroy()
+  })
+
+  it('a typed value survives a latex change from outside', () => {
+    const ed = mountEditor('A $x$ B')
+    const input = openInline(ed)
+    input.value = 'mein'
+    const pos = posOf(ed, 'inlineMath')
+    const tr = ed.state.tr.setNodeAttribute(pos, 'latex', 'neu')
+    ed.view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)))
+    expect(input.value).toBe('mein')
+    key(input, 'Enter')
+    expect(ed.getMarkdown()).toBe('A $mein$ B')
     ed.destroy()
   })
 })
