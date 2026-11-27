@@ -83,12 +83,44 @@ const CASES: Record<string, string> = {
   // Mid-line `[^id]:` is a reference.
   footnoteRefBeforeColon: 'Fussnote[^1]: dort.\n\n[^1]: Notiz.',
   // The separator after `[^id]:` is kept.
-  footnoteTabSeparator: 'A[^1]\n\n[^1]:\tMit Tab.\n[^2]:  Zwei Leerzeichen.\n[^3]:Ohne.'
+  footnoteTabSeparator: 'A[^1]\n\n[^1]:\tMit Tab.\n[^2]:  Zwei Leerzeichen.\n[^3]:Ohne.',
+  // Text is escaped only where bare text would read back as markup.
+  singleTilde: 'H~2~O und ~ungefähr~ 5, aber ~~durch~~ bleibt.',
+  wikiLink: 'Siehe [[Projekt Alpha]] und [[Ordner/Notiz|Alias]].',
+  noteLinkAlone: '[[Notiz]]',
+  escapedPairLink: '\\[\\[a\\]\\](b)',
+  escapedPairFootnote: '\\[\\[^1\\]\\]',
+  calloutMarker: '> [!NOTE]\n> Text',
+  arrowsAndSigns: 'A -> B < C & D',
+  windowsPath: 'Pfad C:\\Users\\glm87',
+  snakeCase: 'snake_case_name',
+  spacedStar: '5 * 3 = 15',
+  hashtags: '#hashtag am Anfang und #tag mitten',
+  escapedHeading: '\\# kein Titel',
+  escapedListLine: 'Text\n1\\. kein Listenpunkt',
+  escapedListStart: '1\\. kein Listenpunkt',
+  escapedTildes: 'x \\~\\~y\\~\\~ z',
+  escapedStars: '\\*nicht fett\\*',
+  escapedTag: 'Kein \\<kbd> hier',
+  escapedEntity: 'Wörtlich \\&amp; hier',
+  pathBeforeBold: 'C:\\\\**fett**',
+  // Preflight m12: a single `~` touching strikethrough stays escaped (no `~~~`).
+  tildeBeforeStrike: 'a\\~~~x~~',
+  tildeAfterStrike: '~~x~~\\~b',
+  tableNoteLink: '| A         | B   |\n| --------- | --- |\n| [[Notiz]] | C:\\ |'
 }
 
 // Erlaubte Normalisierung: <url> wird zur nackten URL.
 const NORMALISED: Record<string, [string, string]> = {
   autolink: ['<https://x.ch>', 'https://x.ch'],
+  // Escapes and entities that are not needed are dropped (meaning unchanged): files saved
+  // before minimal escaping read back as typed.
+  damagedArrow: ['A -&gt; B &lt; C &amp; D', 'A -> B < C & D'],
+  damagedPath: ['C:\\\\Users und a\\_b\\_c', 'C:\\Users und a_b_c'],
+  unneededEscapes: ['x \\~y\\~ \\[\\[Note\\]\\] 5 \\* 3', 'x ~y~ [[Note]] 5 * 3'],
+  namedEntity: ['R&amp;D &copy;', 'R&D &copy;'],
+  // Only the opening `==` needs its escapes to stay text.
+  escapedHighlight: ['\\=\\=kein\\=\\= Marker', '\\=\\=kein== Marker'],
   // A definition-looking lazy line behaves like any lazy text line (stock behaviour):
   // a quote gets `> ` on it, a task item ends before it.
   footnoteLazyInQuote: ['> a\n[^1]: x', '> a\n> [^1]: x'],
@@ -154,7 +186,7 @@ describe('Markdown Round-Trip', () => {
   // Reference: the same extensions with StarterKit's own Document instead of TightDocument.
   const stockEditor = (): Editor => {
     const exts = createExtensions().filter((e) => e.name !== 'doc' && e.name !== 'starterKit')
-    return new Editor({ extensions: [StarterKit.configure({ underline: false, link: false }), ...exts] })
+    return new Editor({ extensions: [StarterKit.configure({ underline: false, link: false, strike: false }), ...exts] })
   }
   const save = (ed: Editor, content: string | object): string => {
     if (typeof content === 'string') ed.commands.setContent(content, { contentType: 'markdown' })
@@ -178,6 +210,103 @@ describe('Markdown Round-Trip', () => {
       const doc = { type: 'doc', content: [p('a'), ...Array.from({ length: n }, () => p()), p('b')] }
       expect(save(new Editor({ extensions: createExtensions() }), doc)).toBe(save(stockEditor(), doc))
     }
+  })
+})
+
+describe('Text escaping on save', () => {
+  type J = { type: string; text?: string; attrs?: Record<string, unknown>; marks?: { type: string }[]; content?: J[] }
+  const t = (text: string, ...marks: string[]): J => (marks.length ? { type: 'text', text, marks: marks.map((type) => ({ type })) } : { type: 'text', text })
+  const p = (...kids: J[]): J => ({ type: 'paragraph', content: kids })
+  const LAYOUTS: Record<string, (kids: J[]) => J[]> = {
+    paragraph: (kids) => [p(...kids)],
+    secondParagraph: (kids) => [p(t('Vorher')), p(...kids)],
+    listItem: (kids) => [{ type: 'bulletList', content: [{ type: 'listItem', content: [p(...kids)] }] }],
+    orderedItem: (kids) => [{ type: 'orderedList', content: [{ type: 'listItem', content: [p(...kids)] }] }],
+    quote: (kids) => [{ type: 'blockquote', content: [p(...kids)] }],
+    heading: (kids) => [{ type: 'heading', attrs: { level: 2 }, content: kids }],
+    cell: (kids) => [
+      {
+        type: 'table',
+        content: [
+          { type: 'tableRow', content: [{ type: 'tableHeader', content: [p(t('H'))] }] },
+          { type: 'tableRow', content: [{ type: 'tableCell', content: [p(...kids)] }] }
+        ]
+      }
+    ]
+  }
+  // Plain text that looks like markup somewhere. Every string must read back as the same text.
+  const TEXTS = [
+    'A -> B < C & D',
+    'C:\\Users\\glm87',
+    'snake_case_name',
+    '5 * 3 = 15',
+    '#hashtag',
+    '# kein Titel',
+    '1. kein Punkt',
+    '2) auch nicht',
+    '- nein\n+ nein\n* nein\n> nein',
+    'Text\n1. eins\n2. zwei',
+    'Text\n---',
+    'Text\n===',
+    'Text\n- - -',
+    'a | b\n--- | ---',
+    '~~x~~ und ~~~',
+    '*nicht fett* _nicht kursiv_ __a__ **b**',
+    '[[Notiz]] [[a]](b) [[a]][b] [[^1]] [x] [x](y) [^1] [^1]: x',
+    '[!NOTE] [!NOTE](x) [!NOTE]: y',
+    'H~2~O ~5 ~ungefähr~',
+    '==x== a == b ===c===',
+    // Bare URLs are left out: any URL in text becomes a link on load (stock GFM autolinks).
+    '<kbd>x</kbd> <!-- c --> <x> <?p a<b',
+    '&amp; &lt; &#65; &#x41; &copy; &',
+    'a\\*b a\\ b a\\\nb',
+    'Ende\\',
+    '`code` ``a``',
+    'Text\n[^1]: x',
+    'C #',
+    '#',
+    'a ** b _ c _ d_ _e *',
+    '***\n___\n* * *',
+    '\\\\ \\ \\',
+    '![x](y) [x]: y',
+    'Text\n[x]: y',
+    '~ ~~ [ ] < & = == > | a|b',
+    '10) zehn\n10. zehn',
+    'a\n> b\n# c\n```\n~~~'
+  ]
+  const EDGES: Record<string, (s: string) => J[]> = {
+    alone: (s) => [t(s)],
+    beforeBold: (s) => [t(s), t('x', 'bold')],
+    afterBold: (s) => [t('x', 'bold'), t(s)],
+    beforeStrike: (s) => [t(s), t('x', 'strike')],
+    afterStrike: (s) => [t('x', 'strike'), t(s)],
+    afterBreak: (s) => [t('x'), { type: 'hardBreak' }, t(s)]
+  }
+
+  const plain = (ed: Editor): unknown => JSON.parse(JSON.stringify(ed.getJSON()))
+
+  for (const [layout, wrap] of Object.entries(LAYOUTS)) {
+    it(`reads back the same text (${layout})`, () => {
+      for (const s of TEXTS) {
+        for (const [edge, kids] of Object.entries(EDGES)) {
+          const isHeading = layout === 'heading' || layout === 'cell'
+          if (isHeading && (s.includes('\n') || edge === 'afterBreak')) continue
+          const ed = new Editor({ extensions: createExtensions() })
+          ed.commands.setContent({ type: 'doc', content: wrap(kids(s)) })
+          const want = plain(ed)
+          const md = ed.getMarkdown()
+          ed.commands.setContent(md, { contentType: 'markdown' })
+          expect(plain(ed), `${layout}/${edge} ${JSON.stringify(s)} saved as ${JSON.stringify(md)}`).toEqual(want)
+          ed.destroy()
+        }
+      }
+    })
+  }
+
+  it('drops escapes that are not needed, keeps the ones that are', () => {
+    expect(roundTrip('\\~\\~x\\~\\~').trim()).toBe('\\~\\~x\\~\\~')
+    expect(roundTrip('\\*nicht fett\\*').trim()).toBe('\\*nicht fett\\*')
+    expect(roundTrip('\\[\\[Notiz\\]\\]').trim()).toBe('[[Notiz]]')
   })
 })
 

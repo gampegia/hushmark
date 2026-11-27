@@ -14,6 +14,7 @@ import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
 import type { LinkKind } from '../../../shared/links'
 import { dumpListMove } from './dump-move'
+import { markdownSafety } from './nodes/markdown-safety'
 import { FootnoteDef, FootnoteGroup, FootnoteLiteral, FootnoteRef } from './nodes/footnotes'
 import { RawBlock, RawHtmlInline, TightDocument } from './nodes/raw-html'
 
@@ -190,6 +191,7 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     StarterKit.configure({
       underline: false, // kein Markdown-Standard
       link: false,
+      strike: false, // markdownSafety: strike only on ~~
       document: false // TightDocument
     }),
     TightDocument,
@@ -207,6 +209,7 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     FootnoteDef,
     FootnoteLiteral,
     Markdown,
+    markdownSafety(), // after Markdown: installs the text escaping on editor.markdown
     noteLinks(opts),
     dumpListMove(opts.isDumpList ?? (() => false))
   ]
