@@ -106,6 +106,51 @@ describe('appendToOpen', () => {
     expect(tab.dirty).toBe(false)
   })
 
+  it('keeps the cursor where it was (cursor at the end of the last open entry)', async () => {
+    const tab = (await tabs.open('P/Dump.md'))!
+    cursorAfterA(tab)
+    tab.editor.chain().insertContent('x').run()
+    const before = tab.editor.state.selection.from
+    await tabs.appendToOpen('P/Dump.md', 'Neu')
+    expect(tab.editor.state.selection.from).toBe(before)
+    tab.editor.chain().insertContent('Y').run()
+    const md = tab.editor.getMarkdown()
+    expect(md).toContain('- [ ] axY')
+    expect(md).toContain('- [ ] Neu\n')
+  })
+
+  it("keeps the user's earlier undo history", async () => {
+    const tab = (await tabs.open('P/Dump.md'))!
+    cursorAfterA(tab)
+    tab.editor.chain().insertContent('x').run()
+    await tabs.appendToOpen('P/Dump.md', 'Neu')
+    tab.editor.commands.undo()
+    const md = tab.editor.getMarkdown()
+    expect(md).not.toContain('ax')
+    expect(md).toContain('- [ ] a\n- [ ] Neu')
+  })
+
+  it('save failure: status error and the 3 s retry like save()', async () => {
+    vi.useFakeTimers()
+    try {
+      const tab = (await tabs.open('P/Dump.md'))!
+      const status: string[] = []
+      tabs.onStatus = (s) => status.push(s)
+      fakeApi.saveNote.mockRejectedValueOnce(new Error('Datenträger voll'))
+      expect(await tabs.appendToOpen('P/Dump.md', 'Neu')).toBe('save-failed')
+      expect(status.at(-1)).toBe('error')
+      expect(document.body.textContent).toContain('Speichern fehlgeschlagen')
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(fakeApi.saveNote).toHaveBeenCalledTimes(1) // no 500 ms retry
+      await vi.advanceTimersByTimeAsync(2500)
+      expect(fakeApi.saveNote).toHaveBeenCalledTimes(2)
+      expect(fakeApi.saveNote.mock.calls[1][0].body).toContain('- [ ] Neu')
+      expect(tab.dirty).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('a save held by a relink waits; the entry lands after it', async () => {
     const tab = (await tabs.open('P/Dump.md'))!
     let finish!: () => void

@@ -371,12 +371,18 @@ export class Tabs {
         this.renderMeta(tab)
         if (!this.tabs.some((t) => t.dirty)) this.onStatus('saved')
       } catch (err) {
-        tab.dirty = true
-        this.onStatus('error')
-        toast(`Speichern fehlgeschlagen – neuer Versuch in 3 s: ${errorText(err)}`, 'error')
-        tab.timer = window.setTimeout(() => void this.save(tab), 3000)
+        this.saveFailed(tab, err)
       }
     })
+  }
+
+  /** Speichern fehlgeschlagen: ungespeichert lassen, melden, in 3 s erneut versuchen */
+  private saveFailed(tab: Tab, err: unknown): void {
+    tab.dirty = true
+    this.onStatus('error')
+    toast(`Speichern fehlgeschlagen – neuer Versuch in 3 s: ${errorText(err)}`, 'error')
+    clearTimeout(tab.timer)
+    tab.timer = window.setTimeout(() => void this.save(tab), 3000)
   }
 
   async flushAll(): Promise<void> {
@@ -610,18 +616,35 @@ export class Tabs {
       // Errors before the insert also answer save-failed (main keeps the draft): answering not-open
       // here would let main write the file and a dirty tab's next save overwrite it
       try {
-        // Not in the undo history: Ctrl+Z must not silently drop a captured thought
-        this.replaceContent(tab, appendEntry(tab.editor.getMarkdown(), text))
+        this.insertEntry(tab, appendEntry(tab.editor.getMarkdown(), text))
         tab.dirty = true
         await this.saveInQueue(tab)
         if (!this.tabs.some((t) => t.dirty)) this.onStatus('saved')
         return 'saved'
-      } catch {
-        tab.dirty = true
-        this.markDirty(tab)
+      } catch (err) {
+        this.saveFailed(tab, err)
         return 'save-failed'
       }
     })
+  }
+
+  /**
+   * Applies only the changed range (the new entry) instead of replacing the whole document, so
+   * ProseMirror maps the cursor and the user's earlier undo steps survive. Not in the undo history
+   * itself: Ctrl+Z must not silently drop a captured thought.
+   */
+  private insertEntry(tab: Tab, md: string): void {
+    const { state } = tab.editor
+    const after = state.schema.nodeFromJSON(tab.editor.markdown!.parse(md))
+    const start = state.doc.content.findDiffStart(after.content)
+    if (start === null) return
+    const end = state.doc.content.findDiffEnd(after.content)!
+    // Ambiguous boundary (repeated content): diff end lies before the start, shift both ends
+    if (end.a < start) {
+      end.b += start - end.a
+      end.a = start
+    }
+    tab.editor.view.dispatch(state.tr.replace(start, end.a, after.slice(start, end.b)).setMeta('addToHistory', false))
   }
 
   // ---------- Externe Änderungen ----------
