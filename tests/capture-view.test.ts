@@ -1,0 +1,219 @@
+// @vitest-environment happy-dom
+// Capture window: keys, list switching, draft debounce, submit and cancel.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { CaptureApi, SubmitResult } from '../src/shared/api'
+import { CaptureView, DRAFT_DELAY, keyAction } from '../src/renderer/src/capture/capture-view'
+
+// The real markup from capture.html, so the test covers the shipped DOM
+const html = readFileSync(resolve(__dirname, '../src/renderer/capture.html'), 'utf8')
+const markup = new DOMParser().parseFromString(html, 'text/html').getElementById('capture')!.outerHTML
+
+const state = {
+  lists: [
+    { key: '', label: 'Allgemein' },
+    { key: 'H/Dump.md', label: 'Hushmark' },
+    { key: 'B/Dump.md', label: 'Bachelor' }
+  ],
+  selected: 0,
+  text: ''
+}
+
+let api: { onShow: ReturnType<typeof vi.fn>; saveDraft: ReturnType<typeof vi.fn>; submit: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn> }
+let view: CaptureView
+let input: HTMLInputElement
+
+const selectedLabel = () => document.querySelector('[aria-selected="true"]')?.textContent
+const key = (k: string, shiftKey = false) => {
+  const e = new KeyboardEvent('keydown', { key: k, shiftKey, bubbles: true, cancelable: true })
+  input.dispatchEvent(e)
+  return e
+}
+const type = (text: string) => {
+  input.value = text
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+const deferred = () => {
+  let resolve!: (r: SubmitResult) => void
+  const promise = new Promise<SubmitResult>((r) => (resolve = r))
+  return { promise, resolve }
+}
+
+beforeEach(() => {
+  document.body.innerHTML = markup
+  api = { onShow: vi.fn(), saveDraft: vi.fn(), submit: vi.fn(), cancel: vi.fn() }
+  view = new CaptureView(document.getElementById('capture')!, api as unknown as CaptureApi)
+  input = document.getElementById('capture-input') as HTMLInputElement
+  view.show(state)
+})
+afterEach(() => {
+  view.dispose()
+  vi.useRealTimers()
+})
+
+it('keyAction', () => {
+  expect(keyAction({ key: 'Enter', shiftKey: false })).toBe('submit')
+  expect(keyAction({ key: 'Enter', shiftKey: false, isComposing: true })).toBeNull()
+  expect(keyAction({ key: 'Escape', shiftKey: false })).toBe('cancel')
+  expect(keyAction({ key: 'Tab', shiftKey: false })).toBe('next')
+  expect(keyAction({ key: 'Tab', shiftKey: true })).toBe('prev')
+  expect(keyAction({ key: 'ArrowDown', shiftKey: false })).toBe('next')
+  expect(keyAction({ key: 'ArrowUp', shiftKey: false })).toBe('prev')
+  expect(keyAction({ key: 'ArrowLeft', shiftKey: false })).toBeNull()
+  expect(keyAction({ key: 'ArrowRight', shiftKey: false })).toBeNull()
+})
+
+it('show restores text and selection and focuses the input', () => {
+  view.show({ ...state, text: 'Halb', selected: 2 })
+  expect(input.value).toBe('Halb')
+  expect(selectedLabel()).toBe('Bachelor')
+  expect(document.activeElement).toBe(input)
+  expect(document.querySelectorAll('[aria-selected="true"]')).toHaveLength(1)
+})
+
+it('Enter submits text with the selected key, then clears', async () => {
+  api.submit.mockResolvedValue({ ok: true })
+  type('Idee')
+  key('Tab')
+  key('Enter')
+  expect(api.submit).toHaveBeenCalledWith('Idee', 'H/Dump.md')
+  await vi.waitFor(() => expect(input.value).toBe(''))
+})
+
+it('Enter on empty input and Esc call cancel', () => {
+  type('   ')
+  key('Enter')
+  expect(api.cancel).toHaveBeenCalledTimes(1)
+  view.show(state)
+  type('Weg damit')
+  key('Escape')
+  expect(api.cancel).toHaveBeenCalledTimes(2)
+  expect(input.value).toBe('')
+  expect(api.submit).not.toHaveBeenCalled()
+})
+
+it('Tab/Shift+Tab/ArrowUp/Down cycle with wrap; default prevented', () => {
+  expect(key('Tab', true).defaultPrevented).toBe(true)
+  expect(selectedLabel()).toBe('Bachelor')
+  expect(key('Tab').defaultPrevented).toBe(true)
+  expect(selectedLabel()).toBe('Allgemein')
+  expect(key('ArrowDown').defaultPrevented).toBe(true)
+  expect(selectedLabel()).toBe('Hushmark')
+  expect(key('ArrowUp').defaultPrevented).toBe(true)
+  expect(selectedLabel()).toBe('Allgemein')
+})
+
+it('ArrowLeft keeps its default', () => {
+  expect(key('ArrowLeft').defaultPrevented).toBe(false)
+  expect(key('ArrowRight').defaultPrevented).toBe(false)
+})
+
+it('clicking a list selects it and keeps focus in the input', () => {
+  const item = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((b) => b.textContent === 'Bachelor')!
+  const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+  item.dispatchEvent(down)
+  item.click()
+  expect(down.defaultPrevented).toBe(true)
+  expect(selectedLabel()).toBe('Bachelor')
+  expect(document.activeElement).toBe(input)
+})
+
+it('draft saved 250 ms after typing and at once on window blur', () => {
+  vi.useFakeTimers()
+  type('a')
+  vi.advanceTimersByTime(DRAFT_DELAY - 1)
+  expect(api.saveDraft).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(1)
+  expect(api.saveDraft).toHaveBeenCalledWith('a', '')
+  type('ab')
+  window.dispatchEvent(new Event('blur'))
+  expect(api.saveDraft).toHaveBeenLastCalledWith('ab', '')
+  vi.advanceTimersByTime(DRAFT_DELAY * 2)
+  expect(api.saveDraft).toHaveBeenCalledTimes(2) // the blur replaced the pending debounce
+})
+
+it('changing the list also saves the draft', () => {
+  vi.useFakeTimers()
+  type('x')
+  key('Tab')
+  vi.advanceTimersByTime(DRAFT_DELAY)
+  expect(api.saveDraft).toHaveBeenCalledTimes(1)
+  expect(api.saveDraft).toHaveBeenCalledWith('x', 'H/Dump.md')
+})
+
+it('submit error shows the message and keeps the text', async () => {
+  api.submit.mockResolvedValue({ ok: false, error: 'E' })
+  type('Idee')
+  key('Enter')
+  await vi.waitFor(() => expect(document.querySelector('[role="alert"]')!.textContent).toBe('E'))
+  expect(input.value).toBe('Idee')
+  // After a failed submit the window stays open: blur saves the draft again, Enter retries
+  window.dispatchEvent(new Event('blur'))
+  expect(api.saveDraft).toHaveBeenCalledWith('Idee', '')
+  api.submit.mockResolvedValue({ ok: true })
+  key('Enter')
+  expect(api.submit).toHaveBeenCalledTimes(2)
+  await vi.waitFor(() => expect(document.querySelector('[role="alert"]')!.textContent).toBe(''))
+})
+
+it('a rejected submit shows an error and keeps the text', async () => {
+  api.submit.mockRejectedValue(new Error('IPC weg'))
+  type('Idee')
+  key('Enter')
+  await vi.waitFor(() => expect(document.querySelector('[role="alert"]')!.textContent).toContain('IPC weg'))
+  expect(input.value).toBe('Idee')
+})
+
+it('second Enter while submitting is ignored', () => {
+  api.submit.mockReturnValue(deferred().promise)
+  type('Idee')
+  key('Enter')
+  key('Enter')
+  expect(api.submit).toHaveBeenCalledTimes(1)
+})
+
+it('Esc then window blur sends no saveDraft', () => {
+  vi.useFakeTimers()
+  type('Verwerfen')
+  key('Escape')
+  window.dispatchEvent(new Event('blur'))
+  vi.advanceTimersByTime(DRAFT_DELAY * 2)
+  expect(api.cancel).toHaveBeenCalledOnce()
+  expect(api.saveDraft).not.toHaveBeenCalled()
+})
+
+it('Enter, blur before the reply, then ok: no saveDraft with the text', async () => {
+  vi.useFakeTimers()
+  const reply = deferred()
+  api.submit.mockReturnValue(reply.promise)
+  type('Erste Idee')
+  key('Enter')
+  window.dispatchEvent(new Event('blur'))
+  reply.resolve({ ok: true })
+  await vi.advanceTimersByTimeAsync(DRAFT_DELAY * 2)
+  window.dispatchEvent(new Event('blur'))
+  expect(api.saveDraft).not.toHaveBeenCalled()
+  expect(input.value).toBe('')
+  // The next show() re-arms the draft saving
+  view.show(state)
+  type('Neu')
+  window.dispatchEvent(new Event('blur'))
+  expect(api.saveDraft).toHaveBeenCalledWith('Neu', '')
+})
+
+it('a reply that arrives after the window was shown again leaves the new state alone', async () => {
+  const reply = deferred()
+  api.submit.mockReturnValue(reply.promise)
+  type('Alt')
+  key('Enter')
+  view.show({ ...state, text: 'Neu' })
+  reply.resolve({ ok: false, error: 'E' })
+  await new Promise((r) => setTimeout(r, 0))
+  expect(input.value).toBe('Neu')
+  expect(document.querySelector('[role="alert"]')!.textContent).toBe('')
+  // The new session is not stuck behind the old submit
+  api.submit.mockResolvedValue({ ok: true })
+  key('Enter')
+  expect(api.submit).toHaveBeenLastCalledWith('Neu', '')
+})

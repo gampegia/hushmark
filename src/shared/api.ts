@@ -39,6 +39,18 @@ export interface CaptureState {
 
 export type SubmitResult = { ok: true } | { ok: false; error: string }
 
+/** Bridge of the capture window (preload `capture.ts`, exposed as `window.capture`). */
+export interface CaptureApi {
+  /** 'capture:show': the window is about to be shown */
+  onShow(cb: (s: CaptureState) => void): void
+  /** send 'capture:draft' */
+  saveDraft(text: string, list: string): void
+  /** invoke 'capture:submit'; main closes the window on ok */
+  submit(text: string, list: string): Promise<SubmitResult>
+  /** send 'capture:cancel': discard the draft and close */
+  cancel(): void
+}
+
 /**
  * Reply of the renderer to `dump-append` (an entry for a list that may be open in a tab).
  * - `not-open`: no tab has the list (or the renderer did not take the entry); main writes the file.

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' vault: data: blob: https:; connect-src 'self' ws:"
+    />
+    <title>Schnell erfassen</title>
+  </head>
+  <body class="capture-body">
+    <main id="capture" class="capture">
+      <input
+        id="capture-input"
+        class="capture-input"
+        type="text"
+        autocomplete="off"
+        spellcheck="true"
+        placeholder="Gedanke …"
+        aria-label="Gedanke"
+        aria-describedby="capture-error"
+      />
+      <div class="capture-foot">
+        <div class="capture-lists" role="listbox" aria-label="Liste"></div>
+        <p id="capture-error" class="capture-error" role="alert"></p>
+      </div>
+    </main>
+    <script type="module" src="./src/capture/capture.ts"></script>
+  </body>
+</html>
