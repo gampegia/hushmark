@@ -78,7 +78,12 @@ export const Callout = Node.create({
         renderHTML: (attrs: { fold?: string }) => (attrs.fold ? { 'data-fold': attrs.fold } : {})
       },
       // Whitespace between marker and title from the file when it was not a single space.
-      sep: { default: null, rendered: false }
+      sep: { default: null, rendered: false },
+      // Whitespace at the end of the marker line from the file.
+      tail: { default: null, rendered: false },
+      // A blank `>` line between the marker line and the body / after the last line.
+      gap: { default: false, rendered: false },
+      trailing: { default: false, rendered: false }
     }
   },
 
@@ -107,15 +112,22 @@ export const Callout = Node.create({
       const marker = parseCalloutMarker(text)
       if (quote?.type !== 'blockquote' || !marker) return undefined
       const rest = nl < 0 ? '' : text.slice(nl + 1)
+      const lines = rest.split('\n')
+      const hasBody = rest.trim() !== ''
       // The body is lexed as a blockquote of its own, so marked reads it at quote level
       // (paragraphs, nested quotes and callouts) just as it would inside a plain quote.
-      const body = rest.trim() ? (probeQuote(quoteLines(rest), lexer)?.tokens ?? []) : []
+      // Each callout level lexes its lines twice (probe, then body), so nested callouts cost
+      // about 2^depth lexing passes. Load and paste only, never per keystroke.
+      const body = hasBody ? (probeQuote(quoteLines(rest), lexer)?.tokens ?? []) : []
       return {
         type: 'callout',
         raw: quote.raw,
         calloutType: marker.type,
         fold: marker.fold,
         sep: marker.sep,
+        tail: marker.tail,
+        gap: hasBody && lines[0].trim() === '',
+        trailing: nl >= 0 && lines[lines.length - 1].trim() === '',
         titleTokens: lexer.inlineTokens(marker.title),
         tokens: body
       }
@@ -123,16 +135,29 @@ export const Callout = Node.create({
   },
 
   parseMarkdown: (token, helpers) =>
-    helpers.createNode('callout', { type: token.calloutType as string, fold: token.fold as string, sep: (token.sep as string | undefined) ?? null }, [
-      helpers.createNode('calloutTitle', {}, helpers.parseInline(token.titleTokens as MarkdownToken[])),
-      ...helpers.parseChildren((token.tokens ?? []) as MarkdownToken[])
-    ]),
+    helpers.createNode(
+      'callout',
+      {
+        type: token.calloutType as string,
+        fold: token.fold as string,
+        sep: (token.sep as string | undefined) ?? null,
+        tail: (token.tail as string | undefined) ?? null,
+        gap: token.gap === true,
+        trailing: token.trailing === true
+      },
+      [
+        helpers.createNode('calloutTitle', {}, helpers.parseInline(token.titleTokens as MarkdownToken[])),
+        ...helpers.parseChildren((token.tokens ?? []) as MarkdownToken[])
+      ]
+    ),
 
   renderMarkdown: (node, h) => {
     const [title, ...body] = (node.content ?? []) as JSONNode[]
     const titleText = title ? (h.renderChild ? h.renderChild(title, 0) : h.renderChildren([title])) : ''
-    const head = `> [!${String(node.attrs?.type ?? 'NOTE')}]${String(node.attrs?.fold ?? '')}` + (titleText ? String(node.attrs?.sep ?? ' ') + titleText : '')
-    return body.length ? head + '\n' + renderBody(body, h, 1) : head
+    const a = node.attrs ?? {}
+    const head = `> [!${String(a.type ?? 'NOTE')}]${String(a.fold ?? '')}` + (titleText ? String(a.sep ?? ' ') + titleText : '') + String(a.tail ?? '')
+    const out = body.length ? head + (a.gap ? '\n>\n' : '\n') + renderBody(body, h, 1) : head
+    return a.trailing ? out + '\n>' : out
   }
 })
 

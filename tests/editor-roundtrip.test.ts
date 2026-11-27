@@ -171,6 +171,16 @@ const CASES: Record<string, string> = {
   calloutThenText: '> [!NOTE]\n> Eins\n\nDanach',
   calloutInList: '- Punkt\n  > [!NOTE]\n  > Text',
   calloutTitleSpaces: '> [!NOTE]  Zwei Leerzeichen\n> x',
+  // A blank `>` line after the marker line and a trailing one stay.
+  calloutGap: '> [!NOTE]\n>\n> x',
+  calloutTitleGap: '> [!NOTE] Titel\n>\n> x',
+  calloutGapList: '> [!WARNING] Achtung\n>\n> - a\n> - b',
+  calloutTrailingBlank: '> [!NOTE]\n>',
+  calloutBodyTrailingBlank: '> [!NOTE]\n> x\n>',
+  // Trailing whitespace on the marker line stays.
+  calloutMarkerTrailingSpace: '> [!NOTE] \n> x',
+  calloutTitleTrailingSpaces: '> [!NOTE] Titel  \n> x',
+  calloutFoldTrailingTab: '> [!tip]-\t\n> x',
   calloutMarkerInBody: '> [!NOTE]\n> Text\n> [!TIP] bleibt Text',
   calloutFootnote: '> [!NOTE]\n> Text[^1]\n\n[^1]: Notiz.',
   // A plain quote whose marker sits later in the text stays a plain quote.

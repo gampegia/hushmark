@@ -24,6 +24,11 @@ describe('parseCalloutMarker', () => {
     expect(parseCalloutMarker('[!NOTE]  Zwei')).toEqual({ type: 'NOTE', fold: '', title: 'Zwei', sep: '  ' })
     expect(parseCalloutMarker('[!NOTE]\tTab')).toEqual({ type: 'NOTE', fold: '', title: 'Tab', sep: '\t' })
   })
+  it('keeps trailing whitespace', () => {
+    expect(parseCalloutMarker('[!NOTE] ')).toEqual({ type: 'NOTE', fold: '', title: '', tail: ' ' })
+    expect(parseCalloutMarker('[!NOTE] T  ')).toEqual({ type: 'NOTE', fold: '', title: 'T', tail: '  ' })
+    expect(parseCalloutMarker('[!tip]-\t')).toEqual({ type: 'tip', fold: '-', title: '', tail: '\t' })
+  })
   it('only the first line counts', () => expect(parseCalloutMarker('[!NOTE] T\nweiter')).toEqual({ type: 'NOTE', fold: '', title: 'T' }))
   it('lists the known types', () => expect(CALLOUT_TYPES).toEqual(['note', 'tip', 'important', 'warning', 'caution']))
 })
