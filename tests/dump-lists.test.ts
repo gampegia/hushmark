@@ -59,7 +59,53 @@ describe('DumpIndex', () => {
     index.update(['P/Dump.md', '_assets/x.png'])
     expect(reads).toBe(1)
     index.update(['Projekte'])
-    expect(reads).toBeGreaterThan(1)
+    expect(reads).toBe(1)
+  })
+
+  it('folder event reads only new paths and drops vanished ones', () => {
+    files.set('Alt/Dump.md', proj('Alt/Dump.md'))
+    files.set('Fix/Dump.md', proj('Fix/Dump.md'))
+    index.rescan()
+    reads = 0
+    files.delete('Alt/Dump.md')
+    files.set('Neu/Dump.md', proj('Neu/Dump.md'))
+    index.update(['Alt', 'Neu'])
+    expect(reads).toBe(1)
+    expect(index.lists().map((l) => l.path)).toEqual(['Fix/Dump.md', 'Neu/Dump.md'])
+  })
+
+  it('folder with a dot in its name: rename moves the list', () => {
+    files.set('Uni.WS23/Dump.md', proj('Uni.WS23/Dump.md'))
+    index.rescan()
+    files.delete('Uni.WS23/Dump.md')
+    files.set('Uni.WS24/Dump.md', proj('Uni.WS24/Dump.md'))
+    index.update(['Uni.WS23', 'Uni.WS24'])
+    expect(index.lists().map((l) => l.path)).toEqual(['Uni.WS24/Dump.md'])
+  })
+
+  it('folder rename that only changes case updates the stored path', () => {
+    files.set('Uni/Dump.md', proj('Uni/Dump.md'))
+    index.rescan()
+    files.delete('Uni/Dump.md')
+    files.set('uni/Dump.md', proj('uni/Dump.md'))
+    index.update(['uni'])
+    expect(index.lists().map((l) => l.path)).toEqual(['uni/Dump.md'])
+  })
+
+  it('a note gaining its flag in place appears', () => {
+    files.set('P/Notiz.md', null)
+    index.rescan()
+    files.set('P/Notiz.md', proj('P/Notiz.md'))
+    index.update(['P/Notiz.md'])
+    expect(index.lists().map((l) => l.path)).toEqual(['P/Notiz.md'])
+  })
+
+  it('a note losing its flag in place disappears', () => {
+    files.set('P/Dump.md', proj('P/Dump.md'))
+    index.rescan()
+    files.set('P/Dump.md', null)
+    index.update(['P/Dump.md'])
+    expect(index.lists()).toEqual([])
   })
 
   it('removed file disappears', () => {
@@ -95,6 +141,13 @@ describe('buildChooser', () => {
     expect(
       buildChooser([proj('Über Uni/Bachelor/Dump.md'), proj('Root.md')], []).map((o) => o.label)
     ).toEqual(['Allgemein', 'Notizen', 'Bachelor']))
+
+  it('label collisions ignore case', () =>
+    expect(
+      buildChooser([proj('A/hushmark/Dump.md', 'Dump'), proj('B/Hushmark/Ideen.md', 'Ideen')], []).map(
+        (o) => o.label
+      )
+    ).toEqual(['Allgemein', 'hushmark / Dump', 'Hushmark / Ideen']))
 
   it('umlaut folder names are kept as label', () =>
     expect(buildChooser([proj('Über Uni/Dump.md')], []).map((o) => o.label)).toEqual([

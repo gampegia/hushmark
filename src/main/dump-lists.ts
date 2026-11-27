@@ -20,24 +20,30 @@ const keyOf = (path: string): string => path.toLowerCase()
 
 export class DumpIndex {
   private cache = new Map<string, DumpListFile>()
+  /** Every note path read so far (flagged or not), so refresh() skips known ones. */
+  private seen = new Set<string>()
 
   constructor(private source: DumpSource) {}
 
   /** Re-reads every note. readDumpInfo skips YAML for notes without a `dump:` line. */
   rescan(): void {
     this.cache.clear()
+    this.seen.clear()
     for (const rel of this.source.notePaths()) this.read(rel)
   }
 
-  /** `.md` path: re-read that file. Path without extension (folder): rescan. Others: ignored. */
+  /**
+   * `.md` path: re-read that file. Any other path might be a folder (names may contain dots),
+   * so refresh the path set: cached entries at unchanged paths are kept, new paths are read,
+   * vanished ones dropped. A folder event cannot change the content of a file at the same path.
+   */
   update(changed: string[]): void {
-    let rescan = false
+    let refresh = false
     for (const p of changed) {
-      const last = p.split('/').pop() ?? p
       if (p.toLowerCase().endsWith('.md')) this.read(p)
-      else if (!last.includes('.')) rescan = true
+      else refresh = true
     }
-    if (rescan) this.rescan()
+    if (refresh) this.refresh()
   }
 
   lists(): DumpListFile[] {
@@ -48,7 +54,24 @@ export class DumpIndex {
     return this.lists().find((l) => l.kind === 'global') ?? null
   }
 
+  private refresh(): void {
+    const oldCache = this.cache
+    const oldSeen = this.seen
+    this.cache = new Map()
+    this.seen = new Set()
+    for (const rel of this.source.notePaths()) {
+      if (!oldSeen.has(rel)) {
+        this.read(rel)
+        continue
+      }
+      this.seen.add(rel)
+      const hit = oldCache.get(keyOf(rel))
+      if (hit && hit.path === rel) this.cache.set(keyOf(rel), hit)
+    }
+  }
+
   private read(rel: string): void {
+    this.seen.add(rel)
     const info = this.source.readDumpInfo(rel)
     if (info) this.cache.set(keyOf(rel), info)
     else this.cache.delete(keyOf(rel))
@@ -64,9 +87,9 @@ function baseLabel(path: string): string {
 /** Allgemein first, then project lists: most recently used first, rest in path order. */
 export function buildChooser(lists: DumpListFile[], recent: string[]): DumpListOption[] {
   const projects = lists.filter((l) => l.kind === 'project')
-  const counts = new Map<string, number>([[GLOBAL_LABEL, 1]])
+  const counts = new Map<string, number>([[GLOBAL_LABEL.toLowerCase(), 1]])
   for (const l of projects) {
-    const b = baseLabel(l.path)
+    const b = baseLabel(l.path).toLowerCase()
     counts.set(b, (counts.get(b) ?? 0) + 1)
   }
   const rank = (path: string): number => {
@@ -82,7 +105,7 @@ export function buildChooser(lists: DumpListFile[], recent: string[]): DumpListO
       const base = baseLabel(l.path)
       return {
         key: l.path,
-        label: (counts.get(base) ?? 0) > 1 ? `${base} / ${l.title}` : base
+        label: (counts.get(base.toLowerCase()) ?? 0) > 1 ? `${base} / ${l.title}` : base
       }
     })
   ]
