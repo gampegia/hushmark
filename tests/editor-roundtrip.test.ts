@@ -77,6 +77,8 @@ const CASES: Record<string, string> = {
   footnoteFirstInItem: '- [^1]: x',
   footnoteLooseInItem: '- a\n\n  [^1]: x',
   footnoteFirstInItemNested: '- [^1]: x\n  - sub',
+  footnoteFirstInItemThenPara: '- [^1]: x\n\n  b',
+  footnoteLooseInItemThenPara: '- a\n\n  [^1]: x\n\n  b',
   footnoteLineInParagraph: 'Text\n[^1]: x',
   // Mid-line `[^id]:` is a reference.
   footnoteRefBeforeColon: 'Fussnote[^1]: dort.\n\n[^1]: Notiz.',
@@ -90,8 +92,19 @@ const NORMALISED: Record<string, [string, string]> = {
   // A definition-looking lazy line behaves like any lazy text line (stock behaviour):
   // a quote gets `> ` on it, a task item ends before it.
   footnoteLazyInQuote: ['> a\n[^1]: x', '> a\n> [^1]: x'],
-  footnoteLazyInTask: ['- [ ] a[^1]\n[^1]: x', '- [ ] a[^1]\n\n[^1]: x']
+  footnoteLazyInTask: ['- [ ] a[^1]\n[^1]: x', '- [ ] a[^1]\n\n[^1]: x'],
+  // Same as stock item text (`- a\n  ```a`b\n  more`, `- a\n\n  - sub`): continuation indent
+  // and the blank line before a nested list are dropped, invalid fence ticks get escaped.
+  footnoteInItemFenceLike: ['- [^1]: x\n  ```a`b\n  more', '- [^1]: x\n\\`\\`\\`a\\`b\nmore'],
+  footnoteInItemBlankSub: ['- [^1]: x\n\n  - sub', '- [^1]: x\n  - sub'],
+  footnoteTwoLinesInItem: ['- [^1]: x\n  [^2]: y\n  weiter', '- [^1]: x\n[^2]: y\nweiter'],
+  footnoteInItemThenItem: ['- [^1]: x\n- b\n  [^2]: y', '- [^1]: x\n- b\n[^2]: y']
 }
+
+// Inputs with a footnote line inside a list or quote: no character may get lost.
+const CONTAINER_CASES = [...Object.values(CASES), ...Object.values(NORMALISED).map(([md]) => md)].filter(
+  (md) => md.includes('[^') && /^\s*(?:[-*+>]|\d+\.)/m.test(md)
+)
 
 describe('Markdown Round-Trip', () => {
   for (const [name, md] of Object.entries(CASES)) {
@@ -109,6 +122,19 @@ describe('Markdown Round-Trip', () => {
       expect(roundTrip(expected).trim()).toBe(expected)
     })
   }
+
+  it('keeps every character of footnote lines inside lists and quotes', () => {
+    const counts = (s: string): Map<string, number> => {
+      const m = new Map<string, number>()
+      for (const c of s.replace(/\s/g, '')) m.set(c, (m.get(c) ?? 0) + 1)
+      return m
+    }
+    expect(CONTAINER_CASES.length).toBeGreaterThan(10)
+    for (const md of CONTAINER_CASES) {
+      const out = counts(roundTrip(md))
+      for (const [c, n] of counts(md)) expect((out.get(c) ?? 0) >= n, `${JSON.stringify(md)} lost ${c}`).toBe(true)
+    }
+  })
 
   it('ist stabil (zweiter Durchlauf ändert nichts mehr)', () => {
     const all = Object.values(CASES).join('\n\n')
@@ -227,6 +253,24 @@ describe('Fussnoten im Editor', () => {
     expect(block?.attrs?.kind).toBe('markdown')
     expect(block?.content?.[0].text).toBe('[^m]: Eins.\n\n    Zwei.')
     ed.destroy()
+  })
+
+  it('text typed into a kept `[^id]` label stays literal text on reload', () => {
+    const ed = load('Text\n[^1]: x')
+    let at = -1
+    ed.state.doc.descendants((n, pos) => {
+      if (at < 0 && n.marks.some((m) => m.type.name === 'footnoteLiteral')) at = pos + 2
+    })
+    expect(at).toBeGreaterThan(0)
+    ed.view.dispatch(ed.state.tr.insertText('] *b* ', at))
+    const text = ed.state.doc.textContent
+    expect(text).toContain('[^] *b* 1]: x')
+    const md = ed.getMarkdown()
+    ed.destroy()
+    const again = load(md)
+    expect(again.state.doc.textContent).toBe(text)
+    expect(json(again).content?.[0].content?.some((n) => n.marks?.some((m) => m.type === 'italic'))).toBe(false)
+    again.destroy()
   })
 
   it('reads its own HTML back (copy and paste)', () => {
