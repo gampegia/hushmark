@@ -1,6 +1,6 @@
 // Pure text escaping on save: escape only where bare text would read back as markup.
 import { describe, expect, it } from 'vitest'
-import { escapeMarkdownText, starCandidates } from '../src/renderer/src/editor/syntax/escape'
+import { escapeMarkdownText, planDollars, starCandidates, type DollarUnit } from '../src/renderer/src/editor/syntax/escape'
 
 describe('escapeMarkdownText', () => {
   it('note link brackets stay', () => expect(escapeMarkdownText('Siehe [[Projekt Alpha]].')).toBe('Siehe [[Projekt Alpha]].'))
@@ -71,4 +71,26 @@ describe('escapeMarkdownText', () => {
     expect(starCandidates('a *b')).toEqual([])
   })
   it('a bare run stays bare', () => expect(escapeMarkdownText('a*b', { starAfter: true, bare: new Set([1]) })).toBe('a*b'))
+})
+
+describe('dollars (preflight C1)', () => {
+  const text = (t: string): DollarUnit => ({ kind: 'text', text: t })
+  const planned = (units: DollarUnit[], block = false): number[][] => planDollars(units, block).escapes.map((s) => [...s].sort((a, b) => a - b))
+  it('a formula in text gets both dollars escaped', () => expect(escapeMarkdownText('Nur $x$ heute')).toBe('Nur \\$x\\$ heute'))
+  it('prices stay bare', () => expect(escapeMarkdownText('Kostet $5 and $10, $ x$')).toBe('Kostet $5 and $10, $ x$'))
+  it('escaping inner dollars can expose an outer formula', () => expect(planned([text('$a $b$ c$')])).toEqual([[0, 3, 5, 8]]))
+  it('double dollars get all four escaped', () => expect(escapeMarkdownText('$$x$$')).toBe('\\$\\$x\\$\\$'))
+  it('a dollar right before a formula is escaped', () =>
+    expect(planned([text('a$'), { kind: 'math', raw: '$x$' }])).toEqual([[1], []]))
+  it('code spans hide nothing from a formula search', () =>
+    expect(planned([text('$a '), { kind: 'opaque', text: '`b$`' }])).toEqual([[0], []]))
+  it('a formula that cannot be read back uses its fallback', () => {
+    const plan = planDollars([{ kind: 'math', raw: '$x$', fallback: '$$x$$' }, text('5')])
+    expect([...plan.fallback]).toEqual([0])
+  })
+  it('a $$ line that starts a block formula is escaped, also after a newline', () => {
+    expect(planned([text('$$\nx\n$$')], true)).toEqual([[0]])
+    expect(planned([text('a\n$$\nx\n$$')])).toEqual([[2]])
+    expect(planDollars([text('a\n$$\nx\n$$')], false, false).escapes[0].size).toBe(0)
+  })
 })

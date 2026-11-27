@@ -17,6 +17,7 @@ import { dumpListMove } from './dump-move'
 import { markdownSafety } from './nodes/markdown-safety'
 import { Callout, CalloutTitle, QuoteBlockquote } from './nodes/callout'
 import { FootnoteDef, FootnoteGroup, FootnoteLiteral, FootnoteRef } from './nodes/footnotes'
+import { EscapedDollar, MathBlock, MathInline } from './nodes/math'
 import { RawBlock, RawHtmlInline, TightDocument } from './nodes/raw-html'
 
 export interface ExtensionOptions {
@@ -31,6 +32,7 @@ export interface ExtensionOptions {
   isDumpList?: () => boolean
 }
 
+const KATEX_OPTIONS = { throwOnError: false, trust: false }
 const linkStyleKey = new PluginKey<LinkStyleState>('linkStyles')
 const RESCAN_DELAY = 250 // ms nach dem letzten Tastendruck
 const TYPING_WINDOW = 100 // ms nach keydown/Texteingabe, in denen Änderungen als Tippen zählen
@@ -213,6 +215,10 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     FootnoteGroup,
     FootnoteDef,
     FootnoteLiteral,
+    // KaTeX never throws on bad input and never trusts commands like \href (global constraints).
+    MathInline.configure({ katexOptions: KATEX_OPTIONS }),
+    MathBlock.configure({ katexOptions: KATEX_OPTIONS }),
+    EscapedDollar,
     Markdown,
     markdownSafety(), // after Markdown: installs the text escaping on editor.markdown
     noteLinks(opts),

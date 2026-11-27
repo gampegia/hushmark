@@ -149,7 +149,11 @@ function tightJoin(a: JSONNode, b: JSONNode): boolean {
     const text = rawText(a)
     if (scanHtmlBlock(text + '\nx') === text) return true
   }
+  // A block formula ends at its closing `$$` line, so anything may follow it directly.
+  if (a.type === 'blockMath' && a.attrs?.tightAfter) return true
   if (!b.attrs?.tightBefore) return false
+  // It interrupts a paragraph and may follow any block that ends at its last line.
+  if (b.type === 'blockMath') return a.type === 'paragraph' || a.type === 'blockMath' || CLOSED_BLOCKS.has(a.type ?? '')
   if (b.type === 'footnoteGroup' || (b.type === 'rawBlock' && b.attrs.kind === 'markdown')) return CLOSED_BLOCKS.has(a.type ?? '')
   if (b.type === 'rawBlock') {
     const text = rawText(b)

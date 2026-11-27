@@ -5,7 +5,32 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { createExtensions } from '../src/renderer/src/editor/extensions'
-import { roundTrip } from './helpers/round-trip'
+import { mountEditor, roundTrip } from './helpers/round-trip'
+
+type Json = { type?: string; text?: string; marks?: { type: string }[]; content?: Json[]; [k: string]: unknown }
+
+/** Editor JSON without the escapedDollar marks a reload puts on `\$` (same text, kept escape). */
+function withoutKeptEscapes(json: object): unknown {
+  const walk = (n: Json): Json => {
+    const out: Json = { ...n }
+    if (n.marks) {
+      const marks = n.marks.filter((m) => m.type !== 'escapedDollar')
+      if (marks.length) out.marks = marks
+      else delete out.marks
+    }
+    if (n.content) {
+      const kids: Json[] = []
+      for (const kid of n.content.map(walk)) {
+        const last = kids[kids.length - 1]
+        if (last?.type === 'text' && kid.type === 'text' && JSON.stringify(last.marks) === JSON.stringify(kid.marks)) last.text = (last.text ?? '') + (kid.text ?? '')
+        else kids.push(kid)
+      }
+      out.content = kids
+    }
+    return out
+  }
+  return JSON.parse(JSON.stringify(walk(JSON.parse(JSON.stringify(json)) as Json)))
+}
 
 const CASES: Record<string, string> = {
   headings: '# Titel\n\n## Abschnitt\n\n### Unterabschnitt\n\n#### Ebene 4',
@@ -188,7 +213,48 @@ const CASES: Record<string, string> = {
   quoteMarkerNotFirst: '> Text\n>\n> [!NOTE]',
   quoteMarkerNoSpace: '> [!NOTE]x',
   // An escaped marker keeps the quote plain.
-  quoteEscapedMarker: '> \\[!NOTE] kein Callout'
+  quoteEscapedMarker: '> \\[!NOTE] kein Callout',
+  // Math: `$…$`, `$$…$$` on one line (inline, delim `$$`) and `$$` line blocks save as loaded.
+  mathInline: 'Die Formel $E = mc^2$ gilt.',
+  mathBlock: 'Davor\n\n$$\n\\int_0^1 x^2\\,dx\n$$\n\nDanach',
+  mathBlockMultiLine: '$$\n\\begin{aligned}\na &= b \\\\\nc &= d\n\\end{aligned}\n$$',
+  mathBlockSingle: '$$x^2 + y^2 = z^2$$',
+  mathInlineDouble: 'Inline $$a+b$$ hier.',
+  mathInlineDoubleSpaces: 'Inline $$ a+b $$ hier.',
+  mathInvalid: 'Kaputt $\\frac{1}{$ bleibt.',
+  mathInCode: 'Code `$x$` und\n\n```tex\n$$\nx\n$$\n```',
+  mathInList: '- Punkt $a^2$\n- $$b$$',
+  mathAfterLine: 'Text\n$$a$$ und',
+  mathAdjacent: 'A $x$$y$ B',
+  mathEscapedInside: 'Preis $a\\$b$ hier',
+  mathInFootnote: 'A[^1]\n\n[^1]: Formel $x^2$.',
+  mathInCallout: '> [!NOTE]\n> Formel $x$\n>\n> $$\n> y\n> $$',
+  mathInQuote: '> $$\n> y\n> $$\n>\n> und $z$',
+  mathBlockInItem: '- a\n  $$\n  x\n  $$',
+  mathBlockFirstInItem: '- $$\nx\n$$\n- b',
+  // A task item's first paragraph is inline text: `$$` lines there stay text, unescaped.
+  mathLinesInTask: '- [ ] a\n  $$\n  x\n  $$',
+  mathFirstInTask: '- [ ] $$\n  x\n  $$',
+  mathInTask: '- [x] Formel $x^2$',
+  mathInTable: '| A     | B   |\n| ----- | --- |\n| $x^2$ | 5$  |',
+  // A `$$` block right next to a paragraph line or a heading keeps its single newline.
+  mathBlockTightAfter: '$$\nx\n$$\nweiter',
+  mathBlockAfterHeading: '# H\n$$\nx\n$$',
+  mathBlocksTight: '$$\na\n$$\n$$\nb\n$$',
+  // A whole `$$` block interrupts a paragraph, without a blank line on save; unclosed blocks stay text.
+  mathLinesInParagraph: 'Text\n$$\nx\n$$\nweiter',
+  mathUnclosedBlock: '$$\nx\n\ntext',
+  // Prices and escaped dollars stay text, byte for byte.
+  prices: 'Kostet $5 and $10 im Laden.',
+  pricesAroundBold: 'Kostet $5, **$10** oder $20.',
+  price: 'Nur $5 heute.',
+  escapedDollar: 'Nur \\$5 heute.',
+  escapedFormula: 'Nur \\$x\\$ heute.',
+  escapedOpener: 'Nur \\$x$ heute.',
+  escapedDouble: '\\$\\$x\\$\\$',
+  dollarSpaces: 'A $x $ B und $ y$ C',
+  dollarDigit: 'Der Wert $x$5 bleibt Text.',
+  dollarEmptyBlock: '$$\n$$'
 }
 
 // Erlaubte Normalisierung: <url> wird zur nackten URL.
@@ -216,7 +282,13 @@ const NORMALISED: Record<string, [string, string]> = {
   // right under a paragraph gets a blank line, `>x` gets its space.
   calloutLazyLine: ['> [!NOTE]\n> a\nlazy', '> [!NOTE]\n> a\n> lazy'],
   calloutUnderParagraph: ['Text\n> [!NOTE]\n> x', 'Text\n\n> [!NOTE]\n> x'],
-  calloutNoSpace: ['>[!NOTE]\n>x', '> [!NOTE]\n> x']
+  calloutNoSpace: ['>[!NOTE]\n>x', '> [!NOTE]\n> x'],
+  // Same as stock list items and quotes (`- a\n\n  > q`): the blank line before a block formula
+  // inside a list item is dropped, a tight one inside a quote gets a `>` line.
+  mathBlockLooseInItem: ['- a\n\n  $$\n  x\n  $$', '- a\n  $$\n  x\n  $$'],
+  // Like stock item text (`- a\n  c` → `- a\nc`): the first lines of an item lose their indent.
+  mathBlockFirstInItemIndented: ['- $$\n  x\n  $$', '- $$\nx\n$$'],
+  mathBlockTightInQuote:['> $$\n> x\n> $$\n> weiter', '> $$\n> x\n> $$\n>\n> weiter']
 }
 
 // Inputs with a footnote line inside a list or quote: no character may get lost.
@@ -260,7 +332,7 @@ describe('Markdown Round-Trip', () => {
     // line in the joined document (stock StarterKit behaviour, see the stock test below).
     const once = roundTrip(all)
     expect(roundTrip(once)).toBe(once)
-  })
+  }, 30_000) // one large document, late in the file (every editor adds tokenizers to the shared marked instance)
 
   it('extra blank lines after an HTML block collapse to one, stable from the first save', () => {
     const md = '<div>\nx\n</div>\n\n\n<p>y</p>'
@@ -284,11 +356,12 @@ describe('Markdown Round-Trip', () => {
 
   it('saves HTML-free, footnote-free documents exactly like the stock StarterKit document', () => {
     // Footnote groups may join tightly after a heading or fence, which the stock document cannot.
-    const plain = Object.values(CASES).filter((md) => !md.includes('<') && !md.includes('[^'))
+    // Block formulas may join tightly with a paragraph or heading, which the stock document cannot either.
+    const plain = Object.values(CASES).filter((md) => !md.includes('<') && !md.includes('[^') && !/(^|\n)\$\$\n/.test(md))
     for (const md of [...plain, plain.join('\n\n'), 'a\n\n&nbsp;\n\n&nbsp;\n\nb']) {
       expect(save(new Editor({ extensions: createExtensions() }), md)).toBe(save(stockEditor(), md))
     }
-  })
+  }, 30_000)
 
   it('saves empty paragraphs from the editor like the stock document', () => {
     const p = (text?: string): object => (text ? { type: 'paragraph', content: [{ type: 'text', text }] } : { type: 'paragraph' })
@@ -348,6 +421,16 @@ describe('Text escaping on save', () => {
     '<kbd>x</kbd> <!-- c --> <x> <?p a<b',
     '&amp; &lt; &#65; &#x41; &copy; &',
     'a\\*b a\\ b a\\\nb',
+    // Dollars: formulas, prices, escapes, `$$` lines.
+    '$x$ $5 and $10 $$y$$ a$b$c',
+    '$a $b$ c$',
+    '\\$x$ \\$ $ \\',
+    'Preis: $5',
+    '$$',
+    '$',
+    '$$\nx\n$$',
+    'Text\n$$\nx\n$$\nweiter',
+    '$x$5 $ x$ $x $',
     'Ende\\',
     '`code` ``a``',
     'Text\n[^1]: x',
@@ -390,7 +473,10 @@ describe('Text escaping on save', () => {
     beforeItalicStar: (s) => [t(s), t('x', 'italic'), t('y*z')],
     afterRef: (s) => [t('x'), { type: 'footnoteRef', attrs: { id: '1' } }, t(s)],
     beforeRef: (s) => [t(s), { type: 'footnoteRef', attrs: { id: '1' } }],
-    afterImage: (s) => [t('x'), { type: 'image', attrs: { src: 'a.png', alt: 'b' } }, t(s)]
+    afterImage: (s) => [t('x'), { type: 'image', attrs: { src: 'a.png', alt: 'b' } }, t(s)],
+    beforeMath: (s) => [t(s), { type: 'inlineMath', attrs: { latex: 'x', delim: '$' } }],
+    afterMath: (s) => [{ type: 'inlineMath', attrs: { latex: 'x', delim: '$$' } }, t(s)],
+    aroundMath: (s) => [t(s), { type: 'inlineMath', attrs: { latex: 'x', delim: '$' } }, t(s)]
   }
 
   // Pre-existing (stock list item serializer drops the continuation indent): after a hard break
@@ -399,10 +485,14 @@ describe('Text escaping on save', () => {
     'listItem/beforeBreak/#hashtag',
     'orderedItem/beforeBreak/#hashtag',
     'listItem/tagSplitByBreak/#hashtag',
-    'orderedItem/tagSplitByBreak/#hashtag'
+    'orderedItem/tagSplitByBreak/#hashtag',
   ])
+  // Same stock limit: the ordered list parser ends an item at any unindented `$$` line.
+  const orderedDollarLine = (layout: string, edge: string, s: string): boolean =>
+    layout === 'orderedItem' && (s.includes('\n$$') || (s.startsWith('$$') && /Break$/.test(edge)))
 
-  const plain = (ed: Editor): unknown => JSON.parse(JSON.stringify(ed.getJSON()))
+  // A formula's delimiter may switch to `$$` where `$` would not read back (`$x$5`): same formula.
+  const plain = (ed: Editor): unknown => JSON.parse(JSON.stringify(withoutKeptEscapes(ed.getJSON())).replace(/,"delim":"\$\$?"/g, ''))
 
   for (const [layout, wrap] of Object.entries(LAYOUTS)) {
     it(`reads back the same text (${layout})`, () => {
@@ -412,7 +502,7 @@ describe('Text escaping on save', () => {
         for (const [edge, kids] of Object.entries(EDGES)) {
           const isHeading = layout === 'heading' || layout === 'cell' || layout === 'calloutTitle'
           if (isHeading && (s.includes('\n') || edge.endsWith('Break'))) continue
-          if (KNOWN_LIST_LIMIT.has(`${layout}/${edge}/${s}`)) continue
+          if (KNOWN_LIST_LIMIT.has(`${layout}/${edge}/${s}`) || orderedDollarLine(layout, edge, s)) continue
           ed.commands.setContent({ type: 'doc', content: wrap(kids(s)) })
           const want = plain(ed)
           const md = ed.getMarkdown()
@@ -657,6 +747,125 @@ describe('Callouts im Editor', () => {
     const callout = { type: 'callout', attrs: { type: 'NOTE', fold: '+' }, content: [{ type: 'calloutTitle', content: [text('T')] }, para('a'), para('b')] }
     ed.commands.setContent({ type: 'doc', content: [callout] } as Parameters<typeof ed.commands.setContent>[0])
     expect(ed.getMarkdown().trim()).toBe('> [!NOTE]+ T\n> a\n>\n> b')
+    ed.destroy()
+  })
+})
+
+describe('Formeln im Editor', () => {
+  type J = { type: string; text?: string; attrs?: Record<string, unknown>; content?: J[] }
+  const types = (ed: Editor): string[] => {
+    const out: string[] = []
+    ed.state.doc.descendants((n) => {
+      out.push(n.type.name)
+    })
+    return out
+  }
+  const math = (latex: string, delim = '$'): J => ({ type: 'inlineMath', attrs: { latex, delim } })
+  const text = (t: string): J => ({ type: 'text', text: t })
+  const docOf = (...kids: J[]): Parameters<Editor['commands']['setContent']>[0] =>
+    ({ type: 'doc', content: [{ type: 'paragraph', content: kids }] }) as Parameters<Editor['commands']['setContent']>[0]
+  const inline = (ed: Editor): J[] => ((withoutKeptEscapes(ed.getJSON()) as J).content?.[0].content ?? []) as J[]
+
+  it('formulas become math nodes, prices stay text', () => {
+    const editor = mountEditor('A $x$ B $5 and $10\n\n$$\ny\n$$')
+    const t = types(editor)
+    expect(t.filter((n) => n === 'inlineMath')).toHaveLength(1)
+    expect(t.filter((n) => n === 'blockMath')).toHaveLength(1)
+    editor.destroy()
+  })
+
+  it('keeps delimiter and source verbatim in attrs', () => {
+    const ed = mountEditor('$$ a+b $$ und $c$\n\n$$\n x \n$$')
+    const json = ed.getJSON() as J
+    expect(json.content?.[0].content?.[0].attrs).toMatchObject({ latex: ' a+b ', delim: '$$' })
+    expect(json.content?.[0].content?.[2].attrs).toMatchObject({ latex: 'c', delim: '$' })
+    expect(json.content?.[1]).toMatchObject({ type: 'blockMath', attrs: { latex: ' x ', form: 'lines' } })
+    ed.destroy()
+  })
+
+  it('literal $x$ text saves escaped and reloads as text (preflight C1)', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent(docOf(text('Nur $x$ heute, $5 bleibt.')))
+    const md = ed.getMarkdown().trim()
+    expect(md).toBe('Nur \\$x\\$ heute, $5 bleibt.')
+    ed.commands.setContent(md, { contentType: 'markdown' })
+    expect(types(ed)).not.toContain('inlineMath')
+    ed.destroy()
+  })
+
+  it('text right before or between formulas does not break them', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    const layouts: J[][] = [
+      [text('a$'), math('x')],
+      [text('a\\'), math('x')],
+      [math('x'), math('y')],
+      [math('x'), text('$y$')],
+      [text('$'), math('x', '$$'), text('$')],
+      [text('$a '), math('x'), text(' b$')]
+    ]
+    for (const kids of layouts) {
+      ed.commands.setContent(docOf(...kids))
+      const want = inline(ed)
+      const md = ed.getMarkdown()
+      ed.commands.setContent(md, { contentType: 'markdown' })
+      expect(inline(ed), `${JSON.stringify(kids)} saved as ${JSON.stringify(md)}`).toEqual(want)
+    }
+    ed.destroy()
+  })
+
+  it('a formula followed by a digit saves with $$ so it stays a formula', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent(docOf(math('x'), text('5 mal')))
+    const md = ed.getMarkdown().trim()
+    expect(md).toBe('$$x$$5 mal')
+    ed.commands.setContent(md, { contentType: 'markdown' })
+    expect(inline(ed)[0]).toMatchObject({ type: 'inlineMath', attrs: { latex: 'x', delim: '$$' } })
+    ed.destroy()
+  })
+
+  it('a paragraph that starts with $$ lines saves escaped and stays text', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent(docOf(text('$$\nx\n$$')))
+    const md = ed.getMarkdown().trim()
+    expect(md).toBe('\\$$\nx\n$$')
+    ed.commands.setContent(md, { contentType: 'markdown' })
+    expect(ed.getText()).toBe('$$\nx\n$$')
+    expect(types(ed)).not.toContain('blockMath')
+    ed.destroy()
+  })
+
+  it('reads its own HTML back (copy and paste)', () => {
+    const ed = mountEditor('A $$x$$ B\n\n$$\ny\n$$')
+    const html = ed.getHTML()
+    expect(html).toContain('data-type="inline-math"')
+    expect(html).toContain('data-type="block-math"')
+    ed.commands.setContent(html)
+    expect(ed.getMarkdown().trim()).toBe('A $$x$$ B\n\n$$\ny\n$$')
+    ed.commands.setContent('<p><span data-type="inline-math" data-latex="z"></span></p><div data-type="block-math" data-latex="w"></div>')
+    expect(ed.getMarkdown().trim()).toBe('$z$\n\n$$\nw\n$$')
+    ed.destroy()
+  })
+
+  // Known limitation (@tiptap/markdown, all inline atoms, see the footnote ref ruling): a mark
+  // wrapped only around a formula is not applied to it on load, so it is lost on save.
+  it('pins: bold or a link only around a formula is dropped', () => {
+    expect(roundTrip('Fett **$x$** hier').trim()).toBe('Fett $x$ hier')
+    expect(roundTrip('[$y$](https://x.ch)').trim()).toBe('$y$')
+    expect(roundTrip('Fett **a $x$ b** hier').trim()).toBe('Fett **a** $x$ **b** hier')
+  })
+
+  it('typing $x$ creates a formula, a typed price stays text', () => {
+    const ed = mountEditor('')
+    const type = (s: string): void => {
+      for (const ch of s) {
+        const { from, to } = ed.state.selection
+        const handled = ed.view.someProp('handleTextInput', (f) => f(ed.view, from, to, ch, () => ed.state.tr.insertText(ch, from, to)))
+        if (!handled) ed.view.dispatch(ed.state.tr.insertText(ch, from, to))
+      }
+    }
+    type('Kostet $5 and $10 und $x^2$')
+    expect(types(ed).filter((n) => n === 'inlineMath')).toHaveLength(1)
+    expect(ed.getMarkdown().trim()).toBe('Kostet $5 and $10 und $x^2$')
     ed.destroy()
   })
 })

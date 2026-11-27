@@ -1,7 +1,8 @@
 // Markdown safety on load and save: strikethrough only on `~~`, minimal text escaping.
 import type { AnyExtension, Editor, JSONContent, MarkdownToken } from '@tiptap/core'
 import Strike from '@tiptap/extension-strike'
-import { escapeMarkdownText, starCandidates, UNKNOWN, type EscapeContext } from '../syntax/escape'
+import { escapeMarkdownText, planDollars, starCandidates, UNKNOWN, type DollarPlan, type DollarUnit, type EscapeContext } from '../syntax/escape'
+import { scanInlineMath } from '../syntax/math-scan'
 
 type MarkdownLexer = { inlineTokens: (src: string) => MarkdownToken[] }
 
@@ -67,9 +68,9 @@ const DELIMS: Record<string, [string, string, string, string]> = {
   link: ['[', '[', ']', ')']
 }
 // Marks that write their text as is, with no delimiters.
-const TRANSPARENT = new Set(['footnoteLiteral', 'rawHtmlInline'])
+const TRANSPARENT = new Set(['footnoteLiteral', 'rawHtmlInline', 'escapedDollar'])
 // First and last output character of inline nodes.
-const NODE_EDGES: Record<string, [string, string]> = { hardBreak: [' ', '\n'], footnoteRef: ['[', ']'], image: ['!', ')'] }
+const NODE_EDGES: Record<string, [string, string]> = { hardBreak: [' ', '\n'], footnoteRef: ['[', ']'], image: ['!', ')'], inlineMath: ['$', '$'] }
 const EMPHASIS = new Set(['bold', 'italic'])
 
 type MarkJSON = { type: string; attrs?: Record<string, unknown> }
@@ -123,6 +124,93 @@ function charAfter(kids: JSONContent[], i: number): string | undefined {
   return NODE_EDGES[next.type ?? '']?.[0] ?? UNKNOWN
 }
 
+// Blocks of the document being saved: parent of every node, code types of the editor.
+const parents = new WeakMap<JSONContent, JSONContent>()
+const codeOf = new WeakMap<JSONContent, Set<string>>()
+const plans = new WeakMap<JSONContent, { plan: DollarPlan; unitOf: Map<JSONContent, number> }>()
+
+const DOLLAR_OPEN: Record<string, string> = { bold: '**', italic: '*', strike: '~~', highlight: '==', code: '`', link: '[' }
+
+const linkHref = (n: JSONContent): unknown => ((n.marks ?? []) as MarkJSON[]).find((m) => m.type === 'link')?.attrs?.href
+const isBareLink = (n: JSONContent): boolean => linkHref(n) === n.text && /^https?:\/\//i.test(String(linkHref(n)))
+
+/** The block's inline output as planDollars units (see escape.ts), with the unit of each child. */
+function dollarUnits(kids: JSONContent[], code: Set<string>): { units: DollarUnit[]; unitOf: Map<JSONContent, number> } {
+  const units: DollarUnit[] = []
+  const unitOf = new Map<JSONContent, number>()
+  let open: string[] = []
+  let openNode: JSONContent | undefined
+  const close = (keep: string[]): void => {
+    for (const t of [...open].reverse()) {
+      if (keep.includes(t) || !openNode || (t === 'link' && isBareLink(openNode))) continue
+      units.push({ kind: 'opaque', text: t === 'link' ? `](${String(linkHref(openNode) ?? '')})` : (DOLLAR_OPEN[t] ?? UNKNOWN) })
+    }
+  }
+  for (const kid of kids) {
+    const types = markTypes(kid)
+    close(types)
+    for (const t of types) if (!open.includes(t) && !(t === 'link' && isBareLink(kid))) units.push({ kind: 'opaque', text: DOLLAR_OPEN[t] ?? UNKNOWN })
+    open = types
+    openNode = kid
+    const marks = ((kid.marks ?? []) as MarkJSON[]).map((m) => m.type)
+    const attrs = (kid.attrs ?? {}) as Record<string, unknown>
+    unitOf.set(kid, units.length)
+    if (kid.type === 'text') {
+      const text = kid.text ?? ''
+      if (marks.includes('escapedDollar')) units.push({ kind: 'opaque', text: text.replace(/\$/g, '\\$'), neutral: text.endsWith('$') })
+      else if (marks.some((m) => code.has(m)) || isBareLink(kid)) units.push({ kind: 'opaque', text })
+      else units.push({ kind: 'text', text })
+    } else if (kid.type === 'inlineMath') {
+      const latex = String(attrs.latex ?? '')
+      const d = attrs.delim === '$$' ? '$$' : '$'
+      const double = `$$${latex}$$`
+      units.push({ kind: 'math', raw: d + latex + d, fallback: d === '$' && scanInlineMath(double, '')?.raw === double ? double : undefined })
+    } else if (kid.type === 'hardBreak') units.push({ kind: 'opaque', text: '  \n' })
+    else if (kid.type === 'image') units.push({ kind: 'opaque', text: `![${String(attrs.alt ?? '')}](${String(attrs.src ?? '')})` })
+    else if (kid.type === 'footnoteRef') units.push({ kind: 'opaque', text: `[^${String(attrs.id ?? '')}]` })
+    else units.push({ kind: 'opaque', text: UNKNOWN })
+  }
+  close([])
+  return { units, unitOf }
+}
+
+/** Dollar escapes and formula forms for one block, computed once per save. */
+function planFor(block: JSONContent): { plan: DollarPlan; unitOf: Map<JSONContent, number> } | undefined {
+  const cached = plans.get(block)
+  if (cached) return cached
+  const code = codeOf.get(block)
+  if (!code) return undefined
+  const { units, unitOf } = dollarUnits(block.content ?? [], code)
+  // A task item's first paragraph is read as inline text, never as blocks.
+  const parent = parents.get(block)
+  const inline = parent?.type === 'taskItem' && parent.content?.[0] === block
+  const entry = { plan: planDollars(units, block.type === 'paragraph' && !inline, !inline), unitOf }
+  plans.set(block, entry)
+  return entry
+}
+
+/** Delimiter an inline formula is written with: its own, or `$$` where `$` would not read back (`$x$5`). */
+export function mathDelim(node: JSONContent): '$' | '$$' {
+  const own = node.attrs?.delim === '$$' ? '$$' : '$'
+  const parent = parents.get(node)
+  const entry = parent ? planFor(parent) : undefined
+  const unit = entry?.unitOf.get(node)
+  return unit !== undefined && entry!.plan.fallback.has(unit) ? '$$' : own
+}
+
+/** Indices of `$` in a text node to write as `\$`, or undefined when its block is not known. */
+function dollarsOf(node: JSONContent, parent: JSONContent | undefined): ReadonlySet<number> | undefined {
+  const text = node.text ?? ''
+  if (((node.marks ?? []) as MarkJSON[]).some((m) => m.type === 'escapedDollar')) {
+    const all = new Set<number>()
+    for (let i = text.indexOf('$'); i >= 0; i = text.indexOf('$', i + 1)) all.add(i)
+    return all
+  }
+  const entry = parent ? planFor(parent) : undefined
+  const unit = entry?.unitOf.get(node)
+  return unit === undefined ? undefined : entry!.plan.escapes[unit]
+}
+
 /** Context of a text node inside its block, read from the JSON tree being saved. */
 function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JSONContent | undefined, code: Set<string>): EscapeContext {
   const kids = parent?.content ?? []
@@ -132,7 +220,7 @@ function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JS
   const inLink = markTypes(node).includes('link')
   // Unknown position: assume the worst (line start, more output after, partners everywhere).
   if (i < 0) {
-    return { block, inLink, inList: true, lineStart: true, firstLine: true, hasNext: true, starBefore: true, starAfter: true, underBefore: true, underAfter: true }
+    return { block, inLink, inList: true, lineStart: true, firstLine: true, hasNext: true, starBefore: true, starAfter: true, underBefore: true, underAfter: true, highlightAfter: true }
   }
   const prevChar = charBefore(kids, i)
   const nextChar = charAfter(kids, i)
@@ -155,8 +243,29 @@ function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JS
     starBefore: own || before.some((n) => emphasis(n) || plainText(n).includes('*')),
     starAfter: own || after.some((n) => emphasis(n) || plainText(n).includes('*')),
     underBefore: before.some((n) => plainText(n).includes('_')),
-    underAfter: after.some((n) => plainText(n).includes('_'))
+    underAfter: after.some((n) => plainText(n).includes('_')),
+    highlightAfter: after.some((n) => plainText(n).includes('=='))
   }
+}
+
+/**
+ * A list item that starts with a block formula (`- $$` / `  x` / `  $$`) loads as an empty
+ * paragraph plus the formula, which the stock list item would save as `- ` and a blank first
+ * line. Such items save the formula as the item's first lines again (verbatim, not escaped).
+ */
+function leadingMathItems(node: JSONContent): JSONContent {
+  const kids = node.content
+  if (!kids) return node
+  let out = kids.map(leadingMathItems)
+  const [first, second] = out
+  if (node.type === 'listItem' && first?.type === 'paragraph' && !first.content?.length && second?.type === 'blockMath') {
+    const latex = String(second.attrs?.latex ?? '')
+    const text = { type: 'text', text: `$$
+${latex}
+$$`, marks: [{ type: 'rawHtmlInline' }] }
+    out = [{ type: 'paragraph', content: [text] }, ...out.slice(2)]
+  }
+  return out.every((k, i) => k === kids[i]) && out.length === kids.length ? node : { ...node, content: out }
 }
 
 const installed = new WeakSet<object>()
@@ -167,7 +276,6 @@ function installEscaping(editor: Editor): void {
   const manager = editor.markdown as unknown as ManagerInternals | undefined
   if (!manager || installed.has(manager)) return
   installed.add(manager)
-  const parents = new WeakMap<JSONContent, JSONContent>()
   const bare = new WeakMap<JSONContent, Set<number>>()
   const code = manager.codeTypes
   const isCode = (n: JSONContent): boolean => ((n.marks ?? []) as MarkJSON[]).some((m) => code.has(m.type))
@@ -216,14 +324,17 @@ function installEscaping(editor: Editor): void {
   }
 
   const serialize = manager.serialize.bind(manager)
-  manager.serialize = (doc) => {
+  manager.serialize = (input) => {
+    const doc = input && typeof input === 'object' ? leadingMathItems(input) : input
     const walk = (n: JSONContent): void => {
       for (const kid of n.content ?? []) {
         parents.set(kid, n)
+        codeOf.set(kid, code)
         walk(kid)
       }
     }
     if (doc && typeof doc === 'object') {
+      codeOf.set(doc, code)
       walk(doc)
       settleStars(doc)
     }
@@ -231,7 +342,11 @@ function installEscaping(editor: Editor): void {
   }
   manager.encodeTextForMarkdown = (text, node, parent) => {
     if ((parent?.type && code.has(parent.type)) || isCode(node)) return text
-    return escapeMarkdownText(text, { ...contextOf(node, parent, parent ? parents.get(parent) : undefined, code), bare: bare.get(node) })
+    return escapeMarkdownText(text, {
+      ...contextOf(node, parent, parent ? parents.get(parent) : undefined, code),
+      bare: bare.get(node),
+      dollars: dollarsOf(node, parent)
+    })
   }
 }
 

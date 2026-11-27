@@ -3,6 +3,7 @@
 // Everything else is written as typed: `->`, `C:\Users`, `snake_case`, `5 * 3`, `H~2~O`, `[[Notiz]]`.
 
 import { scanHtmlBlock, scanHtmlInline } from './html-scan'
+import { scanBlockMath, scanInlineMath } from './math-scan'
 
 /** Where a text run sits. The defaults describe a lone text run in a top-level paragraph. */
 export interface EscapeContext {
@@ -26,8 +27,12 @@ export interface EscapeContext {
   starAfter?: boolean
   underBefore?: boolean
   underAfter?: boolean
+  /** A `==` that could close a highlight exists after the run in the block. */
+  highlightAfter?: boolean
   /** Start indices of `*` runs to write bare (verified by a re-parse, see starCandidates). */
   bare?: ReadonlySet<number>
+  /** Indices of `$` to write as `\$` (from planDollars over the whole block). Without it the run is planned alone. */
+  dollars?: ReadonlySet<number>
 }
 
 const ASCII_PUNCT = /[!-/:-@[-`{-~]/
@@ -100,6 +105,8 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
     }
   }
 
+  const dollars = ctx.dollars ?? (text.includes('$') ? planAlone(text, before, after, hasNext, block === 'paragraph' && lineStart && firstLine) : undefined)
+
   for (let i = 0; i < text.length; i++) {
     const c = text[i]
     const prev = at(i - 1)
@@ -129,6 +136,9 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
       case '~':
         if (prev === '~' || next === '~') esc.add(i)
         break
+      case '$':
+        if (dollars?.has(i)) esc.add(i)
+        break
       case '\\':
         // A backslash at the very end of a block stays literal; before a newline it is a hard break.
         if ((i + 1 < text.length || hasNext) && (next === '\n' || next === UNKNOWN || ASCII_PUNCT.test(next))) esc.add(i)
@@ -147,7 +157,7 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
         break
       }
       case '=':
-        if (text[i + 1] === '=' && (HIGHLIGHT.test(text.slice(i)) || (hasNext && HIGHLIGHT_OPEN.test(text.slice(i))))) {
+        if (text[i + 1] === '=' && (HIGHLIGHT.test(text.slice(i)) || (hasNext && HIGHLIGHT_OPEN.test(text.slice(i))) || (hasNext && ctx.highlightAfter === true && /^=+$/.test(text.slice(i)) && !WHITESPACE.test(after)))) {
           esc.add(i)
           esc.add(i + 1)
           i++
@@ -202,6 +212,154 @@ function lineMarker(text: string, start: number, first: boolean, anyNumber: bool
     if (body.includes('|') && /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/.test(body)) return pos + body.indexOf('-')
   }
   return -1
+}
+
+/**
+ * One piece of a block's inline output, for planDollars. `text`: plain text, its `$` can be
+ * escaped. `math`: an inline formula, written as `raw` (or `fallback` if `raw` would not read
+ * back). `opaque`: anything else, written as is and read as one unit (delimiters, code, links,
+ * hard breaks); `neutral` when the parser's previous token is not plain text after it (an escape).
+ */
+export type DollarUnit =
+  | { kind: 'text'; text: string }
+  | { kind: 'math'; raw: string; fallback?: string }
+  | { kind: 'opaque'; text: string; neutral?: boolean }
+
+export interface DollarPlan {
+  /** Per unit: indices of `$` in its text to write as `\$`. */
+  escapes: Set<number>[]
+  /** Math units written with their fallback. */
+  fallback: Set<number>
+}
+
+/**
+ * Decides which `$` in plain text get a backslash so the block reads back the same: no text
+ * turns into a formula, every formula stays one. Simulates the inline math tokenizer over the
+ * whole block output (escapes, formulas, code spans as units) and escapes the opening and
+ * closing `$` of each formula that text would form, until nothing changes. `blockStart`: the
+ * output starts a block; `lineBlocks`: its later lines are read as blocks too. There `$$` lines could
+ * start a block formula.
+ */
+export function planDollars(units: DollarUnit[], blockStart = false, lineBlocks = true): DollarPlan {
+  const escapes = units.map(() => new Set<number>())
+  const fallback = new Set<number>()
+  type Owner = { unit: number; index: number } | null
+  // Bounded: every round adds an escape or a fallback, or stops.
+  for (let round = 0; round < 1000; round++) {
+    let s = ''
+    const owners: Owner[] = []
+    const unitAt: number[] = []
+    const starts = new Map<number, number>()
+    const push = (chars: string, owner: Owner, unit: number): void => {
+      for (const c of chars) {
+        s += c
+        owners.push(owner)
+        unitAt.push(unit)
+      }
+    }
+    units.forEach((u, n) => {
+      starts.set(s.length, n)
+      if (u.kind === 'math') return push(fallback.has(n) ? (u.fallback ?? u.raw) : u.raw, null, n)
+      if (u.kind === 'opaque') return push(u.text, null, n)
+      for (let k = 0; k < u.text.length; k++) {
+        const c = u.text[k]
+        const next = k + 1 < u.text.length ? u.text[k + 1] : firstChar(units, n + 1)
+        if (c === '$' && escapes[n].has(k)) push('\\', null, n)
+        // escapeMarkdownText escapes a backslash before punctuation.
+        if (c === '\\' && next !== '' && ASCII_PUNCT.test(next)) push('\\', null, n)
+        push(c, { unit: n, index: k }, n)
+      }
+    })
+
+    let changed = false
+    const textDollar = (p: number): Owner => (owners[p] && s[p] === '$' ? owners[p] : null)
+    // A `$$` line that starts a whole block formula (at the block start or after a newline).
+    let block = -1
+    const lineStarts = blockStart ? [0] : []
+    if (lineBlocks) for (let i = s.indexOf('\n'); i >= 0; i = s.indexOf('\n', i + 1)) lineStarts.push(i + 1)
+    for (const p of lineStarts) {
+      if (textDollar(p) && scanBlockMath(s.slice(p)) !== null) {
+        block = p
+        break
+      }
+    }
+    if (block >= 0) {
+      const o = textDollar(block)!
+      escapes[o.unit].add(o.index)
+      continue
+    }
+    let prev = ''
+    for (let p = 0; p < s.length && !changed; ) {
+      const unit = starts.get(p)
+      const u = unit === undefined ? undefined : units[unit]
+      if (u && u.kind !== 'text') {
+        let end = p
+        while (end < s.length && unitAt[end] === unit) end++
+        if (u.kind === 'math') {
+          const m = scanInlineMath(s.slice(p), prev)
+          if (!m || m.raw.length !== end - p) {
+            // A bare `$` right before the formula: escape it. Otherwise try the fallback form.
+            const before = p > 0 ? textDollar(p - 1) : null
+            if (before && !escapes[before.unit].has(before.index)) escapes[before.unit].add(before.index)
+            else if (!fallback.has(unit!) && u.fallback) fallback.add(unit!)
+            else {
+              prev = ''
+              p = end
+              continue
+            }
+            changed = true
+            break
+          }
+          prev = ''
+        } else prev = u.neutral ? '' : s[end - 1] ?? prev
+        p = end
+        continue
+      }
+      const c = s[p]
+      if (c === '\\' && p + 1 < s.length && ASCII_PUNCT.test(s[p + 1])) {
+        prev = ''
+        p += 2
+        continue
+      }
+      if (c === '$' && owners[p]) {
+        const m = scanInlineMath(s.slice(p), prev)
+        if (m) {
+          // Text would form a formula: escape its opening and closing dollars.
+          const d = m.delim.length
+          for (const q of [...Array(d).keys()].flatMap((i) => [p + i, p + m.raw.length - 1 - i])) {
+            const o = textDollar(q)
+            if (o) escapes[o.unit].add(o.index)
+          }
+          changed = true
+          break
+        }
+      }
+      prev = c
+      p++
+    }
+    if (!changed) break
+  }
+  return { escapes, fallback }
+}
+
+/** planDollars for a run whose neighbours are known only by one character each (worst case for unknown output). */
+function planAlone(text: string, before: string, after: string, hasNext: boolean, blockStart: boolean): Set<number> {
+  const units: DollarUnit[] = []
+  // A `$` before the run is the end of a formula (text `$` next to the run would be in it).
+  if (before !== '\n' && before !== UNKNOWN) units.push({ kind: 'opaque', text: before, neutral: before === '$' })
+  const at = units.push({ kind: 'text', text }) - 1
+  // Output after the run is unknown beyond its first character: it may hold a closing `$`.
+  if (hasNext) units.push(after === '$' ? { kind: 'math', raw: '$x$' } : { kind: 'opaque', text: (after === UNKNOWN ? '' : after) + 'x$' })
+  return planDollars(units, blockStart).escapes[at]
+}
+
+function firstChar(units: DollarUnit[], from: number): string {
+  for (let n = from; n < units.length; n++) {
+    const u = units[n]
+    const t = u.kind === 'math' ? u.raw : u.text
+    if (t) return t[0]
+  }
+  return ''
 }
 
 const WORD = /[\p{L}\p{N}]/u
