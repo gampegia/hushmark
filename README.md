@@ -25,7 +25,7 @@ Uninstall "Notizen" afterwards (Settings → Apps); your notes stay where they a
 | Shortcut | Action |
 |---|---|
 | `Ctrl+N` | New note (in the selected folder) |
-| `Ctrl+Alt+N` | Quick note into `Inbox`, works anywhere in Windows |
+| `Ctrl+Alt+N` | Quick capture into a dump list, works anywhere in Windows |
 | `Ctrl+P` | Open note by title |
 | `Ctrl+Shift+F` | Full-text search |
 | `Ctrl+Tab` / `Ctrl+W` | Switch / close tab |
@@ -41,6 +41,8 @@ Uninstall "Notizen" afterwards (Settings → Apps); your notes stay where they a
 
 Links are standard relative Markdown links (`[Todo](../Work/Todo.md)`). They are updated automatically when notes or folders are renamed or moved. Broken links are shown dashed.
 
+- Dump lists: a note with `dump: true` in its frontmatter is a dump list. One note with `dump: global` is the general list, shown as `Allgemein`. `Ctrl+Alt+N` opens a small capture window: type a thought, press `Enter`, and it is added as `- [ ] <text>` to the chosen list. `Tab` / `Shift+Tab` (or the down / up arrow) switch the list, `Esc` closes without saving. The main window does not open. If no general list exists, the first capture creates `Inbox/Allgemein.md`. To make a project list, right-click a folder → "Dump-Liste hier anlegen". Checking an entry in a dump list moves it to the `## Erledigt` section at the bottom (one undo step); unchecking it there moves it back. If you click away from the capture window, your text and list choice are kept as a draft.
+- Tray menu: Öffnen, Schnell erfassen (Ctrl+Alt+N), Neue Notiz in Inbox, Notizordner im Explorer öffnen, Mit Windows starten, Beenden.
 - Closing the window keeps Hushmark running in the system tray. Quit via right-click on the tray icon → Quit.
 - Autostart: Hushmark starts hidden in the tray at login so `Ctrl+Alt+N` always works.
   Turn it off via right-click on the tray icon → "Start with Windows".
@@ -68,6 +70,11 @@ npm run dist                            # build the installer into dist\
 | `src/main/vault.ts` | All file operations (no Electron, fully tested) |
 | `src/main/atomic.ts` | Safe writes (temp → fsync → rename) |
 | `src/main/config.ts` | App settings in `%APPDATA%\Hushmark\config.json` |
+| `src/shared/dump.ts` | Dump list markers, entry text and Erledigt handling, no Electron, fully tested |
+| `src/main/dump-lists.ts` | Finds dump lists in the notes folder |
+| `src/main/capture-service.ts` | Capture logic: list order, draft, appending entries |
+| `src/main/capture-window.ts` | The capture window (created hidden at startup) |
+| `src/renderer/src/capture/` | Capture window UI |
 | `src/main/index.ts` | Window, tray, shortcuts, shutdown handling, IPC |
 | `src/shared/links.ts`, `src/shared/link-rewrite.ts` | Link resolving and rewriting, no Electron, fully tested |
 | `src/renderer/src/link-picker.ts` | Link picker (`Ctrl+K`, `[[`, link button) |

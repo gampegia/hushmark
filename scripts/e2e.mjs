@@ -38,9 +38,24 @@ const findMd = (name, dir = vault) => {
   return null
 }
 
+// Sucht das Fenster mit der gegebenen Seite (index.html = Hauptfenster, capture.html = Erfassen), bis 10 s
+async function findWindow(app, file) {
+  for (let i = 0; i < 200; i++) {
+    const hit = app.windows().find((w) => w.url().endsWith(file))
+    if (hit) return hit
+    await sleep(50)
+  }
+  throw new Error(`Fenster ${file} nicht gefunden`)
+}
+const trigger = (app) => app.evaluate(({ app }) => app.emit('hushmark-test-capture'))
+const winStates = (app) =>
+  app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ url: w.webContents.getURL(), visible: w.isVisible() })))
+const isVisible = async (app, file) => (await winStates(app)).find((w) => w.url.endsWith(file))?.visible
+const readConfig = () => JSON.parse(readFileSync(join(testDir, 'userdata', 'config.json'), 'utf8'))
+
 async function launch() {
   const app = await electron.launch({ args: [root], env, cwd: root })
-  const win = await app.firstWindow()
+  const win = await findWindow(app, 'index.html')
   await win.setViewportSize({ width: 1280, height: 800 }).catch(() => {})
   await win.waitForSelector('#tree')
   // Testmodus: kein Hushmark-Fenster darf dem Benutzer den Fokus wegnehmen
@@ -224,6 +239,86 @@ await sleep(900)
 check(readFileSync(findMd('Linkquelle.md'), 'utf8').includes('[Linkziel Neu](Linkziel%20Neu.md)'), 'Umbenennen aktualisiert Link in anderer Notiz')
 check((await win.locator('.note-view.active .tiptap a').first().innerText()).trim() === 'Linkziel Neu', 'Offener Tab zeigt neuen Linktext')
 await win.screenshot({ path: join(shots, '5c-links.png') })
+
+// ---------- 9. Schnell erfassen ----------
+await win.click('#new-folder')
+await win.keyboard.type('Projekt Ä')
+await win.keyboard.press('Enter')
+await sleep(500)
+await win.click('.tree-row:has-text("Projekt Ä")', { button: 'right' })
+await win.click('.menu-item:has-text("Dump-Liste hier anlegen")')
+await sleep(700)
+const dumpFile = join(vault, 'Projekte', 'Projekt Ä', 'Dump.md')
+check(existsSync(dumpFile) && readFileSync(dumpFile, 'utf8').includes('dump: true'), 'Dump-Liste angelegt (dump: true)')
+check((await win.locator('.tab.active .tab-title').innerText()).trim() === 'Dump', 'Dump-Liste als Tab geöffnet')
+
+const hideMain = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('index.html')).hide())
+const showMain = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('index.html')).showInactive())
+const blurCapture = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('capture.html')).blur())
+
+// Erfassen bei verstecktem Hauptfenster
+await hideMain()
+const t0 = Date.now()
+await trigger(app)
+const cap = await findWindow(app, 'capture.html')
+await cap.waitForFunction(() => document.activeElement?.id === 'capture-input')
+const ms = Date.now() - t0
+console.log(`Erfassen-Fenster bereit nach ${ms} ms`)
+check(ms < 500, `Erfassen-Fenster tippbereit in unter 500 ms (${ms} ms)`)
+check((await isVisible(app, 'index.html')) === false && (await isVisible(app, 'capture.html')) === true, 'Hauptfenster bleibt versteckt, Erfassen-Fenster sichtbar')
+await cap.keyboard.type('Erste Idee')
+await cap.keyboard.press('Enter')
+await sleep(500)
+const globalFile = join(vault, 'Inbox', 'Allgemein.md')
+const globalText = existsSync(globalFile) ? readFileSync(globalFile, 'utf8') : ''
+check(globalText.includes('dump: global') && globalText.includes('- [ ] Erste Idee'), 'Allgemein-Liste angelegt, Eintrag gespeichert')
+check((await isVisible(app, 'capture.html')) === false && (await isVisible(app, 'index.html')) === false, 'Erfassen-Fenster zu, Hauptfenster weiter versteckt')
+
+// Liste im Tab mit ungespeicherter Eingabe
+await showMain()
+await win.click('.note-view.active .tiptap')
+await win.keyboard.press('Control+End')
+await win.keyboard.type('Ungespeichert')
+await trigger(app)
+await cap.waitForFunction(() => document.activeElement?.id === 'capture-input')
+await cap.keyboard.press('Tab')
+await cap.keyboard.type('Zweite Idee')
+await cap.keyboard.press('Enter')
+await sleep(900)
+const dumpText = readFileSync(dumpFile, 'utf8')
+check(dumpText.includes('Ungespeichert') && dumpText.includes('- [ ] Zweite Idee'), 'Eintrag in Tab-Liste: ungespeicherte Eingabe bleibt')
+const tabText = await win.locator('.note-view.active .tiptap').innerText()
+check(tabText.includes('Ungespeichert') && tabText.includes('Zweite Idee'), 'Tab zeigt Eingabe und neuen Eintrag')
+check((await win.locator('.toast', { hasText: 'ausserhalb' }).count()) === 0, 'Kein „ausserhalb geändert“-Hinweis')
+
+// Entwurf bei Fokusverlust
+await trigger(app)
+await cap.waitForFunction(() => document.activeElement?.id === 'capture-input')
+await cap.keyboard.type('Entwurf')
+await cap.keyboard.press('Tab')
+await blurCapture()
+await sleep(400)
+const draft = readConfig().capture?.draft
+check(draft?.text === 'Entwurf' && draft?.list === 'Projekte/Projekt Ä/Dump.md', `Entwurf in der Konfiguration: ${JSON.stringify(draft)}`)
+await trigger(app)
+await cap.waitForFunction(() => document.activeElement?.id === 'capture-input')
+check((await cap.inputValue('#capture-input')) === 'Entwurf', 'Entwurf wird wiederhergestellt')
+check((await cap.locator('.capture-list[aria-selected="true"]').innerText()).trim() === 'Projekt Ä', 'Gewählte Liste wiederhergestellt')
+await cap.screenshot({ path: join(shots, '7-erfassen.png') })
+await cap.keyboard.press('Escape')
+await sleep(400)
+check((await isVisible(app, 'capture.html')) === false, 'Escape schliesst das Erfassen-Fenster')
+check(readConfig().capture?.draft === null, 'Escape verwirft den Entwurf')
+
+// Abhaken verschiebt nach „Erledigt“, ein Undo-Schritt
+await win.click('.note-view.active ul[data-type="taskList"] > li:has-text("Zweite Idee") input[type="checkbox"]')
+await sleep(900)
+const doneText = readFileSync(dumpFile, 'utf8')
+check(doneText.includes('## Erledigt') && /## Erledigt[\s\S]*- \[x\] Zweite Idee/.test(doneText), 'Abgehakter Eintrag unter „Erledigt“')
+await win.keyboard.press('Control+Z')
+await sleep(300)
+check((await win.locator('.note-view.active .tiptap h2').count()) === 0, 'Ctrl+Z macht das Verschieben in einem Schritt rückgängig')
+await win.screenshot({ path: join(shots, '7b-dump-liste.png') })
 
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })

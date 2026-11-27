@@ -7,7 +7,7 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 
 | # | Item | Status | Branch | Spec / plan |
 |---|---|---|---|---|
-| F2 | Quick capture / dump lists: capture window on `Ctrl+Alt+N`, lists marked by `dump:` frontmatter, checked entries move to "Erledigt" | spec | `feature/quick-capture` | [spec](superpowers/specs/2026-11-28-quick-capture-design.md) |
+| F2 | Quick capture / dump lists: capture window on `Ctrl+Alt+N`, lists marked by `dump:` frontmatter, checked entries move to "Erledigt" | review | `feature/quick-capture` | [spec](superpowers/specs/2026-11-28-quick-capture-design.md) |
 
 ## Next (requested by the user)
 
@@ -47,3 +47,5 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 - Dictation in quick capture
 - Semantic search ("what did I think about budget?")
 - Local AI tidy-up of dump lists
+- L6 Web clipper (Chrome extension): save the current page or a text selection into a dump list as `- [ ] [Title](url) · note`, using the same chooser as quick capture. Optional Claude summary note in `Clips/` via the local `claude -p` (subscription, no API key), linked from the entry. Talks to the tray app via Chrome native messaging and queues clips while Hushmark is not running.
+- L7 Logitech MX Master 4: stage 1, no code (assign `Ctrl+Alt+N` etc. per app in Logi Options+). Stage 2, a Logi Actions SDK plugin exposing Hushmark actions for the Actions Ring (capture, capture into a specific list, open today, focus mode, "where was I?", inbox triage). Stage 3, haptic pulse as confirmation (capture saved / error) and for a focus-session timer; check first whether plugins may trigger haptics.
