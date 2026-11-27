@@ -35,20 +35,22 @@ interface ManagerInternals {
   parse: (markdown: string) => JSONContent
 }
 
-/** Inline content of a parsed document as one string: text with its mark types, inline nodes by type. */
+/** Inline content of a parsed document as one string: text with its marks, nodes, all with attrs. */
 function inlineSignature(doc: JSONContent): string {
   const parts: string[] = []
   let last = ''
+  const attrs = (a: Record<string, unknown> | undefined): string =>
+    JSON.stringify(Object.entries(a ?? {}).sort(([x], [y]) => (x < y ? -1 : 1)))
   const walk = (n: JSONContent): void => {
     if (n.type === 'text') {
-      const marks = ((n.marks ?? []) as MarkJSON[]).map((m) => m.type).sort().join(',')
+      const marks = ((n.marks ?? []) as MarkJSON[]).map((m) => m.type + attrs(m.attrs)).sort().join(',')
       if (marks === last && parts.length) parts[parts.length - 1] += n.text ?? ''
       else parts.push(`${marks}|${n.text ?? ''}`)
       last = marks
       return
     }
     last = '\u0000'
-    parts.push(`<${n.type}>`)
+    parts.push(`<${n.type}${attrs(n.attrs)}>`)
     for (const kid of n.content ?? []) walk(kid)
   }
   walk(doc)
@@ -193,11 +195,23 @@ function installEscaping(editor: Editor): void {
     const parent = parents.get(block)
     const index = parent?.content?.indexOf(block) ?? 0
     const reparse = (): string => inlineSignature(manager.parse(manager.renderNodeToMarkdown(block, parent, index, 0)))
-    const base = reparse()
+    // Any failure keeps the escapes: saving must never fail because of this check.
+    let base: string
+    try {
+      base = reparse()
+    } catch {
+      return
+    }
     for (const [kid, at] of candidates) {
       const set = bare.get(kid) ?? new Set<number>()
       bare.set(kid, set.add(at))
-      if (reparse() !== base) set.delete(at)
+      let same = false
+      try {
+        same = reparse() === base
+      } catch {
+        same = false
+      }
+      if (!same) set.delete(at)
     }
   }
 

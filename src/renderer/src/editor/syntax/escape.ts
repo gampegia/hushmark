@@ -140,9 +140,9 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
       }
       case '<': {
         const rest = text.slice(i)
-        // A tag cut off by the end of the run may be completed by the output after it
-        // (other markup, or the next line after a hard break: `<a  \nhref="x">`).
-        const cut = hasNext && !rest.includes('>') && /^<[A-Za-z/!?]/.test(rest)
+        // A tag cut off by the end of the run may continue in the output after it: unknown
+        // output, or whitespace such as a hard break (`<a  \nhref="x">`). Mark delimiters cannot.
+        const cut = hasNext && (after === UNKNOWN || WHITESPACE.test(after)) && !rest.includes('>') && /^<[A-Za-z/!?]/.test(rest)
         if (cut || OTHER_HTML.test(rest) || AUTOLINK.test(rest) || (TAG_START.test(rest) && scanHtmlInline(rest) !== null)) esc.add(i)
         break
       }

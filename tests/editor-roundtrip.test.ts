@@ -150,7 +150,10 @@ const CASES: Record<string, string> = {
   starPairsWithItalic: 'b\\*c*x*',
   starInsideItalic: '*x b\\*c y*',
   starsAcrossBreak: 'a\\*b  \nc\\*d',
-  starsAcrossLink: '[a\\*b](u) c\\*d'
+  starsAcrossLink: '[a\\*b](u) c\\*d',
+  // Fix round 3: a cut-off `<b` before known mark delimiters stays bare.
+  tagCutBeforeBold: 'a <b**x**',
+  tagCutBeforeCode: 'a <b`c`'
 }
 
 // Erlaubte Normalisierung: <url> wird zur nackten URL.
@@ -383,6 +386,36 @@ describe('Text escaping on save', () => {
     const ed = new Editor({ extensions: createExtensions() })
     const manager = ed.markdown as unknown as { encodeTextForMarkdown: unknown }
     expect(manager.encodeTextForMarkdown).not.toBe(Object.getPrototypeOf(manager).encodeTextForMarkdown)
+    ed.destroy()
+  })
+
+  it('keeps the escape and still saves when the re-parse check throws', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent('Mitarbeiter*innen und **fett**', { contentType: 'markdown' })
+    const manager = ed.markdown as unknown as { parse: () => never }
+    manager.parse = () => {
+      throw new Error('parse failed')
+    }
+    expect(ed.getMarkdown().trim()).toBe('Mitarbeiter\\*innen und **fett**')
+    ed.destroy()
+  })
+
+  it('keeps the escape when going bare would change an attribute', () => {
+    // The re-parse signature must see attrs (href, src, alt), not only text and mark types.
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent('Mitarbeiter*innen und **fett**', { contentType: 'markdown' })
+    const manager = ed.markdown as unknown as { parse: (md: string) => unknown }
+    const parse = manager.parse.bind(manager)
+    let calls = 0
+    // The escaped render parses normally; the bare render gets a different link href.
+    manager.parse = (md: string) => {
+      calls++
+      const link = { type: 'link', attrs: { href: md.includes('\\*') ? 'a' : 'b' } }
+      return { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x', marks: [link] }] }] }
+    }
+    expect(ed.getMarkdown().trim()).toBe('Mitarbeiter\\*innen und **fett**')
+    expect(calls).toBe(2)
+    manager.parse = parse
     ed.destroy()
   })
 
