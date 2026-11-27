@@ -1,5 +1,6 @@
 // Einstiegspunkt der Oberfläche: verbindet Explorer, Tabs, Ribbon, Links, Suche und Speicher-Ereignisse.
 import './styles.css'
+import 'katex/dist/katex.min.css'
 import { Explorer } from './explorer'
 import { icon } from './icons'
 import { LinkController } from './link-controller'

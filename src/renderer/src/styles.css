@@ -19,6 +19,8 @@
   --code-bg: #f3f4f6;
   --raw-bg: #f6f6f8;
   --raw-text: #7a7e86;
+  --math-error: #b4475a;
+  --math-edit-bg: #f6f7f9;
   --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
   --shadow-md: 0 8px 24px rgba(16, 24, 40, 0.12), 0 2px 6px rgba(16, 24, 40, 0.06);
   --radius: 8px;
@@ -262,6 +264,28 @@ kbd {
 .tiptap table { border-collapse: collapse; width: 100%; font-size: 14px; }
 .tiptap th, .tiptap td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
 .tiptap th { background: var(--bg-subtle); font-weight: 600; }
+/* Formeln: KaTeX-Ausgabe; ausgewählt wird der LaTeX-Quelltext im Feld bearbeitet (kein Übergang, sofort) */
+.tiptap .math-inline { display: inline-block; border-radius: 4px; padding: 0 1px; cursor: pointer; }
+.tiptap .math-block, .tiptap .math-inline.math-display { display: block; margin: 0.8em 0; padding: 4px 8px; border-radius: var(--radius-sm); text-align: center; cursor: pointer; }
+.tiptap .math-render .katex-display { margin: 0; }
+@media (hover: hover) and (pointer: fine) {
+  .tiptap .math-inline, .tiptap .math-block { transition: background-color 120ms ease; }
+  .tiptap .math-inline:hover, .tiptap .math-block:hover { background: var(--bg-subtle); }
+}
+.tiptap .math-inline.ProseMirror-selectednode, .tiptap .math-block.ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tiptap .math-editing { cursor: text; background: var(--math-edit-bg); }
+.tiptap .math-editing:hover { background: var(--math-edit-bg); }
+.tiptap .math-editing.ProseMirror-selectednode { outline-color: var(--accent-soft); }
+.tiptap .math-editing > .math-render { display: none; }
+.tiptap .math-error > .math-render { font-family: var(--font-mono); font-size: 0.85em; color: var(--math-error); text-decoration: underline wavy var(--math-error); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.tiptap .math-source {
+  font-family: var(--font-mono); font-size: 0.88em; line-height: inherit; color: var(--text);
+  background: transparent; border: none; outline: none; padding: 0; margin: 0;
+}
+.tiptap input.math-source { width: auto; max-width: 100%; }
+.tiptap textarea.math-source { display: block; width: 100%; resize: none; text-align: left; font-size: 13px; line-height: 1.55; overflow: hidden; }
+.tiptap .math-source.math-invalid { color: var(--math-error); }
+.tiptap .math-editing:has(.math-invalid) { outline-color: var(--math-error); }
 .tiptap p.is-editor-empty:first-child::before {
   content: attr(data-placeholder); color: var(--text-faint); float: left; height: 0; pointer-events: none;
 }

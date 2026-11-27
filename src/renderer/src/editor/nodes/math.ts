@@ -3,9 +3,13 @@
 // prices stay text and every formula saves in the form it was loaded. `\$` in a file stays `\$`.
 import { InputRule, Mark, type MarkdownToken } from '@tiptap/core'
 import { BlockMath, InlineMath } from '@tiptap/extension-mathematics'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { findTypedInlineMath, scanBlockMath, scanInlineMath } from '../syntax/math-scan'
 import { tightBeforeToken } from './raw-html'
 import { mathDelim } from './markdown-safety'
+import { createMathView, MATH_DISPLAY } from './math-view'
 
 export type MathDelim = '$' | '$$'
 
@@ -16,6 +20,22 @@ function prevChar(tokens: MarkdownToken[]): string {
   const last = tokens[tokens.length - 1]
   if (!last || NEUTRAL.has(last.type ?? '')) return ''
   return (last.raw ?? '').slice(-1)
+}
+
+const DISPLAY_KEY = new PluginKey<DecorationSet>('mathDisplay')
+
+/** Node decorations for inline `$$x$$` formulas that are alone in their paragraph (shown as a block). */
+function displayDecorations(doc: PMNode): DecorationSet {
+  const decos: Decoration[] = []
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true
+    const only = node.childCount === 1 ? node.firstChild! : null
+    if (only?.type.name === 'inlineMath' && only.attrs.delim === '$$') {
+      decos.push(Decoration.node(pos + 1, pos + 1 + only.nodeSize, {}, { [MATH_DISPLAY]: true }))
+    }
+    return false // a textblock holds no further blocks
+  })
+  return DecorationSet.create(doc, decos)
 }
 
 export const MathInline = InlineMath.extend({
@@ -32,6 +52,24 @@ export const MathInline = InlineMath.extend({
 
   parseHTML() {
     return [{ tag: 'span[data-type="inline-math"][data-latex]' }]
+  },
+
+  addNodeView() {
+    return createMathView(false)
+  },
+
+  // Walks blocks only (not text), and only when the document changed.
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<DecorationSet>({
+        key: DISPLAY_KEY,
+        state: {
+          init: (_, state) => displayDecorations(state.doc),
+          apply: (tr, old) => (tr.docChanged ? displayDecorations(tr.doc) : old)
+        },
+        props: { decorations: (state) => DISPLAY_KEY.getState(state) }
+      })
+    ]
   },
 
   markdownTokenizer: {
@@ -82,6 +120,10 @@ export const MathBlock = BlockMath.extend({
 
   parseHTML() {
     return [{ tag: 'div[data-type="block-math"][data-latex]' }]
+  },
+
+  addNodeView() {
+    return createMathView(true)
   },
 
   markdownTokenizer: {

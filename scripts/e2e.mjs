@@ -240,6 +240,34 @@ check(readFileSync(findMd('Linkquelle.md'), 'utf8').includes('[Linkziel Neu](Lin
 check((await win.locator('.note-view.active .tiptap a').first().innerText()).trim() === 'Linkziel Neu', 'Offener Tab zeigt neuen Linktext')
 await win.screenshot({ path: join(shots, '5c-links.png') })
 
+// ---------- 7d. Formeln: KaTeX-Darstellung, Klick öffnet den Quelltext ----------
+await win.click('#new-note')
+await sleep(300)
+await win.keyboard.type('Formeln')
+await win.keyboard.press('Enter')
+await win.keyboard.type('Fläche $x^2$ fertig')
+await sleep(900)
+const mathFile = findMd('Formeln.md')
+check(!!mathFile && readFileSync(mathFile, 'utf8').includes('Fläche $x^2$ fertig'), 'Getippte Formel als $x^2$ gespeichert')
+check((await win.locator('.note-view.active .tiptap .math-inline .math-render .katex').count()) === 1, 'Formel wird mit KaTeX dargestellt')
+check(
+  await win.evaluate(async () => {
+    await document.fonts.ready
+    return document.fonts.check('16px KaTeX_Main')
+  }),
+  'KaTeX-Schrift lokal geladen'
+)
+await win.screenshot({ path: join(shots, '5e-formel.png') })
+await win.click('.note-view.active .tiptap .math-inline')
+await win.waitForSelector('.note-view.active .tiptap input.math-source')
+check((await win.inputValue('.note-view.active .tiptap input.math-source')) === 'x^2', 'Klick öffnet den Quelltext der Formel')
+await win.screenshot({ path: join(shots, '5f-formel-bearbeiten.png') })
+await win.fill('.note-view.active .tiptap input.math-source', 'y^3')
+await win.press('.note-view.active .tiptap input.math-source', 'Enter')
+await sleep(900)
+check(readFileSync(mathFile, 'utf8').includes('Fläche $y^3$ fertig'), 'Bearbeitete Formel gespeichert')
+check((await win.locator('.note-view.active .tiptap input.math-source').count()) === 0, 'Enter schliesst den Quelltext')
+
 // ---------- 9. Schnell erfassen ----------
 await win.click('#new-folder')
 await win.keyboard.type('Projekt Ä')
