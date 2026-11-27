@@ -42,11 +42,22 @@ export function splitFrontmatter(text: string): { head: string; body: string } {
   return { head: bom, body: clean }
 }
 
-const UPDATED_LINE = /^updated:([ \t]*)(['"]?)[^\r\n]*?\2([ \t]*)$/m
+// Wert: in Anführungszeichen oder bare; Rest = optionaler ` # Kommentar` plus Leerraum am Zeilenende.
+const UPDATED_LINE = /^updated:([ \t]*)(?:(['"])[^\r\n]*?\2|[^\r\n]*?)((?:[ \t]+#[^\r\n]*)?[ \t]*)$/m
 
-/** Ersetzt nur den Wert der obersten `updated:`-Zeile (Anführungszeichen bleiben); ohne solche Zeile unverändert. */
+/**
+ * Ersetzt nur den Wert der obersten `updated:`-Zeile. Anführungszeichen und ein Kommentar am Zeilenende
+ * bleiben erhalten; ohne solche Zeile unverändert.
+ */
 export function setUpdatedLine(head: string, iso: string): string {
-  return head.replace(UPDATED_LINE, (_m, sp: string, q: string, tail: string) => `updated:${sp}${q}${iso}${q}${tail}`)
+  return head.replace(UPDATED_LINE, (_m, sp: string, q: string | undefined, tail: string) =>
+    `updated:${sp || ' '}${q ?? ''}${iso}${q ?? ''}${tail}`
+  )
+}
+
+/** Roher Frontmatter-Block (ohne ---), ohne YAML zu parsen; null, wenn der Text keinen solchen Block hat. */
+export function frontmatterBlock(text: string): string | null {
+  return FM.exec(text.replace(/^﻿/, ''))?.[1] ?? null
 }
 
 export function getStr(doc: Document, key: string): string {

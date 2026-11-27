@@ -32,6 +32,7 @@ import { mapPath, planRewrite, rewriteLinks, type LinkChange } from '../shared/l
 import { atomicWrite, withRetry } from './atomic'
 import { sanitizeAssetName, sanitizeName, uniqueName } from './filenames'
 import {
+  frontmatterBlock,
   getStr,
   localIso,
   newId,
@@ -276,9 +277,10 @@ export class Vault {
 
   /** Sichert den bisherigen Inhalt, wenn er extern geändert wurde oder die Sicherung fällig ist. */
   private snapshotIfNeeded(file: string, id: string, text: string): void {
+    const rel = this.rel(file)
     const prev = this.known.get(key(file))
     const changedOutside = prev !== undefined && prev !== text
-    if (changedOutside || this.snapshotDue(id)) this.snapshot(id, text)
+    if (changedOutside || this.snapshotDue(id || rel.toLowerCase())) this.snapshot(id, text, rel)
   }
 
   // ---------- Dump-Listen ----------
@@ -288,13 +290,14 @@ export class Vault {
     return this.allNotes().map((p) => this.rel(p))
   }
 
-  /** Dump-Infos einer Notiz; null, wenn nicht markiert oder nicht lesbar. YAML wird nur bei einer `dump:`-Zeile geparst. */
+  /** Dump-Infos einer Notiz; null, wenn nicht markiert oder nicht lesbar. YAML wird nur geparst, wenn der Block eine `dump:`-Zeile hat. */
   readDumpInfo(rel: string): DumpListFile | null {
     try {
       const file = this.abs(rel)
-      const { head } = splitFrontmatter(readFileSync(file, 'utf8'))
-      if (!/^dump:/m.test(head)) return null
-      const doc = parseNote(head).doc
+      const text = readFileSync(file, 'utf8')
+      const block = frontmatterBlock(text)
+      if (block === null || !/^dump:/m.test(block)) return null
+      const doc = parseNote(text).doc
       const kind = dumpKindOf(doc.get('dump'))
       if (!kind) return null
       return { path: rel, title: getStr(doc, 'title') || basename(file, extname(file)), kind }
@@ -585,7 +588,7 @@ export class Vault {
     const dir = join(this.root, META_DIR, 'history', folder)
     try {
       atomicWrite(join(dir, uniqueName(dir, stamp(), '.md')), text)
-      this.lastSnapshot.set(id, Date.now())
+      this.lastSnapshot.set(id || rel.toLowerCase(), Date.now())
     } catch {
       // Verlauf ist eine Zusatz-Sicherung: ein Fehler hier darf das eigentliche Speichern nie verhindern.
       return false

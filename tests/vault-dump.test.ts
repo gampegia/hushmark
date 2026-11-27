@@ -1,7 +1,19 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const yamlParses = vi.hoisted(() => ({ n: 0 }))
+vi.mock('yaml', async (orig) => {
+  const m = await orig<typeof import('yaml')>()
+  return {
+    ...m,
+    parseDocument: (...a: Parameters<typeof m.parseDocument>) => {
+      yamlParses.n++
+      return m.parseDocument(...a)
+    }
+  }
+})
 import { parseNote, setUpdatedLine, splitFrontmatter } from '../src/main/frontmatter'
 import { Vault } from '../src/main/vault'
 
@@ -40,6 +52,14 @@ describe('frontmatter text helpers', () => {
     expect(setUpdatedLine(h, 'NEU')).toBe(h.replace('updated: 2026-01-01T00:00:00+01:00', 'updated: NEU'))
     expect(setUpdatedLine("---\nupdated: '2026'\n---\n", 'NEU')).toBe("---\nupdated: 'NEU'\n---\n")
     expect(setUpdatedLine('---\nid: X\n---\n', 'NEU')).toBe('---\nid: X\n---\n')
+  })
+
+  it('setUpdatedLine handles an empty value, comments and quotes', () => {
+    expect(setUpdatedLine('---\nupdated:\nid: X\n---\n', 'NEU')).toBe('---\nupdated: NEU\nid: X\n---\n')
+    expect(setUpdatedLine('---\nupdated: 2026 # c\n---\n', 'NEU')).toBe('---\nupdated: NEU # c\n---\n')
+    expect(setUpdatedLine('---\nupdated: "x" # c\n---\n', 'NEU')).toBe('---\nupdated: "NEU" # c\n---\n')
+    expect(setUpdatedLine("---\nupdated: 'x'  \n---\n", 'NEU')).toBe("---\nupdated: 'NEU'  \n---\n")
+    expect(parseNote(setUpdatedLine('---\nupdated:\nid: X\n---\nB', 'NEU')).hadFrontmatter).toBe(true)
   })
 })
 
@@ -84,8 +104,11 @@ describe('dump lists in the vault', () => {
   })
 
   it('appendDumpEntry rejects blank text', () => {
-    writeFileSync(join(dir, 'P', 'Dump.md'), '---\nid: X\ndump: true\n---\n\n')
+    const src = '---\nid: X\ndump: true\n---\n\n'
+    writeFileSync(join(dir, 'P', 'Dump.md'), src)
     expect(() => vault.appendDumpEntry('P/Dump.md', '  ')).toThrow()
+    expect(readFileSync(join(dir, 'P', 'Dump.md'), 'utf8')).toBe(src)
+    expect(historyFiles('X')).toHaveLength(0)
   })
 
   it('createGlobalDumpList', () => {
@@ -119,6 +142,28 @@ describe('dump lists in the vault', () => {
     writeFileSync(join(dir, 'Q', 'Nein.md'), '---\nid: N\n---\n')
     expect(vault.readDumpInfo('Q/Nein.md')).toBeNull()
     expect(vault.readDumpInfo('Q/fehlt.md')).toBeNull()
+  })
+
+  it('id-less dump lists get their own history folders', () => {
+    writeFileSync(join(dir, 'P', 'a.md'), '---\ndump: true\n---\n')
+    writeFileSync(join(dir, 'P', 'b.md'), '---\ndump: true\n---\n')
+    vault.appendDumpEntry('P/a.md', 'eins')
+    vault.appendDumpEntry('P/b.md', 'zwei')
+    const folders = readdirSync(join(dir, '.notes', 'history'))
+    expect(folders).toHaveLength(2)
+    for (const f of folders) expect(readdirSync(join(dir, '.notes', 'history', f))).toHaveLength(1)
+  })
+
+  it('readDumpInfo parses YAML only for notes with a dump line', () => {
+    writeFileSync(join(dir, 'P', 'x.md'), '---\n: kaputt [\nid: X\n---\nB')
+    writeFileSync(join(dir, 'P', 'y.md'), '---\nid: Y\n---\nB')
+    writeFileSync(join(dir, 'P', 'z.md'), '---\nid: Z\ndump: true\n---\nB')
+    yamlParses.n = 0
+    expect(vault.readDumpInfo('P/x.md')).toBeNull()
+    expect(vault.readDumpInfo('P/y.md')).toBeNull()
+    expect(yamlParses.n).toBe(0)
+    expect(vault.readDumpInfo('P/z.md')).not.toBeNull()
+    expect(yamlParses.n).toBe(1)
   })
 
   it('notePaths lists notes without hidden folders', () => {
