@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Tabs: Verlauf (zurück / vor) und Link-Anpassung nach Umbenennen/Verschieben – ungespeicherte Änderungen bleiben.
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNoteIndex } from '../src/shared/links'
 import type { LinkUpdateResult, NoteData } from '../src/shared/api'
 
@@ -29,6 +29,15 @@ beforeEach(() => {
   // Toast-Container bleibt (ui.ts merkt ihn sich), nur die Tab-Bereiche ersetzen
   document.querySelectorAll('.test-area').forEach((e) => e.remove())
   tabs = new Tabs(div(), div(), div())
+})
+// Close every tab of this test's Tabs instance without saving. Otherwise a tab left dirty (e.g. the
+// first applyLinkUpdate test) keeps its 500 ms autosave timer, which fires during a later test and
+// lands in the shared saveNote mock. A closed tab's timer and queued saves are no-ops.
+afterEach(async () => {
+  for (const t of [...tabs.tabs]) {
+    clearTimeout(t.timer)
+    await tabs.close(t, false)
+  }
 })
 
 const rename = (from: string, to: string, extra: Partial<LinkUpdateResult> = {}): LinkUpdateResult => ({
