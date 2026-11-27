@@ -30,6 +30,7 @@ const CELLS = new Set(['tableCell', 'tableHeader'])
 
 interface ManagerInternals {
   codeTypes: Set<string>
+  applyMarkToContent: (type: string, content: JSONContent[], attrs?: Record<string, unknown>) => JSONContent[]
   serialize: (doc: JSONContent) => string
   encodeTextForMarkdown: (text: string, node: JSONContent, parent?: JSONContent) => string
   renderNodeToMarkdown: (node: JSONContent, parent?: JSONContent, index?: number, level?: number) => string
@@ -68,7 +69,11 @@ const DELIMS: Record<string, [string, string, string, string]> = {
   link: ['[', '[', ']', ')']
 }
 // Marks that write their text as is, with no delimiters.
-const TRANSPARENT = new Set(['footnoteLiteral', 'rawHtmlInline', 'escapedDollar'])
+// Internal mark (save only) on the text that stands for a marked formula, see markedAtoms.
+const MATH_SOURCE = 'mathSource'
+const TRANSPARENT = new Set(['footnoteLiteral', 'rawHtmlInline', 'keptEscape', 'texSource', MATH_SOURCE])
+// Characters a keptEscape mark writes with their backslash.
+const KEPT_CHARS = /[$()]/g
 // First and last output character of inline nodes.
 const NODE_EDGES: Record<string, [string, string]> = { hardBreak: [' ', '\n'], footnoteRef: ['[', ']'], image: ['!', ')'], inlineMath: ['$', '$'] }
 const EMPHASIS = new Set(['bold', 'italic'])
@@ -125,6 +130,8 @@ function charAfter(kids: JSONContent[], i: number): string | undefined {
 }
 
 // Blocks of the document being saved: parent of every node, code types of the editor.
+// Module-level and keyed by JSON objects: every save hands serialize a fresh JSON tree
+// (getJSON), so entries never go stale, and the WeakMaps drop them with the tree.
 const parents = new WeakMap<JSONContent, JSONContent>()
 const codeOf = new WeakMap<JSONContent, Set<string>>()
 const plans = new WeakMap<JSONContent, { plan: DollarPlan; unitOf: Map<JSONContent, number> }>()
@@ -157,7 +164,9 @@ function dollarUnits(kids: JSONContent[], code: Set<string>): { units: DollarUni
     unitOf.set(kid, units.length)
     if (kid.type === 'text') {
       const text = kid.text ?? ''
-      if (marks.includes('escapedDollar')) units.push({ kind: 'opaque', text: text.replace(/\$/g, '\\$'), neutral: text.endsWith('$') })
+      const source = ((kid.marks ?? []) as MarkJSON[]).find((m) => m.type === MATH_SOURCE)
+      if (source) units.push({ kind: 'math', raw: text })
+      else if (marks.includes('keptEscape')) units.push({ kind: 'opaque', text: text.replace(KEPT_CHARS, '\\$&'), neutral: true })
       else if (marks.some((m) => code.has(m)) || isBareLink(kid)) units.push({ kind: 'opaque', text })
       else units.push({ kind: 'text', text })
     } else if (kid.type === 'inlineMath') {
@@ -201,7 +210,7 @@ export function mathDelim(node: JSONContent): '$' | '$$' {
 /** Indices of `$` in a text node to write as `\$`, or undefined when its block is not known. */
 function dollarsOf(node: JSONContent, parent: JSONContent | undefined): ReadonlySet<number> | undefined {
   const text = node.text ?? ''
-  if (((node.marks ?? []) as MarkJSON[]).some((m) => m.type === 'escapedDollar')) {
+  if (((node.marks ?? []) as MarkJSON[]).some((m) => m.type === 'keptEscape')) {
     const all = new Set<number>()
     for (let i = text.indexOf('$'); i >= 0; i = text.indexOf('$', i + 1)) all.add(i)
     return all
@@ -260,12 +269,36 @@ function leadingMathItems(node: JSONContent): JSONContent {
   const [first, second] = out
   if (node.type === 'listItem' && first?.type === 'paragraph' && !first.content?.length && second?.type === 'blockMath') {
     const latex = String(second.attrs?.latex ?? '')
-    const text = { type: 'text', text: `$$
-${latex}
-$$`, marks: [{ type: 'rawHtmlInline' }] }
+    const text = { type: 'text', text: `$$\n${latex}\n$$`, marks: [{ type: 'rawHtmlInline' }] }
     out = [{ type: 'paragraph', content: [text] }, ...out.slice(2)]
   }
   return out.every((k, i) => k === kids[i]) && out.length === kids.length ? node : { ...node, content: out }
+}
+
+// Inline atoms that may carry marks (bold, italic, link …) like text does.
+const MARKED_ATOMS = new Set(['inlineMath', 'footnoteRef'])
+
+/**
+ * The stock serializer closes every mark before an inline atom, so `**a $x$ b**` would save as
+ * `**a** $x$ **b**` and a link around a formula would vanish. A marked atom is saved as text
+ * with its marks instead: its Markdown source plus an internal source mark (written as is).
+ */
+function markedAtoms(node: JSONContent): JSONContent {
+  const kids = node.content
+  if (!kids) return node
+  const out = kids.map((kid, i): JSONContent => {
+    if (!MARKED_ATOMS.has(kid.type ?? '') || !kid.marks?.length) return markedAtoms(kid)
+    const attrs = (kid.attrs ?? {}) as Record<string, unknown>
+    if (kid.type === 'footnoteRef') return { type: 'text', text: `[^${String(attrs.id ?? '')}]`, marks: [...kid.marks, { type: 'footnoteLiteral' }] }
+    const latex = String(attrs.latex ?? '')
+    let delim = attrs.delim === '$$' ? '$$' : '$'
+    // Same rule as mathDelim: `$x$5` does not read back, `$$x$$5` does.
+    const next = kids[i + 1]
+    const double = `$$${latex}$$`
+    if (delim === '$' && next?.type === 'text' && /^\d/.test(next.text ?? '') && scanInlineMath(double, '')?.raw === double) delim = '$$'
+    return { type: 'text', text: delim + latex + delim, marks: [...kid.marks, { type: MATH_SOURCE, attrs: { latex, delim } }] }
+  })
+  return out.every((k, i) => k === kids[i]) ? node : { ...node, content: out }
 }
 
 const installed = new WeakSet<object>()
@@ -276,6 +309,12 @@ function installEscaping(editor: Editor): void {
   const manager = editor.markdown as unknown as ManagerInternals | undefined
   if (!manager || installed.has(manager)) return
   installed.add(manager)
+  // On load a mark applies to text only; formulas and footnote refs inside it get it too.
+  const applyMark = manager.applyMarkToContent.bind(manager)
+  manager.applyMarkToContent = (type, content, attrs) =>
+    applyMark(type, content, attrs).map((n) =>
+      MARKED_ATOMS.has(n.type ?? '') ? { ...n, marks: [...((n.marks ?? []) as MarkJSON[]), attrs ? { type, attrs } : { type }] } : n
+    )
   const bare = new WeakMap<JSONContent, Set<number>>()
   const code = manager.codeTypes
   const isCode = (n: JSONContent): boolean => ((n.marks ?? []) as MarkJSON[]).some((m) => code.has(m.type))
@@ -325,7 +364,7 @@ function installEscaping(editor: Editor): void {
 
   const serialize = manager.serialize.bind(manager)
   manager.serialize = (input) => {
-    const doc = input && typeof input === 'object' ? leadingMathItems(input) : input
+    const doc = input && typeof input === 'object' ? markedAtoms(leadingMathItems(input)) : input
     const walk = (n: JSONContent): void => {
       for (const kid of n.content ?? []) {
         parents.set(kid, n)
@@ -341,7 +380,9 @@ function installEscaping(editor: Editor): void {
     return serialize(doc)
   }
   manager.encodeTextForMarkdown = (text, node, parent) => {
-    if ((parent?.type && code.has(parent.type)) || isCode(node)) return text
+    // Escapes the file had (`\$`, `\(` …) come back as they were.
+    if (((node.marks ?? []) as MarkJSON[]).some((m) => m.type === 'keptEscape') && text.replace(KEPT_CHARS, '') === '') return text.replace(KEPT_CHARS, '\\$&')
+    if ((parent?.type && code.has(parent.type)) || isCode(node) || ((node.marks ?? []) as MarkJSON[]).some((m) => m.type === MATH_SOURCE)) return text
     return escapeMarkdownText(text, {
       ...contextOf(node, parent, parent ? parents.get(parent) : undefined, code),
       bare: bare.get(node),

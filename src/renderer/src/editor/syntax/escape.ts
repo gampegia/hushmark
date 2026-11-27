@@ -243,8 +243,11 @@ export interface DollarPlan {
 export function planDollars(units: DollarUnit[], blockStart = false, lineBlocks = true): DollarPlan {
   const escapes = units.map(() => new Set<number>())
   const fallback = new Set<number>()
+  if (!units.some((u) => (u.kind === 'math' ? u.raw : u.text).includes('$'))) return { escapes, fallback }
   type Owner = { unit: number; index: number } | null
-  // Bounded: every round adds an escape or a fallback, or stops.
+  // Bounded: every round adds an escape or a fallback, or stops. Each round rebuilds the block
+  // output (O(block length)); rounds are rare (one per escape added) and run on save only, never
+  // per keystroke, and only for blocks that contain a `$`.
   for (let round = 0; round < 1000; round++) {
     let s = ''
     const owners: Owner[] = []

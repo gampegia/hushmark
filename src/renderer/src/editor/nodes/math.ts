@@ -10,7 +10,7 @@ import { mathDelim } from './markdown-safety'
 export type MathDelim = '$' | '$$'
 
 // Tokens after which a `$` is not "after a dollar" or "after a backslash" for the price rule.
-const NEUTRAL = new Set(['escape', 'escapedDollar', 'inlineMath'])
+const NEUTRAL = new Set(['escape', 'keptEscape', 'inlineMath'])
 
 function prevChar(tokens: MarkdownToken[]): string {
   const last = tokens[tokens.length - 1]
@@ -119,28 +119,73 @@ export const MathBlock = BlockMath.extend({
   }
 })
 
-/** `\$` in a file: shown as `$`, saved as `\$` again (escapes the user wrote are kept). */
-export const EscapedDollar = Mark.create({
-  name: 'escapedDollar',
+// Escapes kept as written. `\$` stays `\$` (a price or `\$x\$` stays text); a lone `\(` or `\)`
+// keeps its backslash. A TeX span `\( … \)` or `\[ … \]` is kept verbatim as source text
+// (`\,` inside would otherwise lose its backslash); it only becomes a formula on paste (Task 8).
+const KEPT = /^\\[$()]/
+
+/** Length of a TeX span `\( … \)` / `\[ … \]` at the start of `src`, or 0. */
+function texSpan(src: string, tokens: MarkdownToken[]): number {
+  const open = src.slice(0, 2)
+  if (open !== '\\(' && open !== '\\[') return 0
+  const closer = open === '\\(' ? '\\)' : '\\]'
+  // `\[x\]` is also how escaped literal brackets look: only `\[` and `\]` on their own lines count.
+  if (open === '\\[') {
+    const last = tokens[tokens.length - 1]
+    if (src[2] !== '\n' || (last && !(last.raw ?? '').endsWith('\n'))) return 0
+    const close = src.indexOf('\n\\]', 2)
+    return close > 2 && /^(?:\n|$)/.test(src.slice(close + 3)) ? close + 3 : 0
+  }
+  const close = src.indexOf(closer, 2)
+  if (close <= 2 || src.slice(2, close).trim() === '') return 0
+  return close + 2
+}
+
+/** `\$`, `\(`, `\)` in a file: shown without the backslash, saved with it again. */
+export const KeptEscape = Mark.create({
+  name: 'keptEscape',
   inclusive: false,
 
   parseHTML() {
-    return [{ tag: 'span.escaped-dollar' }]
+    return [{ tag: 'span.kept-escape' }]
   },
 
   renderHTML() {
-    return ['span', { class: 'escaped-dollar' }, 0]
+    return ['span', { class: 'kept-escape' }, 0]
   },
 
   markdownTokenizer: {
-    name: 'escapedDollar',
+    name: 'keptEscape',
     level: 'inline',
-    start: (src: string) => src.indexOf('\\$'),
-    tokenize: (src: string) => (src.startsWith('\\$') ? { type: 'escapedDollar', raw: '\\$', text: '$' } : undefined)
+    start: (src: string) => src.search(/\\[$()[]/),
+    tokenize: (src: string, tokens: MarkdownToken[]) => {
+      const span = texSpan(src, tokens)
+      if (span) return { type: 'keptEscape', raw: src.slice(0, span), text: src.slice(0, span), tex: true }
+      return KEPT.test(src) ? { type: 'keptEscape', raw: src.slice(0, 2), text: src[1] } : undefined
+    }
   },
 
-  parseMarkdown: (token, helpers) => helpers.applyMark('escapedDollar', [{ type: 'text', text: token.text as string }]),
+  parseMarkdown: (token, helpers) =>
+    helpers.applyMark(token.tex ? 'texSource' : 'keptEscape', [{ type: 'text', text: token.text as string }]),
 
-  // No delimiters: markdown-safety writes every `$` of this text as `\$`.
+  // No delimiters: markdown-safety writes each kept character of this text with its backslash.
+  renderMarkdown: (node, h) => (node.content ? h.renderChildren(node.content) : '')
+})
+
+/** TeX source `\( … \)` / `\[ … \]` from a file, kept verbatim (shown as written). */
+export const TexSource = Mark.create({
+  name: 'texSource',
+  code: true, // in codeTypes: never escaped
+  inclusive: false,
+  excludes: '_',
+
+  parseHTML() {
+    return [{ tag: 'span.tex-source' }]
+  },
+
+  renderHTML() {
+    return ['span', { class: 'tex-source', spellcheck: 'false' }, 0]
+  },
+
   renderMarkdown: (node, h) => (node.content ? h.renderChildren(node.content) : '')
 })

@@ -12,12 +12,14 @@ import Link from '@tiptap/extension-link'
 import { TableKit } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
+import { Marked, type marked } from 'marked'
 import type { LinkKind } from '../../../shared/links'
 import { dumpListMove } from './dump-move'
 import { markdownSafety } from './nodes/markdown-safety'
 import { Callout, CalloutTitle, QuoteBlockquote } from './nodes/callout'
 import { FootnoteDef, FootnoteGroup, FootnoteLiteral, FootnoteRef } from './nodes/footnotes'
-import { EscapedDollar, MathBlock, MathInline } from './nodes/math'
+import { KeptEscape, MathBlock, MathInline, TexSource } from './nodes/math'
+import { NumericOrderedList } from './nodes/ordered-list'
 import { RawBlock, RawHtmlInline, TightDocument } from './nodes/raw-html'
 
 export interface ExtensionOptions {
@@ -196,9 +198,11 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
       link: false,
       strike: false, // markdownSafety: strike only on ~~
       document: false, // TightDocument
-      blockquote: false // QuoteBlockquote
+      blockquote: false, // QuoteBlockquote
+      orderedList: false // NumericOrderedList
     }),
     TightDocument,
+    NumericOrderedList,
     QuoteBlockquote,
     Callout,
     CalloutTitle,
@@ -218,8 +222,10 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     // KaTeX never throws on bad input and never trusts commands like \href (global constraints).
     MathInline.configure({ katexOptions: KATEX_OPTIONS }),
     MathBlock.configure({ katexOptions: KATEX_OPTIONS }),
-    EscapedDollar,
-    Markdown,
+    KeptEscape,
+    TexSource,
+    // Own marked instance per editor: the shared default would collect every editor's tokenizers.
+    Markdown.configure({ marked: new Marked() as unknown as typeof marked }), // option is typed as the default export
     markdownSafety(), // after Markdown: installs the text escaping on editor.markdown
     noteLinks(opts),
     dumpListMove(opts.isDumpList ?? (() => false))
