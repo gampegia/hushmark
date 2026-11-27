@@ -26,6 +26,8 @@ export interface EscapeContext {
   starAfter?: boolean
   underBefore?: boolean
   underAfter?: boolean
+  /** Start indices of `*` runs to write bare (verified by a re-parse, see starCandidates). */
+  bare?: ReadonlySet<number>
 }
 
 const ASCII_PUNCT = /[!-/:-@[-`{-~]/
@@ -119,7 +121,8 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
         const f = flanks(prev, at(end + 1), c === '_')
         const partnerBefore = text.slice(0, i).includes(c) || (c === '*' ? ctx.starBefore : ctx.underBefore) === true
         const partnerAfter = text.slice(end + 1).includes(c) || (c === '*' ? ctx.starAfter : ctx.underAfter) === true
-        if ((f.open && partnerAfter) || (f.close && partnerBefore)) for (let k = i; k <= end; k++) esc.add(k)
+        const bare = ctx.bare?.has(i) === true
+        if (!bare && ((f.open && partnerAfter) || (f.close && partnerBefore))) for (let k = i; k <= end; k++) esc.add(k)
         i = end
         break
       }
@@ -137,8 +140,9 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
       }
       case '<': {
         const rest = text.slice(i)
-        // A tag cut off by the end of the run may be completed by unknown output after it.
-        const cut = after === UNKNOWN && !rest.includes('>') && /^<[A-Za-z/!?]/.test(rest)
+        // A tag cut off by the end of the run may be completed by the output after it
+        // (other markup, or the next line after a hard break: `<a  \nhref="x">`).
+        const cut = hasNext && !rest.includes('>') && /^<[A-Za-z/!?]/.test(rest)
         if (cut || OTHER_HTML.test(rest) || AUTOLINK.test(rest) || (TAG_START.test(rest) && scanHtmlInline(rest) !== null)) esc.add(i)
         break
       }
@@ -198,4 +202,24 @@ function lineMarker(text: string, start: number, first: boolean, anyNumber: bool
     if (body.includes('|') && /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/.test(body)) return pos + body.indexOf('-')
   }
   return -1
+}
+
+const WORD = /[\p{L}\p{N}]/u
+
+/**
+ * Start indices of intraword `*` runs (`Mitarbeiter*innen`) that escapeMarkdownText escapes only
+ * because emphasis elsewhere in the block could pair with them. Whether they really pair is
+ * decided by re-parsing the block (markdown-safety.ts); runs with a partner in the same text stay escaped.
+ */
+export function starCandidates(text: string): number[] {
+  const out: number[] = []
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== '*') continue
+    let end = i
+    while (text[end + 1] === '*') end++
+    const own = text.slice(0, i).includes('*') || text.slice(end + 1).includes('*')
+    if (!own && WORD.test(text[i - 1] ?? '') && WORD.test(text[end + 1] ?? '')) out.push(i)
+    i = end
+  }
+  return out
 }

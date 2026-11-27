@@ -1,6 +1,6 @@
 // Pure text escaping on save: escape only where bare text would read back as markup.
 import { describe, expect, it } from 'vitest'
-import { escapeMarkdownText } from '../src/renderer/src/editor/syntax/escape'
+import { escapeMarkdownText, starCandidates } from '../src/renderer/src/editor/syntax/escape'
 
 describe('escapeMarkdownText', () => {
   it('note link brackets stay', () => expect(escapeMarkdownText('Siehe [[Projekt Alpha]].')).toBe('Siehe [[Projekt Alpha]].'))
@@ -63,4 +63,12 @@ describe('escapeMarkdownText', () => {
     expect(escapeMarkdownText('1. x', { block: 'cell', hasNext: true })).toBe('1. x')
   })
   it('a closing # run in a heading is escaped', () => expect(escapeMarkdownText('C #', { block: 'heading' })).toBe('C \\#'))
+
+  it('intraword stars without a partner in the same text are re-parse candidates', () => {
+    expect(starCandidates('Mitarbeiter*innen und b*c')).toEqual([])
+    expect(starCandidates('Mitarbeiter*innen und *x')).toEqual([])
+    expect(starCandidates('Mitarbeiter*innen und')).toEqual([11])
+    expect(starCandidates('a *b')).toEqual([])
+  })
+  it('a bare run stays bare', () => expect(escapeMarkdownText('a*b', { starAfter: true, bare: new Set([1]) })).toBe('a*b'))
 })

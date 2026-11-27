@@ -1,7 +1,7 @@
 // Markdown safety on load and save: strikethrough only on `~~`, minimal text escaping.
 import type { AnyExtension, Editor, JSONContent, MarkdownToken } from '@tiptap/core'
 import Strike from '@tiptap/extension-strike'
-import { escapeMarkdownText, UNKNOWN, type EscapeContext } from '../syntax/escape'
+import { escapeMarkdownText, starCandidates, UNKNOWN, type EscapeContext } from '../syntax/escape'
 
 type MarkdownLexer = { inlineTokens: (src: string) => MarkdownToken[] }
 
@@ -31,6 +31,28 @@ interface ManagerInternals {
   codeTypes: Set<string>
   serialize: (doc: JSONContent) => string
   encodeTextForMarkdown: (text: string, node: JSONContent, parent?: JSONContent) => string
+  renderNodeToMarkdown: (node: JSONContent, parent?: JSONContent, index?: number, level?: number) => string
+  parse: (markdown: string) => JSONContent
+}
+
+/** Inline content of a parsed document as one string: text with its mark types, inline nodes by type. */
+function inlineSignature(doc: JSONContent): string {
+  const parts: string[] = []
+  let last = ''
+  const walk = (n: JSONContent): void => {
+    if (n.type === 'text') {
+      const marks = ((n.marks ?? []) as MarkJSON[]).map((m) => m.type).sort().join(',')
+      if (marks === last && parts.length) parts[parts.length - 1] += n.text ?? ''
+      else parts.push(`${marks}|${n.text ?? ''}`)
+      last = marks
+      return
+    }
+    last = '\u0000'
+    parts.push(`<${n.type}>`)
+    for (const kid of n.content ?? []) walk(kid)
+  }
+  walk(doc)
+  return parts.join('\u0001')
 }
 
 // Output characters of mark delimiters: [opening first, opening last, closing first, closing last].
@@ -144,6 +166,41 @@ function installEscaping(editor: Editor): void {
   if (!manager || installed.has(manager)) return
   installed.add(manager)
   const parents = new WeakMap<JSONContent, JSONContent>()
+  const bare = new WeakMap<JSONContent, Set<number>>()
+  const code = manager.codeTypes
+  const isCode = (n: JSONContent): boolean => ((n.marks ?? []) as MarkJSON[]).some((m) => code.has(m.type))
+
+  // An intraword `*` next to unrelated emphasis (`Mitarbeiter*innen und **fett**`) stays bare
+  // when the block re-parses the same without its escape. Only blocks with such a `*` are
+  // rendered again, once per candidate; this runs on save, never per keystroke.
+  const settleStars = (block: JSONContent): void => {
+    const kids = block.content ?? []
+    if (!kids.some((k) => k.type === 'text')) {
+      for (const kid of kids) settleStars(kid)
+      return
+    }
+    if (code.has(block.type ?? '')) return
+    const candidates: [JSONContent, number][] = []
+    // A bare `*` in other text could be a partner too: then the escapes stay as they are.
+    const starTexts = kids.filter((k) => k.type === 'text' && !isCode(k) && (k.text ?? '').includes('*'))
+    if (starTexts.length !== 1) return
+    for (const kid of kids) {
+      if (kid.type !== 'text' || isCode(kid)) continue
+      const ctx = contextOf(kid, block, parents.get(block), code)
+      if (ctx.starBefore || ctx.starAfter) for (const at of starCandidates(kid.text ?? '')) candidates.push([kid, at])
+    }
+    if (!candidates.length) return
+    const parent = parents.get(block)
+    const index = parent?.content?.indexOf(block) ?? 0
+    const reparse = (): string => inlineSignature(manager.parse(manager.renderNodeToMarkdown(block, parent, index, 0)))
+    const base = reparse()
+    for (const [kid, at] of candidates) {
+      const set = bare.get(kid) ?? new Set<number>()
+      bare.set(kid, set.add(at))
+      if (reparse() !== base) set.delete(at)
+    }
+  }
+
   const serialize = manager.serialize.bind(manager)
   manager.serialize = (doc) => {
     const walk = (n: JSONContent): void => {
@@ -152,13 +209,15 @@ function installEscaping(editor: Editor): void {
         walk(kid)
       }
     }
-    if (doc && typeof doc === 'object') walk(doc)
+    if (doc && typeof doc === 'object') {
+      walk(doc)
+      settleStars(doc)
+    }
     return serialize(doc)
   }
   manager.encodeTextForMarkdown = (text, node, parent) => {
-    const code = manager.codeTypes
-    if ((parent?.type && code.has(parent.type)) || (node.marks ?? []).some((m) => code.has(m.type))) return text
-    return escapeMarkdownText(text, contextOf(node, parent, parent ? parents.get(parent) : undefined, code))
+    if ((parent?.type && code.has(parent.type)) || isCode(node)) return text
+    return escapeMarkdownText(text, { ...contextOf(node, parent, parent ? parents.get(parent) : undefined, code), bare: bare.get(node) })
   }
 }
 

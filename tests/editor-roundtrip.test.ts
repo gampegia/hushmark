@@ -134,7 +134,23 @@ const CASES: Record<string, string> = {
   genderStar: 'Mitarbeiter*innen',
   genderStarsEscaped: 'Kolleg\\*innen und Freund\\*innen',
   genderStarsItalic: 'Kolleg*innen und Freund*innen',
-  pairedStarsEscaped: 'a\\*b\\*c'
+  pairedStarsEscaped: 'a\\*b\\*c',
+  // Fix round 2: a tag split by a hard break stays text.
+  tagSplitHref: '\\<a  \nhref="x">',
+  tagSplitSpan: 'x \\<span  \nid="a">t',
+  tagSplitAttr: '\\<b  \nc>',
+  tagSplitSelfClose: '\\<kbd  \n/>',
+  // A single intraword `*` stays bare next to unrelated emphasis.
+  genderStarBeforeBold: 'Mitarbeiter*innen und **fett**',
+  genderStarAfterBold: '**fett** und Mitarbeiter*innen',
+  genderStarBeforeItalic: 'Mitarbeiter*innen *kursiv*',
+  starAfterItalic: '*a* b*c',
+  starInsideBold: '**x b*c**',
+  // ... but stays escaped where it would pair.
+  starPairsWithItalic: 'b\\*c*x*',
+  starInsideItalic: '*x b\\*c y*',
+  starsAcrossBreak: 'a\\*b  \nc\\*d',
+  starsAcrossLink: '[a\\*b](u) c\\*d'
 }
 
 // Erlaubte Normalisierung: <url> wird zur nackten URL.
@@ -319,6 +335,8 @@ describe('Text escaping on save', () => {
     afterStrike: (s) => [t('x', 'strike'), t(s)],
     afterBreak: (s) => [t('x'), { type: 'hardBreak' }, t(s)],
     beforeBreak: (s) => [t(s), { type: 'hardBreak' }, t('x')],
+    tagSplitByBreak: (s) => [t(s + ' <a'), { type: 'hardBreak' }, t('href="x"> ' + s)],
+    starsNearBold: (s) => [t(s + ' a*b '), t('x', 'bold'), t(' c*d')],
     inBold: (s) => [t(s, 'bold'), t(' x')],
     inItalic: (s) => [t(s, 'italic')],
     beforeCode: (s) => [t(s), t('c', 'code')],
@@ -332,7 +350,12 @@ describe('Text escaping on save', () => {
 
   // Pre-existing (stock list item serializer drops the continuation indent): after a hard break
   // on a `#…` first line, marked ends the item. Not an escaping issue; listed for final review.
-  const KNOWN_LIST_LIMIT = new Set(['listItem/beforeBreak/#hashtag', 'orderedItem/beforeBreak/#hashtag'])
+  const KNOWN_LIST_LIMIT = new Set([
+    'listItem/beforeBreak/#hashtag',
+    'orderedItem/beforeBreak/#hashtag',
+    'listItem/tagSplitByBreak/#hashtag',
+    'orderedItem/tagSplitByBreak/#hashtag'
+  ])
 
   const plain = (ed: Editor): unknown => JSON.parse(JSON.stringify(ed.getJSON()))
 
@@ -353,7 +376,7 @@ describe('Text escaping on save', () => {
         }
       }
       ed.destroy()
-    })
+    }, 60_000) // large corpus: several thousand save and load runs
   }
 
   it('installs the custom text escaping right at construction', () => {
