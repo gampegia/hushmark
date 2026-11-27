@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 // Prüft: Markdown laden -> wieder speichern ergibt denselben Text.
 // Schutz davor, dass Editor-Änderungen bestehende Notizen verändern.
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { Editor } from '@tiptap/core'
+import { createExtensions } from '../src/renderer/src/editor/extensions'
 import { roundTrip } from './helpers/round-trip'
 
 const CASES: Record<string, string> = {
@@ -28,7 +30,28 @@ const CASES: Record<string, string> = {
   angleParen: '[x](<a(b.md>)',
   angleBracket: '[x](<a\\<b.md>)',
   // Dump-Liste: offene Einträge, Abschnitt Erledigt mit Leerzeile.
-  dumpList: '- [ ] Idee für Fokus-Modus\n- [ ] Prof wegen Abgabe fragen\n\n## Erledigt\n\n- [x] Icon neu machen'
+  dumpList: '- [ ] Idee für Fokus-Modus\n- [ ] Prof wegen Abgabe fragen\n\n## Erledigt\n\n- [x] Icon neu machen',
+  // Raw HTML bleibt wörtlich erhalten (Blöcke, mehrteiliges <details>, Inline).
+  htmlDetails: 'Vorher\n\n<details>\n<summary>Mehr</summary>\n\nVersteckter **Text**\n\n- Punkt\n\n</details>\n\nNachher',
+  htmlComment: '<!-- Notiz -->\n\nText',
+  inlineHtml: 'Drück <kbd>Ctrl</kbd>+<kbd>S</kbd> zum Speichern.',
+  inlineBr: 'Zeile<br>weiter',
+  unclosedDetails: '<details>\n<summary>S</summary>\n\nRest bleibt **Markdown**.',
+  inlineHtmlAfterLine: 'Text\n<kbd>x</kbd> y',
+  inlineHtmlLineStart: '<kbd>Ctrl</kbd>+S speichert.',
+  inlineHtmlInCode: 'Code `<kbd>` bleibt Code.',
+  loneInlineTag: 'Drück <kbd>Ctrl allein',
+  boldAroundInlineHtml: '**<kbd>x</kbd>** y',
+  htmlLoneTag: '<p align="center">\n  <img src="a.png">\n</p>\n\nText'
+}
+
+// Erlaubte Normalisierung: <url> wird zur nackten URL.
+// Pinned: an HTML block and an adjacent paragraph are two blocks (CommonMark), so a blank
+// line is added between them. Text is unchanged.
+const NORMALISED: Record<string, [string, string]> = {
+  autolink: ['<https://x.ch>', 'https://x.ch'],
+  htmlInterruptsParagraph: ['Text\n<div>\nx\n</div>', 'Text\n\n<div>\nx\n</div>'],
+  textAfterHtmlClose: ['<div>\na\n</div>\nx', '<div>\na\n</div>\n\nx']
 }
 
 describe('Markdown Round-Trip', () => {
@@ -38,9 +61,50 @@ describe('Markdown Round-Trip', () => {
     })
   }
 
+  for (const [name, [md, expected]] of Object.entries(NORMALISED)) {
+    it(name, () => {
+      expect(roundTrip(md).trim()).toBe(expected)
+    })
+  }
+
   it('ist stabil (zweiter Durchlauf ändert nichts mehr)', () => {
     const all = Object.values(CASES).join('\n\n')
     const once = roundTrip(all)
     expect(roundTrip(once)).toBe(once)
+  })
+})
+
+describe('Raw HTML im Editor', () => {
+  let editor: Editor | null = null
+  afterEach(() => {
+    editor?.destroy()
+    editor = null
+  })
+  const make = (md: string): Editor =>
+    (editor = new Editor({ extensions: createExtensions(), content: md, contentType: 'markdown' }))
+  const enter = (ed: Editor): void => {
+    ed.view.someProp('handleKeyDown', (f) => f(ed.view, new KeyboardEvent('keydown', { key: 'Enter' })))
+  }
+
+  it('shows HTML as text, never as elements', () => {
+    const ed = make('<details>\n<summary>S</summary>\n</details>\n\nDrück <kbd>Ctrl</kbd> <br>')
+    const dom = ed.view.dom
+    expect(dom.querySelector('details, summary, kbd, br')).toBeNull()
+    expect(dom.querySelector('pre.raw-block')?.textContent).toBe('<details>\n<summary>S</summary>\n</details>')
+    expect(dom.querySelector('pre.raw-block')?.getAttribute('data-kind')).toBe('html')
+    expect([...dom.querySelectorAll('span.raw-inline')].map((s) => s.textContent)).toEqual(['<kbd>Ctrl</kbd>', '<br>'])
+  })
+
+  it('Enter adds a line, a third Enter at the end leaves the block', () => {
+    const ed = make('<div>\nx\n</div>\n\nNachher')
+    const end = ed.state.doc.firstChild!.nodeSize - 1
+    ed.commands.setTextSelection(end)
+    enter(ed)
+    expect(ed.state.doc.firstChild!.textContent).toBe('<div>\nx\n</div>\n')
+    enter(ed)
+    enter(ed)
+    expect(ed.state.doc.firstChild!.textContent).toBe('<div>\nx\n</div>')
+    expect(ed.state.selection.$from.parent.type.name).toBe('paragraph')
+    expect(ed.state.doc.child(1).type.name).toBe('paragraph')
   })
 })

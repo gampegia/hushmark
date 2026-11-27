@@ -14,6 +14,7 @@ import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
 import type { LinkKind } from '../../../shared/links'
 import { dumpListMove } from './dump-move'
+import { RawBlock, RawHtmlInline } from './nodes/raw-html'
 
 export interface ExtensionOptions {
   /** Wandelt einen relativen Bildpfad (z. B. "_assets/x.png") in eine anzeigbare URL um. */
@@ -196,6 +197,8 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     VaultImage,
     TableKit.configure({ table: { resizable: false } }),
     Placeholder.configure({ placeholder: opts.placeholder ?? 'Schreib los …' }),
+    RawBlock,
+    RawHtmlInline,
     Markdown,
     noteLinks(opts),
     dumpListMove(opts.isDumpList ?? (() => false))
