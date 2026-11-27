@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CaptureService, RECENT_MAX } from '../src/main/capture-service'
+import { CaptureService, MISSING_LIST, RECENT_MAX } from '../src/main/capture-service'
 import type { Config } from '../src/main/config'
 import { DumpIndex } from '../src/main/dump-lists'
 import { TabAppendBridge } from '../src/main/tab-append'
@@ -73,8 +73,10 @@ describe('CaptureService', () => {
   it('open tab took the entry but its save failed: draft stays, file untouched', async () => {
     appendInOpenTab.mockResolvedValue('save-failed')
     const r = await svc.submit('Idee', 'P/Dump.md')
-    expect(r.ok).toBe(false)
-    expect(r).toMatchObject({ error: expect.stringMatching(/^Nicht gespeichert: /) })
+    expect(r).toEqual({
+      ok: false,
+      error: 'Steht in der offenen Liste, Speichern wird wiederholt. Nicht nochmals senden.'
+    })
     expect(config.data.capture.draft).toEqual({ text: 'Idee', list: 'P/Dump.md' })
     expect(read('P/Dump.md')).toBe(before)
     expect(config.data.capture.recent).toEqual([])
@@ -95,11 +97,20 @@ describe('CaptureService', () => {
     expect(config.data.capture.recent).toEqual(['P/Dump.md'])
   })
 
-  it('write error keeps the draft', async () => {
+  it('list renamed/moved before the watcher noticed (ENOENT): German message, index refreshed, draft kept (M4)', async () => {
     rmSync(join(dir, 'P', 'Dump.md')) // still in the index
     const r = await svc.submit('Idee', 'P/Dump.md')
-    expect(r.ok).toBe(false)
-    expect(r).toMatchObject({ error: expect.stringMatching(/^Nicht gespeichert: /) })
+    expect(r).toEqual({ ok: false, error: MISSING_LIST })
+    expect(index.lists().map((l) => l.path)).not.toContain('P/Dump.md')
+    expect(config.data.capture.draft).toEqual({ text: 'Idee', list: 'P/Dump.md' })
+  })
+
+  it('other write errors keep the draft and say what failed', async () => {
+    vi.spyOn(vault, 'appendDumpEntry').mockImplementationOnce(() => {
+      throw new Error('Zugriff verweigert')
+    })
+    const r = await svc.submit('Idee', 'P/Dump.md')
+    expect(r).toEqual({ ok: false, error: 'Nicht gespeichert: Zugriff verweigert' })
     expect(config.data.capture.draft).toEqual({ text: 'Idee', list: 'P/Dump.md' })
   })
 

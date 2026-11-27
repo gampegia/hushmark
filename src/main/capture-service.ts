@@ -17,7 +17,8 @@ export interface CaptureDeps {
 export const RECENT_MAX = 20
 
 export const MISSING_LIST = 'Diese Liste gibt es nicht mehr. Wähle eine andere.'
-const TAB_SAVE_FAILED = 'Die Liste ist offen, konnte aber nicht gespeichert werden.'
+// The entry is already in the open tab, which retries the save: a second Enter would duplicate it
+const TAB_SAVE_FAILED = 'Steht in der offenen Liste, Speichern wird wiederholt. Nicht nochmals senden.'
 
 // Same rule as the DumpIndex keys: Windows paths are case-insensitive.
 const sameKey = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
@@ -60,7 +61,7 @@ export class CaptureService {
     this.saveDraft(text, list)
     // A later saveDraft (window reopened while this submit waits) must survive this success.
     const mine = this.capture.draft
-    let path: string
+    let path = ''
     let project = false
     try {
       if (list === GLOBAL_KEY) {
@@ -72,9 +73,18 @@ export class CaptureService {
         project = true
       }
       const routed = await this.deps.appendInOpenTab(path, t)
-      if (routed === 'save-failed') throw new Error(TAB_SAVE_FAILED)
+      if (routed === 'save-failed') return { ok: false, error: TAB_SAVE_FAILED }
       if (routed !== 'saved') this.deps.vault().appendDumpEntry(path, t)
     } catch (err) {
+      // Renamed or moved before the watcher batch reached the index: drop the stale path
+      if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+        try {
+          if (path) this.deps.index().update([path])
+        } catch (e) {
+          console.warn('Dump-Index nicht aktualisiert:', e)
+        }
+        return { ok: false, error: MISSING_LIST }
+      }
       return { ok: false, error: 'Nicht gespeichert: ' + (err instanceof Error ? err.message : String(err)) }
     }
     // The entry is saved: nothing below may turn that into a failure (a retry would duplicate it).
