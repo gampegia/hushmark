@@ -23,6 +23,12 @@ export interface NoteData {
   dump?: DumpKind
 }
 
+/** Eintrag im Auswahlmenü; key = GLOBAL_KEY oder relativer Pfad der Liste */
+export interface DumpListOption {
+  key: string
+  label: string
+}
+
 export interface CreatedDumpList {
   path: string
   created: boolean
