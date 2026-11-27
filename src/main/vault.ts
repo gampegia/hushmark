@@ -1,11 +1,14 @@
 // Der Notizordner ("Vault"): alle Dateioperationen an einem Ort.
 // Bewusst ohne Electron-Abhängigkeit, damit er direkt getestet werden kann.
 import {
+  closeSync,
   copyFileSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
   statSync
@@ -63,6 +66,20 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
 }
 
 const isMd = (name: string) => name.toLowerCase().endsWith('.md')
+const DUMP_PREFIX_BYTES = 8192
+
+/** First `bytes` bytes of a file as text (a cut multi-byte character at the end is harmless here). */
+function readPrefix(file: string, bytes: number): { text: string; partial: boolean } {
+  const fd = openSync(file, 'r')
+  try {
+    const buf = Buffer.alloc(bytes)
+    const n = readSync(fd, buf, 0, bytes, 0)
+    return { text: buf.toString('utf8', 0, n), partial: n === bytes }
+  } finally {
+    closeSync(fd)
+  }
+}
+
 const isHidden = (name: string) => name.startsWith('.') || name === ASSET_DIR
 const key = (abs: string) => abs.toLowerCase()
 const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' })
@@ -290,12 +307,22 @@ export class Vault {
     return this.allNotes().map((p) => this.rel(p))
   }
 
-  /** Dump-Infos einer Notiz; null, wenn nicht markiert oder nicht lesbar. YAML wird nur geparst, wenn der Block eine `dump:`-Zeile hat. */
+  /** Dump-Infos einer Notiz; null, wenn nicht markiert oder nicht lesbar. YAML wird nur geparst (und die Datei nur dann ganz gelesen), wenn der Block eine `dump:`-Zeile hat. */
   readDumpInfo(rel: string): DumpListFile | null {
     try {
       const file = this.abs(rel)
-      const text = readFileSync(file, 'utf8')
-      const block = frontmatterBlock(text)
+      // Startup reads every note: look at a bounded prefix first, the whole file only for a dump line
+      const prefix = readPrefix(file, DUMP_PREFIX_BYTES)
+      let text = prefix.text
+      const partial = prefix.partial
+      let block = frontmatterBlock(text)
+      // The frontmatter may run past the prefix: read on only if it started there
+      if (block === null && partial && /^\uFEFF?---\r?\n/.test(text)) {
+        text = readFileSync(file, 'utf8')
+        block = frontmatterBlock(text)
+      } else if (block !== null && partial && /^dump:/m.test(block)) {
+        text = readFileSync(file, 'utf8')
+      }
       if (block === null || !/^dump:/m.test(block)) return null
       const doc = parseNote(text).doc
       const kind = dumpKindOf(doc.get('dump'))
@@ -340,7 +367,7 @@ export class Vault {
       .sort((a, b) => collator.compare(a, b))
     for (const n of names) {
       const rel = this.rel(join(dir, n))
-      if (this.readDumpInfo(rel)) return { path: rel, created: false }
+      if (this.readDumpInfo(rel)?.kind === 'project') return { path: rel, created: false }
     }
     const now = localIso()
     const fields = { id: newId(), title: 'Dump', created: now, updated: now, dump: true, schema: SCHEMA_VERSION }

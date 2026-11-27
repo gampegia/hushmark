@@ -135,6 +135,13 @@ describe('dump lists in the vault', () => {
     expect(vault.findOrCreateDumpList('P')).toEqual({ path: 'P/Ideen.md', created: false })
   })
 
+  it('findOrCreateDumpList ignores a global list: the folder gets its own Dump project list', () => {
+    writeFileSync(join(dir, 'P', 'Allgemein.md'), '---\nid: G\ndump: global\n---\n\n')
+    expect(vault.findOrCreateDumpList('P')).toEqual({ path: 'P/Dump.md', created: true })
+    expect(vault.readDumpInfo('P/Dump.md')).toMatchObject({ kind: 'project' })
+    expect(vault.readDumpInfo('P/Allgemein.md')).toMatchObject({ kind: 'global' })
+  })
+
   it('readDumpInfo title falls back to the file name', () => {
     mkdirSync(join(dir, 'Q'))
     writeFileSync(join(dir, 'Q', 'Liste.md'), '---\ndump: true\n---\n')
