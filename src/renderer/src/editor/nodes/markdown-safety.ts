@@ -1,7 +1,7 @@
 // Markdown safety on load and save: strikethrough only on `~~`, minimal text escaping.
 import type { AnyExtension, Editor, JSONContent, MarkdownToken } from '@tiptap/core'
 import Strike from '@tiptap/extension-strike'
-import { escapeMarkdownText, type EscapeContext } from '../syntax/escape'
+import { escapeMarkdownText, UNKNOWN, type EscapeContext } from '../syntax/escape'
 
 type MarkdownLexer = { inlineTokens: (src: string) => MarkdownToken[] }
 
@@ -33,29 +33,105 @@ interface ManagerInternals {
   encodeTextForMarkdown: (text: string, node: JSONContent, parent?: JSONContent) => string
 }
 
+// Output characters of mark delimiters: [opening first, opening last, closing first, closing last].
+const DELIMS: Record<string, [string, string, string, string]> = {
+  bold: ['*', '*', '*', '*'],
+  italic: ['*', '*', '*', '*'],
+  strike: ['~', '~', '~', '~'],
+  highlight: ['=', '=', '=', '='],
+  code: ['`', '`', '`', '`'],
+  link: ['[', '[', ']', ')']
+}
+// Marks that write their text as is, with no delimiters.
+const TRANSPARENT = new Set(['footnoteLiteral', 'rawHtmlInline'])
+// First and last output character of inline nodes.
+const NODE_EDGES: Record<string, [string, string]> = { hardBreak: [' ', '\n'], footnoteRef: ['[', ']'], image: ['!', ')'] }
+const EMPHASIS = new Set(['bold', 'italic'])
+
+type MarkJSON = { type: string; attrs?: Record<string, unknown> }
+const markTypes = (n: JSONContent | undefined): string[] => ((n?.marks ?? []) as MarkJSON[]).map((m) => m.type).filter((t) => !TRANSPARENT.has(t))
+
+/** One character standing for several delimiters written at the same spot. */
+function pick(chars: string[]): string {
+  for (const c of [UNKNOWN, '~', '[', ']']) if (chars.includes(c)) return c
+  return chars[0]
+}
+
+function delims(types: string[], k: 0 | 1 | 2 | 3, node: JSONContent): string[] {
+  return types.map((t) => {
+    // A bare link (text equal to an http URL) is written without brackets.
+    if (t === 'link') {
+      const href = ((node.marks ?? []) as MarkJSON[]).find((m) => m.type === 'link')?.attrs?.href
+      if (href === node.text && /^https?:\/\//i.test(String(href))) return UNKNOWN
+    }
+    return DELIMS[t]?.[k] ?? UNKNOWN
+  })
+}
+
+/** Last output character before kids[i]'s text, or undefined at the block start. */
+function charBefore(kids: JSONContent[], i: number): string | undefined {
+  const node = kids[i]
+  const prev = kids[i - 1]
+  const own = markTypes(node)
+  const prevTypes = markTypes(prev)
+  const opens = own.filter((t) => !prevTypes.includes(t))
+  if (opens.length) return pick(delims(opens, 1, node))
+  if (!prev) return undefined
+  if (prev.type === 'text' && (prev.text ?? '').endsWith('\n')) return '\n'
+  const closes = prevTypes.filter((t) => !own.includes(t))
+  if (closes.length) return pick(delims(closes, 3, prev))
+  if (prev.type === 'text') return (prev.text ?? '').slice(-1) || UNKNOWN
+  return NODE_EDGES[prev.type ?? '']?.[1] ?? UNKNOWN
+}
+
+/** First output character after kids[i]'s text, or undefined at the block end. */
+function charAfter(kids: JSONContent[], i: number): string | undefined {
+  const node = kids[i]
+  const next = kids[i + 1]
+  const own = markTypes(node)
+  const nextTypes = markTypes(next)
+  const closes = own.filter((t) => !nextTypes.includes(t))
+  if (closes.length) return pick(delims(closes, 2, node))
+  if (!next) return undefined
+  const opens = nextTypes.filter((t) => !own.includes(t))
+  if (opens.length) return pick(delims(opens, 0, next))
+  if (next.type === 'text') return (next.text ?? '')[0] ?? UNKNOWN
+  return NODE_EDGES[next.type ?? '']?.[0] ?? UNKNOWN
+}
+
 /** Context of a text node inside its block, read from the JSON tree being saved. */
-function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JSONContent | undefined): EscapeContext {
+function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JSONContent | undefined, code: Set<string>): EscapeContext {
   const kids = parent?.content ?? []
   const i = kids.indexOf(node)
   const type = parent?.type
   const block = type === 'paragraph' ? (CELLS.has(grand?.type ?? '') ? 'cell' : 'paragraph') : type === 'heading' ? 'heading' : 'other'
-  const inLink = (node.marks ?? []).some((m) => m.type === 'link')
-  // Unknown position: assume the worst (line start, more output after).
-  if (i < 0) return { block, inLink, inList: true, lineStart: true, firstLine: true, hasNext: true }
+  const inLink = markTypes(node).includes('link')
+  // Unknown position: assume the worst (line start, more output after, partners everywhere).
+  if (i < 0) {
+    return { block, inLink, inList: true, lineStart: true, firstLine: true, hasNext: true, starBefore: true, starAfter: true, underBefore: true, underAfter: true }
+  }
+  const prevChar = charBefore(kids, i)
+  const nextChar = charAfter(kids, i)
+  // Text whose delimiters can pair with ours: emphasis marks and bare `*` / `_` in other text.
+  const plainText = (n: JSONContent): string =>
+    n.type === 'text' && !((n.marks ?? []) as MarkJSON[]).some((m) => code.has(m.type)) ? (n.text ?? '') : ''
+  const emphasis = (n: JSONContent): boolean => markTypes(n).some((t) => EMPHASIS.has(t))
+  const own = emphasis(node)
   const before = kids.slice(0, i)
-  // A strikethrough that opens or closes right next to this text writes `~~` there.
-  const strike = (n: JSONContent | undefined): boolean => !!n?.marks?.some((m) => m.type === 'strike')
-  const tilde = (n: JSONContent | undefined): string | undefined => (strike(n) !== strike(node) ? '~' : undefined)
-  const ends = (n: JSONContent | undefined): boolean => n?.type === 'hardBreak' || (n?.type === 'text' && (n.text ?? '').endsWith('\n'))
+  const after = kids.slice(i + 1)
   return {
     block,
     inLink,
     inList: LIST_ITEMS.has(grand?.type ?? ''),
-    lineStart: i === 0 || ends(kids[i - 1]),
+    lineStart: prevChar === undefined || prevChar === '\n',
     firstLine: !before.some((n) => n.type === 'hardBreak' || (n.text ?? '').includes('\n')),
-    hasNext: i < kids.length - 1, // a cell ends with ' |', like a line end for every rule
-    prevChar: i > 0 ? tilde(kids[i - 1]) : undefined,
-    nextChar: i < kids.length - 1 ? tilde(kids[i + 1]) : undefined
+    hasNext: nextChar !== undefined,
+    prevChar,
+    nextChar,
+    starBefore: own || before.some((n) => emphasis(n) || plainText(n).includes('*')),
+    starAfter: own || after.some((n) => emphasis(n) || plainText(n).includes('*')),
+    underBefore: before.some((n) => plainText(n).includes('_')),
+    underAfter: after.some((n) => plainText(n).includes('_'))
   }
 }
 
@@ -82,7 +158,7 @@ function installEscaping(editor: Editor): void {
   manager.encodeTextForMarkdown = (text, node, parent) => {
     const code = manager.codeTypes
     if ((parent?.type && code.has(parent.type)) || (node.marks ?? []).some((m) => code.has(m.type))) return text
-    return escapeMarkdownText(text, contextOf(node, parent, parent ? parents.get(parent) : undefined))
+    return escapeMarkdownText(text, contextOf(node, parent, parent ? parents.get(parent) : undefined, code))
   }
 }
 

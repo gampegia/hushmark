@@ -2,6 +2,8 @@
 // saved Markdown read back differently (markup, a block marker at a line start, an entity).
 // Everything else is written as typed: `->`, `C:\Users`, `snake_case`, `5 * 3`, `H~2~O`, `[[Notiz]]`.
 
+import { scanHtmlBlock, scanHtmlInline } from './html-scan'
+
 /** Where a text run sits. The defaults describe a lone text run in a top-level paragraph. */
 export interface EscapeContext {
   /** paragraph: line-start markers matter. heading/cell: one line, no block markers. other: like paragraph, but a footnote definition's first line does not start at column 0. */
@@ -16,14 +18,19 @@ export interface EscapeContext {
   firstLine?: boolean
   /** Something else (text with other marks, an inline node) follows in the same block. */
   hasNext?: boolean
-  /** Known first output character of the neighbouring markup, e.g. `~` of a strikethrough. */
+  /** Known output character right before / after the run (a mark delimiter, an inline node, a hard break). */
   prevChar?: string
   nextChar?: string
+  /** A `*` / `_` that could pair with this run's delimiters exists before / after it in the block. */
+  starBefore?: boolean
+  starAfter?: boolean
+  underBefore?: boolean
+  underAfter?: boolean
 }
 
 const ASCII_PUNCT = /[!-/:-@[-`{-~]/
-const WORD = /[\p{L}\p{N}]/u
-const SPACE = /[ \t]/
+const WHITESPACE = /\s/
+const PUNCT = /[\p{P}\p{S}]/u
 // Entities that the Markdown parser decodes back into a character (see decodeHtmlEntities).
 const ENTITY = /^&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|lt|gt|quot|amp);/
 const ENTITY_PREFIX = /^&(?:#[xX]?[0-9a-fA-F]*|[A-Za-z]*)$/
@@ -33,7 +40,33 @@ const HIGHLIGHT_OPEN = /^==[^=\s][^=]*$/
 // when the inner text starts with `^` (would form a footnote reference).
 const NOTE_LINK = /\[\[([^[\]\n]+)\]\]/g
 const CALLOUT = /\[![A-Za-z]+\]/g
-const UNKNOWN = '\uFFFC' // stands for neighbouring output that is not plain text
+/** Stands for neighbouring output whose character is not known. */
+export const UNKNOWN = '\uFFFC'
+// What makes `<` start raw HTML or an autolink (marked's inline `tag` and `autolink`, the raw HTML scanner).
+const AUTOLINK = /^<(?:[A-Za-z][A-Za-z\d.+-]{1,31}:[^\s<>]*|[^\s@<>]+@[^\s@<>]+)>/
+const OTHER_HTML = /^<(?:!--|\?[\s\S]*?\?>|![A-Za-z]+\s[\s\S]*?>|!\[CDATA\[)/
+const TAG_START = /^<\/?[A-Za-z]/
+
+/** CommonMark flanking of a delimiter run between `prev` and `next` (UNKNOWN: either kind). */
+function flanks(prev: string, next: string, under: boolean): { open: boolean; close: boolean } {
+  if (prev === UNKNOWN || next === UNKNOWN) {
+    const r = { open: false, close: false }
+    for (const p of prev === UNKNOWN ? ['a', '.'] : [prev]) {
+      for (const n of next === UNKNOWN ? ['a', '.'] : [next]) {
+        const f = flanks(p, n, under)
+        r.open ||= f.open
+        r.close ||= f.close
+      }
+    }
+    return r
+  }
+  const ws = (c: string): boolean => WHITESPACE.test(c)
+  const punct = (c: string): boolean => PUNCT.test(c)
+  const left = !ws(next) && (!punct(next) || ws(prev) || punct(prev))
+  const right = !ws(prev) && (!punct(prev) || ws(next) || punct(next))
+  if (!under) return { open: left, close: right }
+  return { open: left && (!right || punct(prev)), close: right && (!left || punct(next)) }
+}
 
 /** Escapes Markdown-significant characters in plain text, only where needed. */
 export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): string {
@@ -78,28 +111,37 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
         if (!keep.has(i)) esc.add(i)
         break
       case '*':
-        // Surrounded by spaces it can neither open nor close emphasis.
-        if (!(SPACE.test(prev) && (SPACE.test(next) || next === '\n'))) esc.add(i)
+      case '_': {
+        // A delimiter run is escaped only if it can open or close emphasis and a partner
+        // delimiter exists on that side (in this text or elsewhere in the block).
+        let end = i
+        while (text[end + 1] === c) end++
+        const f = flanks(prev, at(end + 1), c === '_')
+        const partnerBefore = text.slice(0, i).includes(c) || (c === '*' ? ctx.starBefore : ctx.underBefore) === true
+        const partnerAfter = text.slice(end + 1).includes(c) || (c === '*' ? ctx.starAfter : ctx.underAfter) === true
+        if ((f.open && partnerAfter) || (f.close && partnerBefore)) for (let k = i; k <= end; k++) esc.add(k)
+        i = end
         break
-      case '_':
-        // Inside a word it can neither open nor close emphasis.
-        if (!(WORD.test(prev) && WORD.test(next))) esc.add(i)
-        break
+      }
       case '~':
         if (prev === '~' || next === '~') esc.add(i)
         break
       case '\\':
         // A backslash at the very end of a block stays literal; before a newline it is a hard break.
-        if (i + 1 < text.length ? next === '\n' || ASCII_PUNCT.test(next) : hasNext) esc.add(i)
+        if ((i + 1 < text.length || hasNext) && (next === '\n' || next === UNKNOWN || ASCII_PUNCT.test(next))) esc.add(i)
         break
       case '&': {
         const rest = text.slice(i)
-        if (ENTITY.test(rest) || (hasNext && ENTITY_PREFIX.test(rest))) esc.add(i)
+        if (ENTITY.test(rest) || ((after === UNKNOWN || after === ';') && ENTITY_PREFIX.test(rest))) esc.add(i)
         break
       }
-      case '<':
-        if (next === UNKNOWN || /[A-Za-z/!?]/.test(next)) esc.add(i)
+      case '<': {
+        const rest = text.slice(i)
+        // A tag cut off by the end of the run may be completed by unknown output after it.
+        const cut = after === UNKNOWN && !rest.includes('>') && /^<[A-Za-z/!?]/.test(rest)
+        if (cut || OTHER_HTML.test(rest) || AUTOLINK.test(rest) || (TAG_START.test(rest) && scanHtmlInline(rest) !== null)) esc.add(i)
         break
+      }
       case '=':
         if (text[i + 1] === '=' && (HIGHLIGHT.test(text.slice(i)) || (hasNext && HIGHLIGHT_OPEN.test(text.slice(i))))) {
           esc.add(i)
@@ -115,8 +157,9 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
     if (lineStart && block === 'paragraph') starts.push([0, firstLine])
     for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push([i + 1, false])
     for (const [start, first] of starts) {
-      const pos = lineMarker(text, start, first, ctx.inList === true || block === 'other', hasNext)
-      if (pos >= 0) esc.add(pos)
+      const pos = lineMarker(text, start, first, ctx.inList === true || block === 'other', hasNext ? (after === UNKNOWN ? ' ' : after) : '')
+      // The rest of a `*` / `_` run must not stay a bare delimiter run (`\**` could still close).
+      if (pos >= 0) for (let k = pos; k === pos || (text[k] === text[pos] && '*_'.includes(text[pos])); k++) esc.add(k)
     }
   }
 
@@ -132,20 +175,22 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
 }
 
 /** Index of the character to escape so the line does not start a block, or -1. */
-function lineMarker(text: string, start: number, first: boolean, anyNumber: boolean, hasNext: boolean): number {
+function lineMarker(text: string, start: number, first: boolean, anyNumber: boolean, tail: string): number {
   let end = text.indexOf('\n', start)
   if (end < 0) end = text.length
-  // Unknown output after the run: assume a space, which never hides a marker.
-  const line = text.slice(start, end) + (end === text.length && hasNext ? ' ' : '')
+  // Output after the run is appended (unknown output counts as a space, which never hides a marker).
+  const line = text.slice(start, end) + (end === text.length ? tail : '')
   const indent = /^ {0,3}/.exec(line)![0].length
   const body = line.slice(indent)
   const pos = start + indent
   if (/^>/.test(body)) return pos
+  // HTML block start (first line: any kind; later lines: only kinds that interrupt a paragraph).
+  if (body[0] === '<' && (/^<[!?]/.test(body) || scanHtmlBlock(text.slice(pos), !first) !== null)) return pos
   if (/^#{1,6}(?:[ \t]|$)/.test(body)) return pos
   if (/^[-+*](?:[ \t]|$)/.test(body)) return pos
   const num = /^(\d{1,9})[.)](?:[ \t]|$)/.exec(body)
   if (num && (first || anyNumber || num[1] === '1')) return pos + num[1].length
-  if (/^-[ \t]*(?:-[ \t]*){2,}$/.test(body)) return pos // thematic break
+  if (/^([-*_])[ \t]*(?:\1[ \t]*){2,}$/.test(body)) return pos // thematic break
   if (!first) {
     // marked ends a list item at any line starting with `#` (no space needed).
     if (anyNumber && body.startsWith('#')) return pos

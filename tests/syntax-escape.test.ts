@@ -7,7 +7,10 @@ describe('escapeMarkdownText', () => {
   it('single tilde stays', () => expect(escapeMarkdownText('H~2~O ~5')).toBe('H~2~O ~5'))
   it('double tilde is escaped', () => expect(escapeMarkdownText('a~~b')).toBe('a\\~\\~b'))
   it('lone bracket is still escaped', () => expect(escapeMarkdownText('[x]')).toBe('\\[x\\]'))
-  it('stars still escaped', () => expect(escapeMarkdownText('a*b')).toBe('a\\*b'))
+  // Fix round 1 ruling: a single intraword `*` cannot form emphasis and stays (Gendersternchen).
+  it('stars that can pair are still escaped', () => expect(escapeMarkdownText('a*b*c')).toBe('a\\*b\\*c'))
+  it('a single intraword star stays', () => expect(escapeMarkdownText('Mitarbeiter*innen')).toBe('Mitarbeiter*innen'))
+  it('a star that can pair with emphasis elsewhere is escaped', () => expect(escapeMarkdownText('a*b', { starAfter: true })).toBe('a\\*b'))
 
   // Preflight M8: a pair that would form a link or a footnote reference stays escaped.
   it('pair followed by ( stays escaped', () => expect(escapeMarkdownText('[[a]](b)')).toBe('\\[\\[a\\]\\](b)'))
@@ -19,14 +22,25 @@ describe('escapeMarkdownText', () => {
   // Preflight M1: no damage to everyday text.
   it('arrows, comparisons and ampersands stay', () => expect(escapeMarkdownText('A -> B < C & D')).toBe('A -> B < C & D'))
   it('Windows paths stay', () => expect(escapeMarkdownText('C:\\Users\\glm87')).toBe('C:\\Users\\glm87'))
-  it('backslash before punctuation is escaped', () => expect(escapeMarkdownText('a\\*b')).toBe('a\\\\\\*b'))
+  it('backslash before punctuation is escaped', () => expect(escapeMarkdownText('a\\*b*')).toBe('a\\\\\\*b\\*'))
   it('backslash before a newline is escaped', () => expect(escapeMarkdownText('a\\\nb')).toBe('a\\\\\nb'))
   it('backslash at the block end stays', () => expect(escapeMarkdownText('C:\\')).toBe('C:\\'))
   it('backslash before other output is escaped', () => expect(escapeMarkdownText('C:\\', { hasNext: true })).toBe('C:\\\\'))
   it('intraword underscores stay', () => expect(escapeMarkdownText('snake_case_name')).toBe('snake_case_name'))
   it('underscores at a word edge are escaped', () => expect(escapeMarkdownText('_a_ __init__')).toBe('\\_a\\_ \\_\\_init\\_\\_'))
   it('spaced star stays', () => expect(escapeMarkdownText('5 * 3 = 15')).toBe('5 * 3 = 15'))
-  it('tag-like < is escaped', () => expect(escapeMarkdownText('a <kbd> </b> <!-- <?x <https://x')).toBe('a \\<kbd> \\</b> \\<!-- \\<?x \\<https://x'))
+  it('< is escaped only where a tag, comment or autolink starts', () =>
+    expect(escapeMarkdownText('a <kbd> </b> <!-- <?x?> <https://x> <a@b.ch> <?x <https://x')).toBe(
+      'a \\<kbd> \\</b> \\<!-- \\<?x?> \\<https://x> \\<a@b.ch> <?x <https://x'
+    ))
+  it('comparisons stay', () => expect(escapeMarkdownText('x<y, i<n, a<b && c>d, <x')).toBe('x<y, i<n, a<b && c>d, <x'))
+  it('a cut-off tag before unknown output is escaped', () => expect(escapeMarkdownText('<kbd', { hasNext: true })).toBe('\\<kbd'))
+  it('an HTML block start at a line start is escaped', () => expect(escapeMarkdownText('<div x')).toBe('\\<div x'))
+  it('known neighbours decide', () => {
+    expect(escapeMarkdownText('_b', { lineStart: false, prevChar: '*' })).toBe('_b')
+    expect(escapeMarkdownText('[[a]]', { hasNext: true, nextChar: '*' })).toBe('[[a]]')
+    expect(escapeMarkdownText('[[a]]', { hasNext: true, nextChar: '[' })).toBe('\\[\\[a\\]\\]')
+  })
   it('decodable entities are escaped', () => expect(escapeMarkdownText('&amp; &lt; &#65; &#x41; &copy;')).toBe('\\&amp; \\&lt; \\&#65; \\&#x41; &copy;'))
   it('highlight-forming == is escaped', () => expect(escapeMarkdownText('==x== a == b')).toBe('\\=\\=x== a == b'))
   it('three tildes are escaped', () => expect(escapeMarkdownText('~~~')).toBe('\\~\\~\\~'))
