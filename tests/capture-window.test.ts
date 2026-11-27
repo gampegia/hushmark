@@ -268,7 +268,7 @@ describe('createCaptureWindow', () => {
     expect(s.discard).not.toHaveBeenCalled()
   })
 
-  it('a window closed from outside (Alt+F4) is created again on the next open', () => {
+  it('a destroyed window is created again on the next open', () => {
     const c = createCaptureWindow(fakeService(), { background: false })
     const first = win()
     loaded(first)
@@ -279,6 +279,91 @@ describe('createCaptureWindow', () => {
     loaded(second)
     expect(second.show).toHaveBeenCalledTimes(1)
     expect(second.webContents.send).toHaveBeenCalledWith('capture:show', STATE)
+  })
+
+  it('a slow submit whose ok arrives after the window was opened again does not hide it (I2)', async () => {
+    const s = fakeService()
+    let finish!: (r: SubmitResult) => void
+    s.submit.mockImplementationOnce(() => new Promise<SubmitResult>((res) => (finish = res)))
+    const c = createCaptureWindow(s, { background: false })
+    const w = win()
+    loaded(w)
+    c.open()
+    const pending = invoke('capture:submit', w.webContents, 'Idee', '')
+    w.emit('blur') // user clicked away
+    c.open() // and pressed Ctrl+Alt+N again
+    w.calls.length = 0
+    finish({ ok: true })
+    expect(await pending).toEqual({ ok: true })
+    expect(w.calls).toEqual([])
+    expect(w.visible).toBe(true)
+  })
+
+  it('a submit ok still closes when the window was not opened again meanwhile', async () => {
+    const s = fakeService()
+    let finish!: (r: SubmitResult) => void
+    s.submit.mockImplementationOnce(() => new Promise<SubmitResult>((res) => (finish = res)))
+    const c = createCaptureWindow(s, { background: false })
+    const w = win()
+    loaded(w)
+    c.open()
+    const pending = invoke('capture:submit', w.webContents, 'Idee', '')
+    c.open() // already visible: only focuses, not a new open
+    finish({ ok: true })
+    await pending
+    expect(w.visible).toBe(false)
+  })
+
+  it('ignores capture IPC with non-string arguments instead of throwing (M1)', async () => {
+    const s = fakeService()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const c = createCaptureWindow(s, { background: false })
+      const w = win()
+      loaded(w)
+      c.open()
+      w.calls.length = 0
+      expect(() => send('capture:draft', w.webContents, 42, '')).not.toThrow()
+      expect(() => send('capture:draft', w.webContents, 'x', null)).not.toThrow()
+      await expect(invoke('capture:submit', w.webContents, { t: 1 }, '')).rejects.toThrow()
+      await expect(invoke('capture:submit', w.webContents, 'x', 7)).rejects.toThrow()
+      expect(s.saveDraft).not.toHaveBeenCalled()
+      expect(s.submit).not.toHaveBeenCalled()
+      expect(w.calls).toEqual([])
+      expect(warn).toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('Alt+F4 hides the window instead of destroying it (M3)', () => {
+    const s = fakeService()
+    const c = createCaptureWindow(s, { background: false, quitting: () => false })
+    const w = win()
+    loaded(w)
+    c.open()
+    w.calls.length = 0
+    const e = { preventDefault: vi.fn() }
+    w.emit('close', e)
+    expect(e.preventDefault).toHaveBeenCalled()
+    expect(w.calls).toEqual(['setAlwaysOnTop false', 'blur', 'hide'])
+    expect(s.discard).not.toHaveBeenCalled()
+    // the next open reuses the loaded window
+    c.open()
+    expect(h.state.windows).toHaveLength(1)
+    expect(w.show).toHaveBeenCalledTimes(2)
+  })
+
+  it('while the app quits, close is not blocked (M3)', () => {
+    let quitting = false
+    const c = createCaptureWindow(fakeService(), { background: false, quitting: () => quitting })
+    const w = win()
+    loaded(w)
+    c.open()
+    quitting = true
+    const e = { preventDefault: vi.fn() }
+    w.emit('close', e)
+    expect(e.preventDefault).not.toHaveBeenCalled()
   })
 
   it('destroy removes the IPC handlers and the window', () => {

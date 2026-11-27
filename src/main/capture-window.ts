@@ -21,6 +21,8 @@ export interface CaptureWindowOptions {
    * off-screen with showInactive(), no focus(), no blur().
    */
   background?: boolean
+  /** True once the app quits: then a window close is not turned into a hide (it would block the quit). */
+  quitting?: () => boolean
 }
 
 type Service = Pick<CaptureService, 'state' | 'saveDraft' | 'discard' | 'submit'>
@@ -42,6 +44,9 @@ export function createCaptureWindow(
   let win: BrowserWindow | null = null
   let pendingOpen = false
   let destroyed = false
+  // Counts present() calls: a slow submit's ok must not hide a window the user opened again (I2)
+  let opens = 0
+  const quitting = opts.quitting ?? (() => false)
 
   function make(): BrowserWindow {
     const w = new BrowserWindow({
@@ -72,6 +77,13 @@ export function createCaptureWindow(
     w.on('blur', () => {
       if (!w.isDestroyed() && w.isVisible()) w.hide()
     })
+    // Alt+F4: hide instead of destroying, like a click away. The hide fires the renderer's blur,
+    // which saves the draft while the window still exists, and the next open stays fast.
+    w.on('close', (e) => {
+      if (quitting() || destroyed) return
+      e.preventDefault()
+      if (win === w) close()
+    })
     w.on('closed', () => {
       if (win === w) win = null
       pendingOpen = false
@@ -83,6 +95,7 @@ export function createCaptureWindow(
 
   function present(w: BrowserWindow): void {
     if (w.isDestroyed()) return
+    opens++
     w.webContents.send('capture:show', service.state())
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
     const { x, y } = centerIn(area, CAPTURE_SIZE)
@@ -114,8 +127,15 @@ export function createCaptureWindow(
   const fromCapture = (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean =>
     !!win && !win.isDestroyed() && e.sender === win.webContents
 
-  ipcMain.on('capture:draft', (e, text: string, list: string) => {
-    if (fromCapture(e)) service.saveDraft(text, list)
+  // Only reachable from our own renderer, but a throw inside ipcMain.on is an uncaught main exception
+  const strings = (ch: string, text: unknown, list: unknown): boolean => {
+    if (typeof text === 'string' && typeof list === 'string') return true
+    console.warn(`${ch}: text and list must be strings`)
+    return false
+  }
+
+  ipcMain.on('capture:draft', (e, text: unknown, list: unknown) => {
+    if (fromCapture(e) && strings('capture:draft', text, list)) service.saveDraft(text as string, list as string)
   })
   ipcMain.on('capture:cancel', (e) => {
     if (!fromCapture(e)) return
@@ -126,10 +146,13 @@ export function createCaptureWindow(
   ipcMain.on('capture:hide', (e) => {
     if (fromCapture(e)) close()
   })
-  ipcMain.handle('capture:submit', async (e, text: string, list: string) => {
+  ipcMain.handle('capture:submit', async (e, text: unknown, list: unknown) => {
     if (!fromCapture(e)) throw new Error('capture:submit from an unknown sender')
-    const r = await service.submit(text, list)
-    if (r.ok) close()
+    if (!strings('capture:submit', text, list)) throw new Error('capture:submit with invalid arguments')
+    const at = opens
+    const r = await service.submit(text as string, list as string)
+    // Reopened while the submit was pending: the user is typing a new thought, leave the window be
+    if (r.ok && opens === at) close()
     return r
   })
 

@@ -346,7 +346,7 @@ function createCapture(): void {
     index: () => dumpIndex,
     appendInOpenTab: (path, text) => tabAppend.request(path, text)
   })
-  capture = createCaptureWindow(service, { background: TEST_MODE })
+  capture = createCaptureWindow(service, { background: TEST_MODE, quitting: () => quitting })
   if (TEST_MODE) (app as NodeJS.EventEmitter).on('hushmark-test-capture', () => capture?.open())
 }
 
