@@ -104,6 +104,8 @@ export interface NotesApi {
   setTitle(path: string, title: string, previousTitle?: string): Promise<LinkUpdateResult>
   createNote(folder: string, template?: string): Promise<CreatedNote>
   createFolder(parent: string, name: string): Promise<string>
+  /** Existing dump list of the folder, or a new note "Dump" with `dump: true` */
+  createDumpList(folder: string): Promise<CreatedDumpList>
   renameFolder(path: string, name: string): Promise<LinkUpdateResult>
   move(path: string, targetFolder: string): Promise<LinkUpdateResult>
   trash(path: string): Promise<void>

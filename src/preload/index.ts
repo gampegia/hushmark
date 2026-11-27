@@ -17,6 +17,7 @@ const api: NotesApi = {
   setTitle: invoke('setTitle') as NotesApi['setTitle'],
   createNote: invoke('createNote') as NotesApi['createNote'],
   createFolder: invoke('createFolder') as NotesApi['createFolder'],
+  createDumpList: invoke('createDumpList') as NotesApi['createDumpList'],
   renameFolder: invoke('renameFolder') as NotesApi['renameFolder'],
   move: invoke('move') as NotesApi['move'],
   trash: invoke('trash') as NotesApi['trash'],

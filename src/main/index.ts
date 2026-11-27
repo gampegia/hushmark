@@ -268,6 +268,7 @@ function registerIpc(): void {
   h('setTitle', (p: string, t: string, prev?: string) => vault.setTitle(p, t, prev))
   h('createNote', (folder: string, tpl?: string) => vault.createNote(folder, tpl))
   h('createFolder', (parent: string, name: string) => vault.createFolder(parent, name))
+  h('createDumpList', (f: string) => vault.findOrCreateDumpList(f))
   h('renameFolder', (p: string, name: string) => vault.renameFolder(p, name))
   h('move', (p: string, target: string) => vault.move(p, target))
   h('trash', (p: string) => vault.trash(p))
