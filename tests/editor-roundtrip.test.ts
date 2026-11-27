@@ -3,6 +3,7 @@
 // Schutz davor, dass Editor-Änderungen bestehende Notizen verändern.
 import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
 import { createExtensions } from '../src/renderer/src/editor/extensions'
 import { roundTrip } from './helpers/round-trip'
 
@@ -47,7 +48,12 @@ const CASES: Record<string, string> = {
   htmlInterruptsParagraph: 'Text\n<div>\nx\n</div>',
   textAfterHtmlClose: '<div>\na\n</div>\nx',
   textAfterComment: '<!-- c -->\nText',
-  headingAroundComment: '# H\n<!-- c -->\n## I'
+  headingAroundComment: '# H\n<!-- c -->\n## I',
+  // A real blank line before an HTML block stays.
+  headingBlankComment: '# H\n\n<!-- c -->',
+  twoHtmlBlocks: '<div>a</div>\n\n<div>b</div>',
+  twoComments: '<!-- a -->\n\n<!-- b -->',
+  htmlThenHtmlTight: '<!-- a -->\n<div>b</div>'
 }
 
 // Erlaubte Normalisierung: <url> wird zur nackten URL.
@@ -58,7 +64,10 @@ const NORMALISED: Record<string, [string, string]> = {
 describe('Markdown Round-Trip', () => {
   for (const [name, md] of Object.entries(CASES)) {
     it(name, () => {
-      expect(roundTrip(md).trim()).toBe(md.trim())
+      const once = roundTrip(md)
+      expect(once.trim()).toBe(md.trim())
+      // Second save compared with the input too, not only with the first save.
+      expect(roundTrip(once).trim()).toBe(md.trim())
     })
   }
 
@@ -70,8 +79,45 @@ describe('Markdown Round-Trip', () => {
 
   it('ist stabil (zweiter Durchlauf ändert nichts mehr)', () => {
     const all = Object.values(CASES).join('\n\n')
+    // Not compared with the input: a table right after another block gets an extra blank
+    // line in the joined document (stock StarterKit behaviour, see the stock test below).
     const once = roundTrip(all)
     expect(roundTrip(once)).toBe(once)
+  })
+
+  it('extra blank lines after an HTML block collapse to one, stable from the first save', () => {
+    const md = '<div>\nx\n</div>\n\n\n<p>y</p>'
+    const once = roundTrip(md)
+    expect(once.trim()).toBe('<div>\nx\n</div>\n\n<p>y</p>')
+    expect(roundTrip(once)).toBe(once)
+  })
+
+  // Reference: the same extensions with StarterKit's own Document instead of TightDocument.
+  const stockEditor = (): Editor => {
+    const exts = createExtensions().filter((e) => e.name !== 'doc' && e.name !== 'starterKit')
+    return new Editor({ extensions: [StarterKit.configure({ underline: false, link: false }), ...exts] })
+  }
+  const save = (ed: Editor, content: string | object): string => {
+    if (typeof content === 'string') ed.commands.setContent(content, { contentType: 'markdown' })
+    else ed.commands.setContent(content)
+    const out = ed.getMarkdown()
+    ed.destroy()
+    return out
+  }
+
+  it('saves HTML-free documents exactly like the stock StarterKit document', () => {
+    const plain = Object.values(CASES).filter((md) => !md.includes('<'))
+    for (const md of [...plain, plain.join('\n\n'), 'a\n\n&nbsp;\n\n&nbsp;\n\nb']) {
+      expect(save(new Editor({ extensions: createExtensions() }), md)).toBe(save(stockEditor(), md))
+    }
+  })
+
+  it('saves empty paragraphs from the editor like the stock document', () => {
+    const p = (text?: string): object => (text ? { type: 'paragraph', content: [{ type: 'text', text }] } : { type: 'paragraph' })
+    for (const n of [1, 2, 3]) {
+      const doc = { type: 'doc', content: [p('a'), ...Array.from({ length: n }, () => p()), p('b')] }
+      expect(save(new Editor({ extensions: createExtensions() }), doc)).toBe(save(stockEditor(), doc))
+    }
   })
 })
 

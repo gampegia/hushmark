@@ -56,7 +56,9 @@ export const RawBlock = Node.create({
       if (text === null) return undefined
       const raw = src.startsWith(text + '\n') ? text + '\n' : text
       const prev = tokens[tokens.length - 1]
-      const tightBefore = prev !== undefined && prev.type !== 'space'
+      // marked folds trailing newlines into the previous token's raw (headings, a lone
+      // newline after a block), so decide from the source text, not the token type.
+      const tightBefore = prev !== undefined && prev.type !== 'space' && !/\n[ \t]*\n$/.test(prev.raw ?? '')
       const tightAfter = /^[ \t]*\S/.test(src.slice(raw.length))
       return { type: 'rawBlock', raw, text, tightBefore, tightAfter }
     }
@@ -149,8 +151,10 @@ export const TightDocument = Node.create({
   content: 'block+',
   renderMarkdown: (node, h) => {
     const kids = (node.content ?? []) as JSONNode[]
+    // renderChild keeps the real index and parent, so a child sees its previous sibling
+    // (an empty paragraph after an empty paragraph writes the &nbsp; marker).
     return kids
-      .map((kid, i) => (i === 0 ? '' : tightJoin(kids[i - 1], kid) ? '\n' : '\n\n') + h.renderChildren([kid]))
+      .map((kid, i) => (i === 0 ? '' : tightJoin(kids[i - 1], kid) ? '\n' : '\n\n') + (h.renderChild ? h.renderChild(kid, i) : h.renderChildren([kid])))
       .join('')
   }
 })
