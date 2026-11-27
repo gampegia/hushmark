@@ -254,7 +254,12 @@ check((await win.locator('.tab.active .tab-title').innerText()).trim() === 'Dump
 
 const hideMain = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('index.html')).hide())
 const showMain = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('index.html')).showInactive())
-const blurCapture = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('capture.html')).blur())
+// Background mode: the capture window never has OS focus, so BrowserWindow.blur() fires nothing.
+// Fire the blur on both sides like a real click away: the page saves the draft, main hides.
+const blurCapture = async (page) => {
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('capture.html')).emit('blur'))
+}
 
 // Erfassen bei verstecktem Hauptfenster
 await hideMain()
@@ -296,10 +301,11 @@ await trigger(app)
 await cap.waitForFunction(() => document.activeElement?.id === 'capture-input')
 await cap.keyboard.type('Entwurf')
 await cap.keyboard.press('Tab')
-await blurCapture()
+await blurCapture(cap)
 await sleep(400)
 const draft = readConfig().capture?.draft
 check(draft?.text === 'Entwurf' && draft?.list === 'Projekte/Projekt Ä/Dump.md', `Entwurf in der Konfiguration: ${JSON.stringify(draft)}`)
+check((await isVisible(app, 'capture.html')) === false, 'Fokusverlust versteckt das Erfassen-Fenster')
 await trigger(app)
 await cap.waitForFunction(() => document.activeElement?.id === 'capture-input')
 check((await cap.inputValue('#capture-input')) === 'Entwurf', 'Entwurf wird wiederhergestellt')
