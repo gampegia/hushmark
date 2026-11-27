@@ -20,7 +20,13 @@ const state = {
   text: ''
 }
 
-let api: { onShow: ReturnType<typeof vi.fn>; saveDraft: ReturnType<typeof vi.fn>; submit: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn> }
+let api: {
+  onShow: ReturnType<typeof vi.fn>
+  saveDraft: ReturnType<typeof vi.fn>
+  submit: ReturnType<typeof vi.fn>
+  cancel: ReturnType<typeof vi.fn>
+  hide: ReturnType<typeof vi.fn>
+}
 let view: CaptureView
 let input: HTMLInputElement
 
@@ -42,7 +48,7 @@ const deferred = () => {
 
 beforeEach(() => {
   document.body.innerHTML = markup
-  api = { onShow: vi.fn(), saveDraft: vi.fn(), submit: vi.fn(), cancel: vi.fn() }
+  api = { onShow: vi.fn(), saveDraft: vi.fn(), submit: vi.fn(), cancel: vi.fn(), hide: vi.fn() }
   view = new CaptureView(document.getElementById('capture')!, api as unknown as CaptureApi)
   input = document.getElementById('capture-input') as HTMLInputElement
   view.show(state)
@@ -276,4 +282,41 @@ it('text typed while the submit is pending survives the ok as a draft', async ()
   await settle()
   expect(input.value).toBe('Idee 2')
   expect(api.saveDraft).toHaveBeenCalledWith('Idee 2', '')
+})
+
+it('reopened with the submitted text and blurred before the late ok: the blur draft is cleared', async () => {
+  const reply = deferred()
+  api.submit.mockReturnValue(reply.promise)
+  type('Alt')
+  key('Enter')
+  view.show({ ...state, text: 'Alt' })
+  window.dispatchEvent(new Event('blur')) // a new draft object in main, which its ok does not clear
+  expect(api.saveDraft).toHaveBeenLastCalledWith('Alt', '')
+  reply.resolve({ ok: true })
+  await settle()
+  expect(api.saveDraft).toHaveBeenLastCalledWith('', '')
+  expect(input.value).toBe('')
+})
+
+it('Esc or empty Enter in a reopened window while a submit is pending only hides', async () => {
+  const reply = deferred()
+  api.submit.mockReturnValue(reply.promise)
+  type('Alt')
+  key('Enter')
+  view.show({ ...state, text: 'Alt' })
+  key('Escape')
+  view.show({ ...state, text: 'Alt' })
+  type('')
+  key('Enter')
+  expect(api.hide).toHaveBeenCalledTimes(2)
+  expect(api.cancel).not.toHaveBeenCalled()
+  // The submit fails: main kept the draft, and nothing here discards or overwrites it
+  reply.resolve({ ok: false, error: 'E' })
+  await settle()
+  expect(api.cancel).not.toHaveBeenCalled()
+  expect(api.saveDraft).not.toHaveBeenCalled()
+  // Settled: Esc discards again
+  view.show({ ...state, text: 'Alt' })
+  key('Escape')
+  expect(api.cancel).toHaveBeenCalledOnce()
 })

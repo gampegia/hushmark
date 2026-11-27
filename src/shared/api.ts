@@ -49,6 +49,8 @@ export interface CaptureApi {
   submit(text: string, list: string): Promise<SubmitResult>
   /** send 'capture:cancel': discard the draft and close */
   cancel(): void
+  /** send 'capture:hide': close without touching the draft (Esc while a submit is pending) */
+  hide(): void
 }
 
 /**

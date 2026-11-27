@@ -92,7 +92,10 @@ export class CaptureView {
     } else if (action === 'cancel' || this.input.value.trim() === '') {
       this.beginClose()
       this.input.value = ''
-      this.api.cancel()
+      // A submit from an earlier opening is still pending: if it fails, main's draft is the
+      // only copy of the thought, so only hide the window and do not discard it
+      if (this.submitting) this.api.hide()
+      else this.api.cancel()
     } else {
       void this.submit()
     }
@@ -117,8 +120,14 @@ export class CaptureView {
     if (error === null) {
       // The entry is saved and main cleared the draft. Text typed meanwhile (or a reopened
       // window whose restored text was edited) is newer: keep it and save it as the draft.
-      if (this.input.value === text) this.input.value = ''
-      else this.api.saveDraft(this.input.value, this.key())
+      if (this.input.value === text) {
+        this.input.value = ''
+        // A reopened window may have saved this text again (blur) as a draft that main's ok
+        // does not clear: clear it here
+        if (session !== this.session) this.api.saveDraft('', this.key())
+      } else {
+        this.api.saveDraft(this.input.value, this.key())
+      }
     } else if (session === this.session) {
       // The window stays open with the text: draft saving works again
       this.closing = false
