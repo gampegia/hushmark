@@ -18,6 +18,7 @@ import {
   INBOX_DIR,
   META_DIR,
   TEMPLATE_DIR,
+  type CreatedDumpList,
   type CreatedNote,
   type LinkUpdateResult,
   type NoteData,
@@ -26,12 +27,28 @@ import {
   type SearchHit,
   type TreeNode
 } from '../shared/api'
+import { appendEntry, dumpKindOf, entryText, type DumpKind } from '../shared/dump'
 import { mapPath, planRewrite, rewriteLinks, type LinkChange } from '../shared/link-rewrite'
 import { atomicWrite, withRetry } from './atomic'
 import { sanitizeAssetName, sanitizeName, uniqueName } from './filenames'
-import { getStr, localIso, newId, parseNote, serializeNote, setFields } from './frontmatter'
+import {
+  getStr,
+  localIso,
+  newId,
+  parseNote,
+  serializeNote,
+  setFields,
+  setUpdatedLine,
+  splitFrontmatter
+} from './frontmatter'
 
 export class VaultError extends Error {}
+
+export interface DumpListFile {
+  path: string
+  title: string
+  kind: DumpKind
+}
 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp'])
 const HISTORY_KEEP = 20
@@ -156,7 +173,8 @@ export class Vault {
       title: doc.has('title') ? getStr(doc, 'title') : basename(file, extname(file)),
       created: getStr(doc, 'created') || localIso(st.birthtime),
       updated: getStr(doc, 'updated') || localIso(st.mtime),
-      body
+      body,
+      dump: dumpKindOf(doc.get('dump')) ?? undefined
     }
   }
 
@@ -183,11 +201,7 @@ export class Vault {
       return { path: this.rel(file), id, updated: getStr(doc, 'updated') }
     }
 
-    if (existed) {
-      const prev = this.known.get(key(file))
-      const changedOutside = prev !== undefined && prev !== text
-      if (changedOutside || this.snapshotDue(id)) this.snapshot(id, text)
-    }
+    if (existed) this.snapshotIfNeeded(file, id, text)
 
     const now = localIso()
     const fields: Record<string, string | number> = { id, title: req.title }
@@ -241,21 +255,93 @@ export class Vault {
         body = fillPlaceholders(tpl.body, title)
       }
     }
-    const name = uniqueName(dir, sanitizeName(title || 'Unbenannt'), '.md')
     const now = localIso()
-    const doc = new Document({
-      id: newId(),
-      title,
-      created: now,
-      updated: now,
-      ...(template ? { template } : {}),
-      schema: SCHEMA_VERSION
-    })
-    const file = join(dir, name)
-    const out = serializeNote(doc, body)
+    const file = this.writeNewNote(
+      dir,
+      sanitizeName(title || 'Unbenannt'),
+      { id: newId(), title, created: now, updated: now, ...(template ? { template } : {}), schema: SCHEMA_VERSION },
+      body
+    )
+    return { path: this.rel(file), hasCursor: body.includes('{{cursor}}') }
+  }
+
+  /** Legt eine neue Notiz mit eindeutigem Dateinamen an und merkt sich ihren Inhalt. Gibt den absoluten Pfad zurück. */
+  private writeNewNote(dir: string, base: string, fields: Record<string, string | number | boolean>, body: string): string {
+    const file = join(dir, uniqueName(dir, base, '.md'))
+    const out = serializeNote(new Document(fields), body)
     atomicWrite(file, out)
     this.known.set(key(file), out)
-    return { path: this.rel(file), hasCursor: body.includes('{{cursor}}') }
+    return file
+  }
+
+  /** Sichert den bisherigen Inhalt, wenn er extern geändert wurde oder die Sicherung fällig ist. */
+  private snapshotIfNeeded(file: string, id: string, text: string): void {
+    const prev = this.known.get(key(file))
+    const changedOutside = prev !== undefined && prev !== text
+    if (changedOutside || this.snapshotDue(id)) this.snapshot(id, text)
+  }
+
+  // ---------- Dump-Listen ----------
+
+  /** Relative Pfade aller Notizen (ohne versteckte Ordner). */
+  notePaths(): string[] {
+    return this.allNotes().map((p) => this.rel(p))
+  }
+
+  /** Dump-Infos einer Notiz; null, wenn nicht markiert oder nicht lesbar. YAML wird nur bei einer `dump:`-Zeile geparst. */
+  readDumpInfo(rel: string): DumpListFile | null {
+    try {
+      const file = this.abs(rel)
+      const { head } = splitFrontmatter(readFileSync(file, 'utf8'))
+      if (!/^dump:/m.test(head)) return null
+      const doc = parseNote(head).doc
+      const kind = dumpKindOf(doc.get('dump'))
+      if (!kind) return null
+      return { path: rel, title: getStr(doc, 'title') || basename(file, extname(file)), kind }
+    } catch {
+      return null
+    }
+  }
+
+  /** Hängt `- [ ] text` an eine Dump-Liste an, ohne die Notiz neu zu serialisieren (nur `updated` ändert sich). */
+  appendDumpEntry(rel: string, text: string): SaveResult {
+    const entry = entryText(text)
+    if (!entry) throw new VaultError('Leerer Eintrag')
+    const file = this.abs(rel)
+    const current = readFileSync(file, 'utf8')
+    const id = getStr(parseNote(current).doc, 'id')
+    this.snapshotIfNeeded(file, id, current)
+    const { head, body } = splitFrontmatter(current)
+    const updated = localIso()
+    const out = setUpdatedLine(head, updated) + appendEntry(body, entry)
+    atomicWrite(file, out)
+    this.known.set(key(file), out)
+    return { path: this.rel(file), id, updated }
+  }
+
+  /** Legt Inbox/Allgemein.md mit `dump: global` an (bei Namenskonflikt mit Suffix). */
+  createGlobalDumpList(): string {
+    const dir = this.abs(INBOX_DIR)
+    mkdirSync(dir, { recursive: true })
+    const now = localIso()
+    const fields = { id: newId(), title: 'Allgemein', created: now, updated: now, dump: 'global', schema: SCHEMA_VERSION }
+    return this.rel(this.writeNewNote(dir, 'Allgemein', fields, ''))
+  }
+
+  /** Erste Dump-Liste direkt im Ordner (Reihenfolge wie im Baum) oder eine neue `Dump.md`. */
+  findOrCreateDumpList(folderRel: string): CreatedDumpList {
+    const dir = this.abs(folderRel)
+    const names = readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isFile() && !isHidden(e.name) && isMd(e.name))
+      .map((e) => e.name)
+      .sort((a, b) => collator.compare(a, b))
+    for (const n of names) {
+      const rel = this.rel(join(dir, n))
+      if (this.readDumpInfo(rel)) return { path: rel, created: false }
+    }
+    const now = localIso()
+    const fields = { id: newId(), title: 'Dump', created: now, updated: now, dump: true, schema: SCHEMA_VERSION }
+    return { path: this.rel(this.writeNewNote(dir, 'Dump', fields, '')), created: true }
   }
 
   // ---------- Ordner / Verschieben / Löschen ----------

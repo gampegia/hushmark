@@ -1,5 +1,6 @@
 // Gemeinsame Typen zwischen Main-Prozess (Dateisystem) und Oberfläche.
 // Alle Pfade sind RELATIV zum Notizordner und nutzen "/" als Trenner.
+import type { DumpKind } from './dump'
 import type { LinkChange } from './link-rewrite'
 
 export interface TreeNode {
@@ -18,6 +19,13 @@ export interface NoteData {
   created: string
   updated: string
   body: string
+  /** Gesetzt, wenn die Notiz eine Dump-Liste ist (Frontmatter `dump`) */
+  dump?: DumpKind
+}
+
+export interface CreatedDumpList {
+  path: string
+  created: boolean
 }
 
 export interface SaveRequest {
