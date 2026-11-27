@@ -7,19 +7,19 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 
 | # | Item | Status | Branch | Spec / plan |
 |---|---|---|---|---|
-| F2 | Quick capture / dump lists: capture window on `Ctrl+Alt+N`, lists marked by `dump:` frontmatter, checked entries move to "Erledigt" | review | `feature/quick-capture` | [spec](superpowers/specs/2026-11-28-quick-capture-design.md) |
+| F3 | Render most standard Markdown: no damage on save (HTML, footnotes, ~x~, [[…]], callouts), KaTeX formulas, paste of AI answers (HTML with KaTeX, Markdown with \( \)), code colors, callouts, footnotes | spec | `feature/markdown-rendering` | [spec](superpowers/specs/2026-11-29-markdown-rendering-design.md) |
 
 ## Next (requested by the user)
 
 | # | Item | Notes |
 |---|---|---|
-| F3 | Render most standard Markdown | Not every element needs a toolbar button. Candidates: footnotes, code syntax highlighting, math, sub/superscript, callouts; check what is missing today. |
 
 ## Done
 
 | # | Item | PR |
 |---|---|---|
 | F1 | Note links | [#2](https://github.com/gampegia/hushmark/pull/2) |
+| F2 | Quick capture / dump lists | [#3](https://github.com/gampegia/hushmark/pull/3) |
 
 ## Later (agreed ideas)
 
@@ -40,6 +40,8 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 - e2e window takes focus; stray OS keystrokes can make it flaky (`showInactive()` in test mode).
 
 ## Ideas (not yet agreed)
+
+- Markdown rendering left out of F3: mermaid diagrams, emoji shortcodes, rendered sub-/superscript, definition lists
 
 - Backlinks ("what links here")
 - Dark mode (colors are already CSS variables)
