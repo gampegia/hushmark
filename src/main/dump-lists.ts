@@ -1,8 +1,11 @@
 // Index aller Dump-Listen im Vault (Cache) und die Reihenfolge/Labels im Auswahlmenü.
 // Bewusst ohne Electron- und Dateisystem-Abhängigkeit: die Quelle wird injiziert.
 import { GLOBAL_KEY, GLOBAL_LABEL } from '../shared/dump'
-import type { DumpListOption } from '../shared/api'
+import { ASSET_DIR, type DumpListOption } from '../shared/api'
 import type { DumpListFile } from './vault'
+
+/** Same hidden rule as the vault's note walk: dot names and the asset folder. */
+const isHiddenPath = (p: string): boolean => p.split('/').some((s) => s.startsWith('.') || s === ASSET_DIR)
 
 export interface DumpSource {
   notePaths(): string[]
@@ -40,6 +43,7 @@ export class DumpIndex {
   update(changed: string[]): void {
     let refresh = false
     for (const p of changed) {
+      if (isHiddenPath(p)) continue
       if (p.toLowerCase().endsWith('.md')) this.read(p)
       else refresh = true
     }
