@@ -147,7 +147,8 @@ export class Tabs {
     tab.editor = createNoteEditor(editorEl, '', {
       getPath: () => tab.path,
       onChange: () => this.markDirty(tab),
-      links: this.linkHost?.(() => tab.path)
+      links: this.linkHost?.(() => tab.path),
+      isDumpList: () => tab.dump !== null
     })
     tab.editor.on('transaction', () => {
       if (tab === this.active) this.onEditorTransaction()
