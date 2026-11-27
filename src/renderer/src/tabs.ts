@@ -667,9 +667,10 @@ export class Tabs {
   /** Datei neu einlesen und anzeigen. Nur für Tabs ohne ungespeicherte Änderungen, innerhalb der Warteschlange. */
   private async reloadTab(tab: Tab): Promise<void> {
     const n = await api.readNote(tab.path)
+    // Die Dump-Art gehört zur Datei, nicht zum Text: auch bei ungespeicherten Änderungen übernehmen
+    tab.dump = n.dump ?? null
     // Während des Einlesens weitergetippt: nichts überschreiben
     if (tab.dirty) return
-    tab.dump = n.dump ?? null
     if (n.body.trimEnd() === tab.editor.getMarkdown().trimEnd() && n.title === tab.titleInput.value.trim()) return
     this.replaceContent(tab, n.body)
     tab.titleInput.value = n.title

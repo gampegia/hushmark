@@ -177,3 +177,17 @@ describe('appendToOpen', () => {
     expect(tab.editor.getMarkdown()).toContain('- [ ] Neu')
   })
 })
+
+describe('reloadIfOpen', () => {
+  it('updates tab.dump even when the tab turned dirty while the file was read', async () => {
+    const tab = (await tabs.open('P/Dump.md'))!
+    expect(tab.dump).toBe('project')
+    fakeApi.readNote.mockImplementationOnce(async (path: string) => {
+      tab.editor.chain().insertContent('x').run() // typed while the read is in flight
+      return { ...notes.get(path)!, dump: undefined }
+    })
+    await tabs.reloadIfOpen('P/Dump.md')
+    expect(tab.dirty).toBe(true)
+    expect(tab.dump).toBeNull()
+  })
+})
