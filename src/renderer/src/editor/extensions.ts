@@ -14,6 +14,7 @@ import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
 import type { LinkKind } from '../../../shared/links'
 import { dumpListMove } from './dump-move'
+import { FootnoteDef, FootnoteGroup, FootnoteRef } from './nodes/footnotes'
 import { RawBlock, RawHtmlInline, TightDocument } from './nodes/raw-html'
 
 export interface ExtensionOptions {
@@ -201,6 +202,9 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     Placeholder.configure({ placeholder: opts.placeholder ?? 'Schreib los …' }),
     RawBlock,
     RawHtmlInline,
+    FootnoteRef,
+    FootnoteGroup,
+    FootnoteDef,
     Markdown,
     noteLinks(opts),
     dumpListMove(opts.isDumpList ?? (() => false))

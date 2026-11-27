@@ -16,6 +16,16 @@ function firstHit(src: string, candidates: RegExp, scan: (s: string) => string |
   return -1
 }
 
+/**
+ * True when the block being tokenized follows the previous token without a blank line.
+ * marked folds trailing newlines into the previous token's raw (headings, a lone newline
+ * after a block), so this looks at the source text, not the token type.
+ */
+export function tightBeforeToken(tokens: MarkdownToken[]): boolean {
+  const prev = tokens[tokens.length - 1]
+  return prev !== undefined && prev.type !== 'space' && !/\n[ \t]*\n$/.test(prev.raw ?? '')
+}
+
 export const RawBlock = Node.create({
   name: 'rawBlock',
   group: 'block',
@@ -55,10 +65,7 @@ export const RawBlock = Node.create({
       const text = scanHtmlBlock(src)
       if (text === null) return undefined
       const raw = src.startsWith(text + '\n') ? text + '\n' : text
-      const prev = tokens[tokens.length - 1]
-      // marked folds trailing newlines into the previous token's raw (headings, a lone
-      // newline after a block), so decide from the source text, not the token type.
-      const tightBefore = prev !== undefined && prev.type !== 'space' && !/\n[ \t]*\n$/.test(prev.raw ?? '')
+      const tightBefore = tightBeforeToken(tokens)
       const tightAfter = /^[ \t]*\S/.test(src.slice(raw.length))
       return { type: 'rawBlock', raw, text, tightBefore, tightAfter }
     }
@@ -129,22 +136,29 @@ type JSONNode = { type?: string; attrs?: Record<string, unknown>; content?: JSON
 
 const rawText = (node: JSONNode): string => (node.content ?? []).map((c) => c.text ?? '').join('')
 
-// One newline instead of a blank line between a raw block and its neighbour when the file
-// had none, as long as reloading gives the same blocks: after the block only if its text
-// still ends there, before it only if it may interrupt a preceding paragraph.
+// Blocks that end at a line end, so a footnote definition line right after them stays a
+// definition. Paragraphs, list items and quotes would swallow it as a lazy continuation line.
+const CLOSED_BLOCKS = new Set(['heading', 'codeBlock', 'horizontalRule'])
+
+// One newline instead of a blank line between a raw block or footnote group and its
+// neighbour when the file had none, as long as reloading gives the same blocks: after the
+// block only if its text still ends there, before it only if it may interrupt a preceding
+// paragraph. Footnote definitions never interrupt anything, so they need a closed block.
 function tightJoin(a: JSONNode, b: JSONNode): boolean {
   if (a.type === 'rawBlock' && a.attrs?.tightAfter) {
     const text = rawText(a)
     if (scanHtmlBlock(text + '\nx') === text) return true
   }
-  if (b.type === 'rawBlock' && b.attrs?.tightBefore) {
+  if (!b.attrs?.tightBefore) return false
+  if (b.type === 'footnoteGroup' || (b.type === 'rawBlock' && b.attrs.kind === 'markdown')) return CLOSED_BLOCKS.has(a.type ?? '')
+  if (b.type === 'rawBlock') {
     const text = rawText(b)
-    if (a.type !== 'paragraph' || scanHtmlBlock(text + '\n', true) === text) return true
+    return a.type !== 'paragraph' || scanHtmlBlock(text + '\n', true) === text
   }
   return false
 }
 
-/** StarterKit's Document, with blank-line-free joins around raw HTML blocks. */
+/** StarterKit's Document, with blank-line-free joins around raw HTML blocks and footnote groups. */
 export const TightDocument = Node.create({
   name: 'doc',
   topNode: true,

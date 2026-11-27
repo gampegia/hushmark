@@ -53,7 +53,23 @@ const CASES: Record<string, string> = {
   headingBlankComment: '# H\n\n<!-- c -->',
   twoHtmlBlocks: '<div>a</div>\n\n<div>b</div>',
   twoComments: '<!-- a -->\n\n<!-- b -->',
-  htmlThenHtmlTight: '<!-- a -->\n<div>b</div>'
+  htmlThenHtmlTight: '<!-- a -->\n<div>b</div>',
+  // Footnotes: references and definitions stay where they are, tight runs stay tight.
+  footnotes: 'Text mit Fussnote[^1] und noch einer[^note].\n\n[^1]: Erste Notiz.\n[^note]: Zweite *Notiz*.',
+  footnoteLoose: 'A[^a] B[^b]\n\n[^a]: Eins.\n\n[^b]: Zwei.',
+  footnoteMidFile: 'Absatz[^x].\n\n[^x]: Mitten im Text.\n\nWeiter unten.',
+  footnoteMultiPara: 'A[^m]\n\n[^m]: Erster Absatz.\n\n    Zweiter Absatz.',
+  orphanFootnotes: 'Ohne Definition[^fehlt].\n\n[^unbenutzt]: Ohne Verweis.',
+  footnoteLazyLine: 'A[^1]\n\n[^1]: Erste Zeile\nzweite Zeile.\n\nWeiter.',
+  footnoteMultiParaMid: 'A[^m]\n\n[^m]: Eins.\n\n    Zwei.\n\n    Drei.\n\nWeiter.',
+  footnoteRefAfterLink: 'Siehe [Doku](https://example.com)[^d].\n\n[^d]: Mit [Link](https://x.ch) und `code`.',
+  footnoteEmptyDef: 'A[^e]\n\n[^e]:',
+  footnoteAfterHeading: '# Titel\n[^1]: Direkt unter dem Titel.',
+  footnoteAfterFence: '```\ncode\n```\n[^1]: Unter Code.',
+  footnoteNextToHtml: 'Text[^h]\n\n<div>\nx\n</div>\n\n[^h]: Notiz mit <kbd>Ctrl</kbd>.\n\n<!-- c -->',
+  footnoteAfterComment: '<!-- c -->\n[^h]: Direkt unter dem Kommentar.',
+  footnoteMultiParaAfterHeading: '# H\n[^1]: Eins.\n\n    Zwei.',
+  footnoteHtmlBlockInside: '[^h]: Eins.\n\n    <div>x</div>\n\nText'
 }
 
 // Erlaubte Normalisierung: <url> wird zur nackten URL.
@@ -105,8 +121,9 @@ describe('Markdown Round-Trip', () => {
     return out
   }
 
-  it('saves HTML-free documents exactly like the stock StarterKit document', () => {
-    const plain = Object.values(CASES).filter((md) => !md.includes('<'))
+  it('saves HTML-free, footnote-free documents exactly like the stock StarterKit document', () => {
+    // Footnote groups may join tightly after a heading or fence, which the stock document cannot.
+    const plain = Object.values(CASES).filter((md) => !md.includes('<') && !md.includes('[^'))
     for (const md of [...plain, plain.join('\n\n'), 'a\n\n&nbsp;\n\n&nbsp;\n\nb']) {
       expect(save(new Editor({ extensions: createExtensions() }), md)).toBe(save(stockEditor(), md))
     }
@@ -161,5 +178,66 @@ describe('Raw HTML im Editor', () => {
     // Remove "\n</div>": the block now runs to the next blank line, so "x" needs one.
     ed.commands.deleteRange({ from: 1 + raw.textContent.indexOf('\n</div>'), to: raw.nodeSize - 1 })
     expect(ed.getMarkdown().trim()).toBe('<div>\na\n\nx')
+  })
+})
+
+describe('Fussnoten im Editor', () => {
+  type J = { type?: string; attrs?: Record<string, unknown>; content?: J[]; text?: string; marks?: { type: string }[] }
+  const json = (ed: Editor): J => ed.getJSON() as J
+  const load = (md: string): Editor => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent(md, { contentType: 'markdown' })
+    return ed
+  }
+
+  it('loads references and a tight definition run as footnote nodes', () => {
+    const ed = load('A[^1] B[^note]\n\n[^1]: Eins.\n[^note]: Zwei *x*.')
+    const [para, group] = json(ed).content ?? []
+    expect(para.content?.filter((n) => n.type === 'footnoteRef').map((n) => n.attrs?.id)).toEqual(['1', 'note'])
+    expect(group.type).toBe('footnoteGroup')
+    expect(group.content?.map((d) => [d.type, d.attrs?.id])).toEqual([['footnoteDef', '1'], ['footnoteDef', 'note']])
+    expect(group.content?.[1].content?.some((n) => n.marks?.some((m) => m.type === 'italic'))).toBe(true)
+    const dom = ed.view.dom
+    expect(dom.querySelector('sup.footnote-ref')?.getAttribute('data-id')).toBe('1')
+    expect(dom.querySelectorAll('div.footnote-def').length).toBe(2)
+    ed.destroy()
+  })
+
+  it('keeps a multi-paragraph definition as a Markdown raw block', () => {
+    const ed = load('A[^m]\n\n[^m]: Eins.\n\n    Zwei.')
+    const block = json(ed).content?.[1]
+    expect(block?.type).toBe('rawBlock')
+    expect(block?.attrs?.kind).toBe('markdown')
+    expect(block?.content?.[0].text).toBe('[^m]: Eins.\n\n    Zwei.')
+    ed.destroy()
+  })
+
+  it('a group built in the editor gets a blank line before it', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent({
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'H' }] },
+        { type: 'footnoteGroup', content: [{ type: 'footnoteDef', attrs: { id: '1' }, content: [{ type: 'text', text: 'x' }] }] }
+      ]
+    })
+    expect(ed.getMarkdown().trim()).toBe('# H\n\n[^1]: x')
+    ed.destroy()
+  })
+
+  it('a tight group gets a blank line once a list or paragraph sits right before it', () => {
+    const def = { type: 'footnoteDef', attrs: { id: '1' }, content: [{ type: 'text', text: 'x' }] }
+    const group = { type: 'footnoteGroup', attrs: { tightBefore: true }, content: [def] }
+    const item = { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a' }] }] }
+    const before = [
+      ['- a', { type: 'bulletList', content: [item] }],
+      ['a', { type: 'paragraph', content: [{ type: 'text', text: 'a' }] }]
+    ] as [string, object][]
+    for (const [md, node] of before) {
+      const ed = new Editor({ extensions: createExtensions() })
+      ed.commands.setContent({ type: 'doc', content: [node, group] } as Parameters<typeof ed.commands.setContent>[0])
+      expect(ed.getMarkdown().trim()).toBe(md + '\n\n[^1]: x')
+      ed.destroy()
+    }
   })
 })
