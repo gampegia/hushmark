@@ -12,6 +12,10 @@ describe('scanFootnoteRef', () => {
     expect(scanFootnoteRef('[^a^b]')).toBeNull()
   })
   it('only at the start', () => expect(scanFootnoteRef('x[^1]')).toBeNull())
+  it('mid-line `[^id]:` is a ref', () => {
+    expect(scanFootnoteRef('[^1]: dort.', 'e')).toEqual({ raw: '[^1]', id: '1' })
+  })
+  it('`[^id]:` after a newline is not a ref', () => expect(scanFootnoteRef('[^1]: x', '\n')).toBeNull())
 })
 
 describe('scanFootnoteDefs', () => {
@@ -36,7 +40,15 @@ describe('scanFootnoteDefs', () => {
     expect(scanFootnoteDefs('[^a]: Eins.')).toEqual({ raw: '[^a]: Eins.', complex: false, defs: [{ id: 'a', text: 'Eins.' }] })
   })
   it('empty definition text', () => {
-    expect(scanFootnoteDefs('[^a]:\n')?.defs).toEqual([{ id: 'a', text: '' }])
+    expect(scanFootnoteDefs('[^a]:\n')?.defs).toEqual([{ id: 'a', text: '', sep: '' }])
+  })
+  it('keeps a separator other than one space', () => {
+    expect(scanFootnoteDefs('[^a]:\tx\n[^b]:  y\n[^c]:z\n[^d]: w')?.defs).toEqual([
+      { id: 'a', text: 'x', sep: '\t' },
+      { id: 'b', text: 'y', sep: '  ' },
+      { id: 'c', text: 'z', sep: '' },
+      { id: 'd', text: 'w' }
+    ])
   })
   it('a following unindented block is not part of the run', () => {
     expect(scanFootnoteDefs('[^a]: Eins.\n\nText')?.complex).toBe(false)

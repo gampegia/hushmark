@@ -69,12 +69,28 @@ const CASES: Record<string, string> = {
   footnoteNextToHtml: 'Text[^h]\n\n<div>\nx\n</div>\n\n[^h]: Notiz mit <kbd>Ctrl</kbd>.\n\n<!-- c -->',
   footnoteAfterComment: '<!-- c -->\n[^h]: Direkt unter dem Kommentar.',
   footnoteMultiParaAfterHeading: '# H\n[^1]: Eins.\n\n    Zwei.',
-  footnoteHtmlBlockInside: '[^h]: Eins.\n\n    <div>x</div>\n\nText'
+  footnoteHtmlBlockInside: '[^h]: Eins.\n\n    <div>x</div>\n\nText',
+  // A definition-looking line inside a container or paragraph stays what it was.
+  footnoteLazyInList: '- a[^1]\n[^1]: x',
+  footnoteLazyInOrdered: '1. a[^1]\n2. b\n[^1]: x',
+  footnoteLazyInListThenText: '- a[^1]\n[^1]: x\n\nText',
+  footnoteFirstInItem: '- [^1]: x',
+  footnoteLooseInItem: '- a\n\n  [^1]: x',
+  footnoteFirstInItemNested: '- [^1]: x\n  - sub',
+  footnoteLineInParagraph: 'Text\n[^1]: x',
+  // Mid-line `[^id]:` is a reference.
+  footnoteRefBeforeColon: 'Fussnote[^1]: dort.\n\n[^1]: Notiz.',
+  // The separator after `[^id]:` is kept.
+  footnoteTabSeparator: 'A[^1]\n\n[^1]:\tMit Tab.\n[^2]:  Zwei Leerzeichen.\n[^3]:Ohne.'
 }
 
 // Erlaubte Normalisierung: <url> wird zur nackten URL.
 const NORMALISED: Record<string, [string, string]> = {
-  autolink: ['<https://x.ch>', 'https://x.ch']
+  autolink: ['<https://x.ch>', 'https://x.ch'],
+  // A definition-looking lazy line behaves like any lazy text line (stock behaviour):
+  // a quote gets `> ` on it, a task item ends before it.
+  footnoteLazyInQuote: ['> a\n[^1]: x', '> a\n> [^1]: x'],
+  footnoteLazyInTask: ['- [ ] a[^1]\n[^1]: x', '- [ ] a[^1]\n\n[^1]: x']
 }
 
 describe('Markdown Round-Trip', () => {
@@ -90,6 +106,7 @@ describe('Markdown Round-Trip', () => {
   for (const [name, [md, expected]] of Object.entries(NORMALISED)) {
     it(name, () => {
       expect(roundTrip(md).trim()).toBe(expected)
+      expect(roundTrip(expected).trim()).toBe(expected)
     })
   }
 
@@ -209,6 +226,19 @@ describe('Fussnoten im Editor', () => {
     expect(block?.type).toBe('rawBlock')
     expect(block?.attrs?.kind).toBe('markdown')
     expect(block?.content?.[0].text).toBe('[^m]: Eins.\n\n    Zwei.')
+    ed.destroy()
+  })
+
+  it('reads its own HTML back (copy and paste)', () => {
+    const md = 'A[^1] B[^note]\n\n[^1]: Eins.\n[^note]: Zwei *x*.'
+    const html = load(md).getHTML()
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent(html)
+    const [para, group] = json(ed).content ?? []
+    expect(para.content?.filter((n) => n.type === 'footnoteRef').map((n) => n.attrs?.id)).toEqual(['1', 'note'])
+    expect(group.type).toBe('footnoteGroup')
+    expect(group.content?.map((d) => [d.type, d.attrs?.id])).toEqual([['footnoteDef', '1'], ['footnoteDef', 'note']])
+    expect(ed.getMarkdown().trim()).toBe(md)
     ed.destroy()
   })
 
