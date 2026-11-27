@@ -245,6 +245,8 @@ kbd {
 .tiptap pre.raw-block code { font-size: 12px; }
 .tiptap .raw-inline { font-family: var(--font-mono); font-size: 0.85em; color: var(--raw-text); background: var(--raw-bg); border-radius: 4px; padding: 1px 3px; }
 .tiptap blockquote { margin-left: 0; padding-left: 14px; border-left: 3px solid var(--border-strong); color: var(--text-muted); }
+.tiptap .callout { margin: 0.8em 0; padding: 8px 14px; border-left: 3px solid var(--accent); background: var(--bg-subtle); border-radius: var(--radius-sm); }
+.tiptap .callout-title { font-weight: 600; }
 .tiptap hr { border: none; border-top: 1px solid var(--border); margin: 1.5em 0; }
 .tiptap ul, .tiptap ol { padding-left: 1.5em; margin: 0.4em 0; }
 .tiptap li > p { margin: 0; }

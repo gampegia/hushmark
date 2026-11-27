@@ -153,7 +153,32 @@ const CASES: Record<string, string> = {
   starsAcrossLink: '[a\\*b](u) c\\*d',
   // Fix round 3: a cut-off `<b` before known mark delimiters stays bare.
   tagCutBeforeBold: 'a <b**x**',
-  tagCutBeforeCode: 'a <b`c`'
+  tagCutBeforeCode: 'a <b`c`',
+  // Callouts: marker, fold sign and title stay as written; unknown types stay callouts.
+  calloutNote: '> [!NOTE]\n> Wichtig zu wissen.',
+  calloutTitle: '> [!WARNING] Achtung\n> Nicht löschen.\n>\n> Zweiter Absatz.',
+  calloutFold: '> [!tip]- Eingeklappt\n> Inhalt',
+  calloutUnknown: '> [!FOO]\n> Unbekannt',
+  calloutEmpty: '> [!IMPORTANT]',
+  calloutList: '> [!CAUTION]\n> - eins\n> - zwei',
+  calloutOpenFold: '> [!Note]+ Offen *kursiv*\n> Text',
+  calloutTitleOnly: '> [!TIP] Nur ein Titel',
+  calloutCode: '> [!NOTE]\n> ```js\n> const a = 1\n> ```',
+  calloutNested: '> [!NOTE] Aussen\n> > [!TIP]\n> > Innen\n>\n> Weiter',
+  calloutQuoteInside: '> [!NOTE]\n> > Zitat',
+  calloutAfterHeading: '# Titel\n\n> [!NOTE]\n> Text',
+  calloutsConsecutive: '> [!NOTE]\n> Eins\n\n> [!TIP]\n> Zwei',
+  calloutThenText: '> [!NOTE]\n> Eins\n\nDanach',
+  calloutInList: '- Punkt\n  > [!NOTE]\n  > Text',
+  calloutTitleSpaces: '> [!NOTE]  Zwei Leerzeichen\n> x',
+  calloutMarkerInBody: '> [!NOTE]\n> Text\n> [!TIP] bleibt Text',
+  calloutFootnote: '> [!NOTE]\n> Text[^1]\n\n[^1]: Notiz.',
+  // A plain quote whose marker sits later in the text stays a plain quote.
+  quoteMarkerMidText: '> Text\n> [!NOTE] nur Text',
+  quoteMarkerNotFirst: '> Text\n>\n> [!NOTE]',
+  quoteMarkerNoSpace: '> [!NOTE]x',
+  // An escaped marker keeps the quote plain.
+  quoteEscapedMarker: '> \\[!NOTE] kein Callout'
 }
 
 // Erlaubte Normalisierung: <url> wird zur nackten URL.
@@ -176,7 +201,12 @@ const NORMALISED: Record<string, [string, string]> = {
   footnoteInItemFenceLike: ['- [^1]: x\n  ```a`b\n  more', '- [^1]: x\n\\`\\`\\`a\\`b\nmore'],
   footnoteInItemBlankSub: ['- [^1]: x\n\n  - sub', '- [^1]: x\n  - sub'],
   footnoteTwoLinesInItem: ['- [^1]: x\n  [^2]: y\n  weiter', '- [^1]: x\n[^2]: y\nweiter'],
-  footnoteInItemThenItem: ['- [^1]: x\n- b\n  [^2]: y', '- [^1]: x\n- b\n[^2]: y']
+  footnoteInItemThenItem: ['- [^1]: x\n- b\n  [^2]: y', '- [^1]: x\n- b\n[^2]: y'],
+  // Callouts save like stock blockquotes in these layouts: a lazy line gets `> `, a quote
+  // right under a paragraph gets a blank line, `>x` gets its space.
+  calloutLazyLine: ['> [!NOTE]\n> a\nlazy', '> [!NOTE]\n> a\n> lazy'],
+  calloutUnderParagraph: ['Text\n> [!NOTE]\n> x', 'Text\n\n> [!NOTE]\n> x'],
+  calloutNoSpace: ['>[!NOTE]\n>x', '> [!NOTE]\n> x']
 }
 
 // Inputs with a footnote line inside a list or quote: no character may get lost.
@@ -232,7 +262,7 @@ describe('Markdown Round-Trip', () => {
   // Reference: the same extensions with StarterKit's own Document instead of TightDocument.
   const stockEditor = (): Editor => {
     const exts = createExtensions().filter((e) => e.name !== 'doc' && e.name !== 'starterKit')
-    return new Editor({ extensions: [StarterKit.configure({ underline: false, link: false, strike: false }), ...exts] })
+    return new Editor({ extensions: [StarterKit.configure({ underline: false, link: false, strike: false, blockquote: false }), ...exts] })
   }
   const save = (ed: Editor, content: string | object): string => {
     if (typeof content === 'string') ed.commands.setContent(content, { contentType: 'markdown' })
@@ -269,6 +299,8 @@ describe('Text escaping on save', () => {
     listItem: (kids) => [{ type: 'bulletList', content: [{ type: 'listItem', content: [p(...kids)] }] }],
     orderedItem: (kids) => [{ type: 'orderedList', content: [{ type: 'listItem', content: [p(...kids)] }] }],
     quote: (kids) => [{ type: 'blockquote', content: [p(...kids)] }],
+    calloutTitle: (kids) => [{ type: 'callout', attrs: { type: 'NOTE', fold: '' }, content: [{ type: 'calloutTitle', content: kids }] }],
+    calloutBody: (kids) => [{ type: 'callout', attrs: { type: 'NOTE', fold: '' }, content: [{ type: 'calloutTitle' }, p(...kids)] }],
     heading: (kids) => [{ type: 'heading', attrs: { level: 2 }, content: kids }],
     cell: (kids) => [
       {
@@ -368,7 +400,7 @@ describe('Text escaping on save', () => {
       const ed = new Editor({ extensions: createExtensions() })
       for (const s of TEXTS) {
         for (const [edge, kids] of Object.entries(EDGES)) {
-          const isHeading = layout === 'heading' || layout === 'cell'
+          const isHeading = layout === 'heading' || layout === 'cell' || layout === 'calloutTitle'
           if (isHeading && (s.includes('\n') || edge.endsWith('Break'))) continue
           if (KNOWN_LIST_LIMIT.has(`${layout}/${edge}/${s}`)) continue
           ed.commands.setContent({ type: 'doc', content: wrap(kids(s)) })
@@ -558,5 +590,63 @@ describe('Fussnoten im Editor', () => {
       expect(ed.getMarkdown().trim()).toBe(md + '\n\n[^1]: x')
       ed.destroy()
     }
+  })
+})
+
+describe('Callouts im Editor', () => {
+  type J = { type?: string; attrs?: Record<string, unknown>; content?: J[]; text?: string }
+  const load = (md: string): Editor => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent(md, { contentType: 'markdown' })
+    return ed
+  }
+  const text = (t: string): J => ({ type: 'text', text: t })
+  const para = (t: string): J => ({ type: 'paragraph', content: [text(t)] })
+
+  it('loads a marker quote as callout with title and body, a plain quote stays a blockquote', () => {
+    const ed = load('> [!tip]- Eingeklappt\n> Inhalt\n\n> Text\n> [!NOTE] nur Text')
+    const [callout, quote] = (ed.getJSON() as J).content ?? []
+    expect(callout.type).toBe('callout')
+    expect(callout.attrs).toMatchObject({ type: 'tip', fold: '-' })
+    expect(callout.content?.map((n) => n.type)).toEqual(['calloutTitle', 'paragraph'])
+    expect(callout.content?.[0].content?.[0].text).toBe('Eingeklappt')
+    expect(quote.type).toBe('blockquote')
+    ed.destroy()
+  })
+
+  it('renders a div with the callout kind, unknown types as other', () => {
+    const ed = load('> [!Warning] T\n> x\n\n> [!FOO]')
+    const html = ed.getHTML()
+    expect(html).toContain('<div data-callout-type="Warning" class="callout" data-callout="warning"><div class="callout-title">T</div><p>x</p></div>')
+    expect(html).toContain('data-callout="other"')
+    ed.destroy()
+  })
+
+  it('reads its own HTML back (copy and paste)', () => {
+    const ed = load('> [!tip]+ Titel\n> Text')
+    const html = ed.getHTML()
+    ed.commands.setContent(html)
+    expect(ed.getMarkdown().trim()).toBe('> [!tip]+ Titel\n> Text')
+    ed.destroy()
+  })
+
+  it('a quote typed with a marker as its first line saves escaped and stays a quote', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    for (const first of ['[!NOTE]', '[!NOTE] Titel', '[!tip]-']) {
+      ed.commands.setContent({ type: 'doc', content: [{ type: 'blockquote', content: [para(first), para('x')] }] } as Parameters<typeof ed.commands.setContent>[0])
+      const md = ed.getMarkdown().trim()
+      expect(md).toBe('> \\' + first + '\n>\n> x')
+      ed.commands.setContent(md, { contentType: 'markdown' })
+      expect((ed.getJSON() as J).content?.[0].type).toBe('blockquote')
+    }
+    ed.destroy()
+  })
+
+  it('a callout built in the editor saves with marker, fold and title', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    const callout = { type: 'callout', attrs: { type: 'NOTE', fold: '+' }, content: [{ type: 'calloutTitle', content: [text('T')] }, para('a'), para('b')] }
+    ed.commands.setContent({ type: 'doc', content: [callout] } as Parameters<typeof ed.commands.setContent>[0])
+    expect(ed.getMarkdown().trim()).toBe('> [!NOTE]+ T\n> a\n>\n> b')
+    ed.destroy()
   })
 })

@@ -15,6 +15,7 @@ import { Markdown } from '@tiptap/markdown'
 import type { LinkKind } from '../../../shared/links'
 import { dumpListMove } from './dump-move'
 import { markdownSafety } from './nodes/markdown-safety'
+import { Callout, CalloutTitle, QuoteBlockquote } from './nodes/callout'
 import { FootnoteDef, FootnoteGroup, FootnoteLiteral, FootnoteRef } from './nodes/footnotes'
 import { RawBlock, RawHtmlInline, TightDocument } from './nodes/raw-html'
 
@@ -192,9 +193,13 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
       underline: false, // kein Markdown-Standard
       link: false,
       strike: false, // markdownSafety: strike only on ~~
-      document: false // TightDocument
+      document: false, // TightDocument
+      blockquote: false // QuoteBlockquote
     }),
     TightDocument,
+    QuoteBlockquote,
+    Callout,
+    CalloutTitle,
     PlainUrlLink,
     TaskList,
     TaskItem.configure({ nested: true }),
