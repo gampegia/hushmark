@@ -27,6 +27,9 @@ export class TabAppendBridge {
    * Resolves with the renderer's reply. No renderer or a failed send → `not-open`.
    * No reply within the timeout → `not-open` (main then writes the file; if the tab inserts the
    * entry later, its save overwrites main's write, so the file ends with one entry).
+   * Accepted race: if the tab's save lands just before the timeout but its `saved` reply arrives
+   * just after, main also writes the entry, so the list can end with a duplicate entry. A
+   * duplicate is accepted, a lost entry is not.
    */
   request(path: string, text: string): Promise<TabAppendResult> {
     const id = this.nextId++

@@ -165,6 +165,36 @@ describe('CaptureService', () => {
     expect(config.data.capture.recent).not.toContain(`X${RECENT_MAX - 1}/Dump.md`)
   })
 
+  it('a draft saved while the tab route is pending survives the success', async () => {
+    appendInOpenTab.mockImplementation(async () => {
+      svc.saveDraft('Neu', '')
+      return 'saved'
+    })
+    expect(await svc.submit('Idee', 'P/Dump.md')).toEqual({ ok: true })
+    expect(config.data.capture.draft).toEqual({ text: 'Neu', list: '' })
+  })
+
+  it('overlapping submits: the first success does not clear the second draft', async () => {
+    let releaseFirst!: (r: TabAppendResult) => void
+    appendInOpenTab.mockImplementationOnce(() => new Promise((r) => (releaseFirst = r)))
+    appendInOpenTab.mockImplementationOnce(async () => 'save-failed')
+    const first = svc.submit('Eins', 'P/Dump.md')
+    expect(await svc.submit('Zwei', 'P/Dump.md')).toMatchObject({ ok: false })
+    releaseFirst('saved')
+    expect(await first).toEqual({ ok: true })
+    expect(config.data.capture.draft).toEqual({ text: 'Zwei', list: 'P/Dump.md' })
+  })
+
+  it('malformed recent in memory cannot turn a written entry into a failure', async () => {
+    ;(config.data.capture as unknown as { recent: unknown }).recent = 'kaputt'
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(await svc.submit('Idee', 'P/Dump.md')).toEqual({ ok: true })
+    warn.mockRestore()
+    expect(config.data.capture.recent).toEqual(['P/Dump.md'])
+    expect(read('P/Dump.md').trimEnd().endsWith('- [ ] Idee')).toBe(true)
+    expect(config.data.capture.draft).toBeNull()
+  })
+
   it('discard and blank saveDraft clear the draft', () => {
     svc.saveDraft('Halb', '')
     svc.discard()

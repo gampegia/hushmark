@@ -58,6 +58,8 @@ export class CaptureService {
       return { ok: true }
     }
     this.saveDraft(text, list)
+    // A later saveDraft (window reopened while this submit waits) must survive this success.
+    const mine = this.capture.draft
     let path: string
     let project = false
     try {
@@ -75,12 +77,20 @@ export class CaptureService {
     } catch (err) {
       return { ok: false, error: 'Nicht gespeichert: ' + (err instanceof Error ? err.message : String(err)) }
     }
-    if (project) {
-      this.capture.recent = [path, ...this.capture.recent.filter((r) => !sameKey(r, path))].slice(0, RECENT_MAX)
+    // The entry is saved: nothing below may turn that into a failure (a retry would duplicate it).
+    try {
+      if (project) this.remember(path)
+    } catch (err) {
+      console.warn('Zuletzt verwendete Listen nicht aktualisiert:', err)
     }
-    this.capture.draft = null
+    if (this.capture.draft === mine) this.capture.draft = null
     this.deps.config.save()
     return { ok: true }
+  }
+
+  private remember(path: string): void {
+    const recent = Array.isArray(this.capture.recent) ? this.capture.recent : []
+    this.capture.recent = [path, ...recent.filter((r) => typeof r === 'string' && !sameKey(r, path))].slice(0, RECENT_MAX)
   }
 
   private createGlobal(): string {

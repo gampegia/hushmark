@@ -35,6 +35,16 @@ export interface Config {
 
 export const DEFAULT_UI: UiState = { tabs: [], active: null, expanded: [], sidebarWidth: 260 }
 
+/** Hand-edited or broken values must not break capture: keep only well-typed fields. */
+function normalizeCapture(raw: unknown): CaptureConfig {
+  const c = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const d = c.draft && typeof c.draft === 'object' ? (c.draft as Record<string, unknown>) : null
+  return {
+    draft: d && typeof d.text === 'string' && typeof d.list === 'string' ? { text: d.text, list: d.list } : null,
+    recent: Array.isArray(c.recent) ? c.recent.filter((r): r is string => typeof r === 'string') : []
+  }
+}
+
 export class ConfigStore {
   private file: string
   data: Config
@@ -64,7 +74,7 @@ export class ConfigStore {
       ...defaults,
       ...loaded,
       ui: { ...DEFAULT_UI, ...(loaded.ui ?? {}) },
-      capture: { draft: null, recent: [], ...(loaded.capture ?? {}) }
+      capture: normalizeCapture(loaded.capture)
     }
   }
 
