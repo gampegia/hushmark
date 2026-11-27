@@ -614,6 +614,8 @@ export class Tabs {
     if (!tab || tab.missing) return Promise.resolve('not-open')
     return this.enqueue(tab, async (): Promise<TabAppendResult> => {
       if (!this.tabs.includes(tab) || tab.missing) return 'not-open'
+      // A navigate/back/forward queued before this job may have switched the tab to another note
+      if (tab.path.toLowerCase() !== k) return 'not-open'
       // Errors before the insert also answer save-failed (main keeps the draft): answering not-open
       // here would let main write the file and a dirty tab's next save overwrite it
       try {

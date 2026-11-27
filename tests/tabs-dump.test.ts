@@ -151,6 +151,18 @@ describe('appendToOpen', () => {
     }
   })
 
+  it('a navigate queued before the entry: the entry never lands in the other note (I1)', async () => {
+    note('P/Andere.md', 'Text von B')
+    const tab = (await tabs.open('P/Dump.md'))!
+    const navigating = tabs.navigate(tab, 'P/Andere.md')
+    const appending = tabs.appendToOpen('P/Dump.md', 'Neu')
+    await navigating
+    expect(await appending).toBe('not-open')
+    expect(tab.path).toBe('P/Andere.md')
+    expect(tab.editor.getMarkdown()).not.toContain('Neu')
+    expect(fakeApi.saveNote).not.toHaveBeenCalled()
+  })
+
   it('a save held by a relink waits; the entry lands after it', async () => {
     const tab = (await tabs.open('P/Dump.md'))!
     let finish!: () => void
