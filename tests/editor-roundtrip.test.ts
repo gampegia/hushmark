@@ -42,16 +42,17 @@ const CASES: Record<string, string> = {
   inlineHtmlInCode: 'Code `<kbd>` bleibt Code.',
   loneInlineTag: 'Drück <kbd>Ctrl allein',
   boldAroundInlineHtml: '**<kbd>x</kbd>** y',
-  htmlLoneTag: '<p align="center">\n  <img src="a.png">\n</p>\n\nText'
+  htmlLoneTag: '<p align="center">\n  <img src="a.png">\n</p>\n\nText',
+  // HTML block next to another block without a blank line: no blank line is added.
+  htmlInterruptsParagraph: 'Text\n<div>\nx\n</div>',
+  textAfterHtmlClose: '<div>\na\n</div>\nx',
+  textAfterComment: '<!-- c -->\nText',
+  headingAroundComment: '# H\n<!-- c -->\n## I'
 }
 
 // Erlaubte Normalisierung: <url> wird zur nackten URL.
-// Pinned: an HTML block and an adjacent paragraph are two blocks (CommonMark), so a blank
-// line is added between them. Text is unchanged.
 const NORMALISED: Record<string, [string, string]> = {
-  autolink: ['<https://x.ch>', 'https://x.ch'],
-  htmlInterruptsParagraph: ['Text\n<div>\nx\n</div>', 'Text\n\n<div>\nx\n</div>'],
-  textAfterHtmlClose: ['<div>\na\n</div>\nx', '<div>\na\n</div>\n\nx']
+  autolink: ['<https://x.ch>', 'https://x.ch']
 }
 
 describe('Markdown Round-Trip', () => {
@@ -106,5 +107,13 @@ describe('Raw HTML im Editor', () => {
     expect(ed.state.doc.firstChild!.textContent).toBe('<div>\nx\n</div>')
     expect(ed.state.selection.$from.parent.type.name).toBe('paragraph')
     expect(ed.state.doc.child(1).type.name).toBe('paragraph')
+  })
+
+  it('adds the blank line once the edited block would swallow the next line', () => {
+    const ed = make('<div>\na\n</div>\nx')
+    const raw = ed.state.doc.firstChild!
+    // Remove "\n</div>": the block now runs to the next blank line, so "x" needs one.
+    ed.commands.deleteRange({ from: 1 + raw.textContent.indexOf('\n</div>'), to: raw.nodeSize - 1 })
+    expect(ed.getMarkdown().trim()).toBe('<div>\na\n\nx')
   })
 })

@@ -14,7 +14,7 @@ import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
 import type { LinkKind } from '../../../shared/links'
 import { dumpListMove } from './dump-move'
-import { RawBlock, RawHtmlInline } from './nodes/raw-html'
+import { RawBlock, RawHtmlInline, TightDocument } from './nodes/raw-html'
 
 export interface ExtensionOptions {
   /** Wandelt einen relativen Bildpfad (z. B. "_assets/x.png") in eine anzeigbare URL um. */
@@ -188,8 +188,10 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
   return [
     StarterKit.configure({
       underline: false, // kein Markdown-Standard
-      link: false
+      link: false,
+      document: false // TightDocument
     }),
+    TightDocument,
     PlainUrlLink,
     TaskList,
     TaskItem.configure({ nested: true }),

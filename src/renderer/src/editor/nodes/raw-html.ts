@@ -1,7 +1,7 @@
 // Raw HTML in notes: kept verbatim on load and save, shown as muted source text.
 // Never rendered as HTML. `rawBlock` with kind 'markdown' also holds Markdown the
 // editor cannot model (used by footnotes).
-import { Mark, Node } from '@tiptap/core'
+import { Mark, Node, type MarkdownToken } from '@tiptap/core'
 import { scanHtmlBlock, scanHtmlInline } from '../syntax/html-scan'
 
 export type RawBlockKind = 'html' | 'markdown'
@@ -30,7 +30,10 @@ export const RawBlock = Node.create({
         default: 'html' as RawBlockKind,
         parseHTML: (el: HTMLElement) => (el.getAttribute('data-kind') === 'markdown' ? 'markdown' : 'html'),
         renderHTML: (attrs: { kind?: RawBlockKind }) => ({ 'data-kind': attrs.kind ?? 'html' })
-      }
+      },
+      // No blank line before / after this block in the file (see TightDocument).
+      tightBefore: { default: false, rendered: false },
+      tightAfter: { default: false, rendered: false }
     }
   },
 
@@ -48,16 +51,23 @@ export const RawBlock = Node.create({
     // Only line starts where an HTML block may interrupt a paragraph (preflight C2).
     // Index 0 is skipped: marked calls this with the paragraph minus its first character.
     start: (src: string) => firstHit(src, /\n {0,3}</g, (s) => scanHtmlBlock(s.slice(1), true)) + 1 || -1,
-    tokenize: (src: string) => {
+    tokenize: (src: string, tokens: MarkdownToken[]) => {
       const text = scanHtmlBlock(src)
       if (text === null) return undefined
       const raw = src.startsWith(text + '\n') ? text + '\n' : text
-      return { type: 'rawBlock', raw, text }
+      const prev = tokens[tokens.length - 1]
+      const tightBefore = prev !== undefined && prev.type !== 'space'
+      const tightAfter = /^[ \t]*\S/.test(src.slice(raw.length))
+      return { type: 'rawBlock', raw, text, tightBefore, tightAfter }
     }
   },
 
   parseMarkdown: (token, helpers) =>
-    helpers.createNode('rawBlock', { kind: 'html' }, token.text ? [helpers.createTextNode(token.text as string)] : []),
+    helpers.createNode(
+      'rawBlock',
+      { kind: 'html', tightBefore: token.tightBefore === true, tightAfter: token.tightAfter === true },
+      token.text ? [helpers.createTextNode(token.text as string)] : []
+    ),
 
   renderMarkdown: (node) => (node.content ?? []).map((child) => child.text ?? '').join(''),
 
@@ -111,4 +121,36 @@ export const RawHtmlInline = Mark.create({
 
   // code: true puts this mark in codeTypes, so the text is neither escaped nor entity-encoded.
   renderMarkdown: (node, h) => (node.content ? h.renderChildren(node.content) : '')
+})
+
+type JSONNode = { type?: string; attrs?: Record<string, unknown>; content?: JSONNode[]; text?: string }
+
+const rawText = (node: JSONNode): string => (node.content ?? []).map((c) => c.text ?? '').join('')
+
+// One newline instead of a blank line between a raw block and its neighbour when the file
+// had none, as long as reloading gives the same blocks: after the block only if its text
+// still ends there, before it only if it may interrupt a preceding paragraph.
+function tightJoin(a: JSONNode, b: JSONNode): boolean {
+  if (a.type === 'rawBlock' && a.attrs?.tightAfter) {
+    const text = rawText(a)
+    if (scanHtmlBlock(text + '\nx') === text) return true
+  }
+  if (b.type === 'rawBlock' && b.attrs?.tightBefore) {
+    const text = rawText(b)
+    if (a.type !== 'paragraph' || scanHtmlBlock(text + '\n', true) === text) return true
+  }
+  return false
+}
+
+/** StarterKit's Document, with blank-line-free joins around raw HTML blocks. */
+export const TightDocument = Node.create({
+  name: 'doc',
+  topNode: true,
+  content: 'block+',
+  renderMarkdown: (node, h) => {
+    const kids = (node.content ?? []) as JSONNode[]
+    return kids
+      .map((kid, i) => (i === 0 ? '' : tightJoin(kids[i - 1], kid) ? '\n' : '\n\n') + h.renderChildren([kid]))
+      .join('')
+  }
 })
