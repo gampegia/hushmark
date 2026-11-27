@@ -1,5 +1,6 @@
 // Gemeinsame Typen zwischen Main-Prozess (Dateisystem) und Oberfläche.
 // Alle Pfade sind RELATIV zum Notizordner und nutzen "/" als Trenner.
+import type { DumpKind } from './dump'
 import type { LinkChange } from './link-rewrite'
 
 export interface TreeNode {
@@ -18,6 +19,54 @@ export interface NoteData {
   created: string
   updated: string
   body: string
+  /** Gesetzt, wenn die Notiz eine Dump-Liste ist (Frontmatter `dump`) */
+  dump?: DumpKind
+}
+
+/** Eintrag im Auswahlmenü; key = GLOBAL_KEY oder relativer Pfad der Liste */
+export interface DumpListOption {
+  key: string
+  label: string
+}
+
+/** What the capture window shows when it opens. */
+export interface CaptureState {
+  lists: DumpListOption[]
+  /** Index into lists: the restored draft's list, else 0 (Allgemein) */
+  selected: number
+  text: string
+  /** Short German note for the alert line (e.g. the restored draft's list is gone) */
+  notice?: string
+}
+
+export type SubmitResult = { ok: true } | { ok: false; error: string }
+
+/** Bridge of the capture window (preload `capture.ts`, exposed as `window.capture`). */
+export interface CaptureApi {
+  /** 'capture:show': the window is about to be shown */
+  onShow(cb: (s: CaptureState) => void): void
+  /** send 'capture:draft' */
+  saveDraft(text: string, list: string): void
+  /** invoke 'capture:submit'; main closes the window on ok */
+  submit(text: string, list: string): Promise<SubmitResult>
+  /** send 'capture:cancel': discard the draft and close */
+  cancel(): void
+  /** send 'capture:hide': close without touching the draft (Esc while a submit is pending) */
+  hide(): void
+}
+
+/**
+ * Reply of the renderer to `dump-append` (an entry for a list that may be open in a tab).
+ * - `not-open`: no tab has the list (or the renderer did not take the entry); main writes the file.
+ * - `saved`: a tab took the entry and its save succeeded; main writes nothing.
+ * - `save-failed`: a tab took the entry but the save failed; main writes nothing and keeps the draft.
+ * Once the entry is in a tab, any error must reply `save-failed`, never `not-open`.
+ */
+export type TabAppendResult = 'not-open' | 'saved' | 'save-failed'
+
+export interface CreatedDumpList {
+  path: string
+  created: boolean
 }
 
 export interface SaveRequest {
@@ -71,6 +120,8 @@ export interface NotesApi {
   setTitle(path: string, title: string, previousTitle?: string): Promise<LinkUpdateResult>
   createNote(folder: string, template?: string): Promise<CreatedNote>
   createFolder(parent: string, name: string): Promise<string>
+  /** Existing dump list of the folder, or a new note "Dump" with `dump: true` */
+  createDumpList(folder: string): Promise<CreatedDumpList>
   renameFolder(path: string, name: string): Promise<LinkUpdateResult>
   move(path: string, targetFolder: string): Promise<LinkUpdateResult>
   trash(path: string): Promise<void>
@@ -92,6 +143,8 @@ export interface NotesApi {
   onExternalChange(cb: (path: string) => void): void
   onFlushRequest(cb: () => void): void
   onOpenNote(cb: (note: CreatedNote) => void): void
+  /** Entry for a list that may be open in a tab; the reply goes back as `dump-append-done` */
+  onDumpAppend(cb: (path: string, text: string) => Promise<TabAppendResult>): void
 }
 
 export const TEMPLATE_DIR = '.templates'

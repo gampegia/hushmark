@@ -2,16 +2,7 @@
 // Prüft: Markdown laden -> wieder speichern ergibt denselben Text.
 // Schutz davor, dass Editor-Änderungen bestehende Notizen verändern.
 import { describe, expect, it } from 'vitest'
-import { Editor } from '@tiptap/core'
-import { createExtensions } from '../src/renderer/src/editor/extensions'
-
-function roundTrip(md: string): string {
-  const editor = new Editor({ extensions: createExtensions() })
-  editor.commands.setContent(md, { contentType: 'markdown' })
-  const out = editor.getMarkdown()
-  editor.destroy()
-  return out
-}
+import { roundTrip } from './helpers/round-trip'
 
 const CASES: Record<string, string> = {
   headings: '# Titel\n\n## Abschnitt\n\n### Unterabschnitt\n\n#### Ebene 4',
@@ -35,7 +26,9 @@ const CASES: Record<string, string> = {
   oddLink: '[x](Notes%20%28alt%29/%5B1%5D%20%232%20100%25.md)',
   balancedParens: '[x](a(b).md)',
   angleParen: '[x](<a(b.md>)',
-  angleBracket: '[x](<a\\<b.md>)'
+  angleBracket: '[x](<a\\<b.md>)',
+  // Dump-Liste: offene Einträge, Abschnitt Erledigt mit Leerzeile.
+  dumpList: '- [ ] Idee für Fokus-Modus\n- [ ] Prof wegen Abgabe fragen\n\n## Erledigt\n\n- [x] Icon neu machen'
 }
 
 describe('Markdown Round-Trip', () => {

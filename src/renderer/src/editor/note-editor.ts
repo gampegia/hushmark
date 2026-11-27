@@ -33,6 +33,8 @@ export interface NoteEditorHost {
   getPath(): string
   onChange(): void
   links?: EditorLinkHost
+  /** True while the note is a dump list (Erledigt move on check-off) */
+  isDumpList?(): boolean
 }
 
 export function createNoteEditor(element: HTMLElement, body: string, host: NoteEditorHost): Editor {
@@ -70,7 +72,8 @@ export function createNoteEditor(element: HTMLElement, body: string, host: NoteE
     extensions: createExtensions({
       resolveImage,
       linkKind: links && ((href) => links.kind(href)),
-      onLinkTrigger: links && ((range) => links.trigger(editor, range))
+      onLinkTrigger: links && ((range) => links.trigger(editor, range)),
+      isDumpList: () => host.isDumpList?.() ?? false
     }),
     editorProps: {
       attributes: { spellcheck: 'true' },

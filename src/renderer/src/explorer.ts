@@ -173,6 +173,7 @@ export class Explorer {
     ]
     if (!isRoot) {
       entries.push(
+        { label: 'Dump-Liste hier anlegen', icon: 'listChecks', action: () => void this.createDumpList(node.path) },
         { separator: true },
         { label: 'Umbenennen', action: () => void this.renameFolder(node) },
         { label: 'Im Explorer zeigen', action: () => void api.reveal(node.path) },
@@ -234,6 +235,18 @@ export class Explorer {
       await this.refresh()
     } catch (err) {
       toast(`Ordner konnte nicht erstellt werden: ${errorText(err)}`, 'error')
+    }
+  }
+
+  /** Opens the folder's dump list, creating "Dump" first if the folder has none */
+  async createDumpList(folder: string): Promise<void> {
+    try {
+      const r = await api.createDumpList(folder)
+      this.expanded.add(folder)
+      await this.refresh()
+      await this.tabs.open(r.path)
+    } catch (err) {
+      toast(`Dump-Liste konnte nicht angelegt werden: ${errorText(err)}`, 'error')
     }
   }
 

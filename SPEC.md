@@ -14,7 +14,7 @@ Goal: help you keep focus and stay organized without getting chaotic.
 | Timestamps | **Created + modified** below the title, automatic, not editable |
 | Links between notes | **Standard Markdown links**, relative, kept valid on rename/move. Web links clickable |
 | Highlight | **`==text==`**, yellow only |
-| Taskbar | App icon **+ tray icon + global shortcut for quick notes** |
+| Taskbar | App icon **+ tray icon + global shortcut for quick capture** |
 | Storage | **One folder, freely chosen** (OneDrive allowed, no sync logic) |
 | Tables | **Display only**, no toolbar button |
 | Design | Light mode, modern, 1 accent color |
@@ -43,6 +43,7 @@ schema: 1
 
 - **Frontmatter** = metadata. Not shown as text in the app.
 - **`id`** (ULID) never changes. Tabs, history and future links refer to the ID, not the name.
+- **`dump`** (optional): `true` marks a dump list, `global` marks the general list (`Allgemein`). Only quick capture and the Erledigt move look at it. Hushmark never adds the flag to an existing note.
 - **Unknown frontmatter fields and Markdown elements are preserved unchanged on save.**
 
 ### Folder structure
@@ -145,10 +146,19 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - Placeholders: `{{date}}` `{{time}}` `{{title}}` `{{cursor}}`
 - Picked from the dropdown next to "+ Note"
 
-### Tray & quick note
+### Tray & quick capture
 - Window X → app keeps running in the tray; quit via tray menu
-- Global shortcut `Ctrl+Alt+N` → window to front + new note in `Inbox/`
-- Tray menu: Open · New note · Quit
+- Global shortcut `Ctrl+Alt+N` opens a small capture window (560 × 96 px), also while the main window is hidden. The main window never appears or takes focus. Focus returns to the previous program when the window closes.
+- Keys: `Enter` appends the text and closes (empty input just closes), `Esc` closes without saving, `Tab` / `ArrowDown` next list, `Shift+Tab` / `ArrowUp` previous list. `ArrowLeft` / `ArrowRight` move the text cursor. The input is a single line.
+- Lists offered: every note with `dump: true` or `dump: global` in the notes folder. The global list is first and preselected, always labelled `Allgemein`; the others follow, most recently used first. Only a restored draft preselects another list.
+- Global list: the note with `dump: global`, wherever it lives (first by path if several). If none exists, the first capture creates `Inbox/Allgemein.md` with `dump: global`.
+- Labels: the name of the folder containing the list. If two lists share a folder name, the label becomes `Folder / Note title`.
+- Entry format: `- [ ] <text>`, written as typed, inserted after the last open entry (before `## Erledigt` if present, otherwise at the end of the note). Writes are atomic and history snapshots keep working.
+- A list open in a tab (clean or with unsaved edits) shows the new entry and keeps the user's edits; no "changed outside" notice appears.
+- Clicking away hides the window and keeps text and list as a draft in the app config; the next `Ctrl+Alt+N` restores it. `Esc` and a successful `Enter` clear the draft.
+- Explorer: right-click a folder → "Dump-Liste hier anlegen" creates a note `Dump` with `dump: true` and opens it. If the folder already has a dump list, that one opens.
+- In dump lists only: checking an open entry moves it, with nested items, to the end of the `## Erledigt` section at the bottom (heading created if missing). Unchecking an entry there moves it back to the end of the open entries. Each move is one undo step.
+- Tray menu: Öffnen · Schnell erfassen · Neue Notiz in Inbox · Notizordner im Explorer öffnen · Mit Windows starten · Beenden
 
 ### Search
 - `Ctrl+P`: open note by title

@@ -1,11 +1,14 @@
 // Der Notizordner ("Vault"): alle Dateioperationen an einem Ort.
 // Bewusst ohne Electron-Abhängigkeit, damit er direkt getestet werden kann.
 import {
+  closeSync,
   copyFileSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
   statSync
@@ -18,6 +21,7 @@ import {
   INBOX_DIR,
   META_DIR,
   TEMPLATE_DIR,
+  type CreatedDumpList,
   type CreatedNote,
   type LinkUpdateResult,
   type NoteData,
@@ -26,12 +30,29 @@ import {
   type SearchHit,
   type TreeNode
 } from '../shared/api'
+import { appendEntry, dumpKindOf, entryText, type DumpKind } from '../shared/dump'
 import { mapPath, planRewrite, rewriteLinks, type LinkChange } from '../shared/link-rewrite'
 import { atomicWrite, withRetry } from './atomic'
 import { sanitizeAssetName, sanitizeName, uniqueName } from './filenames'
-import { getStr, localIso, newId, parseNote, serializeNote, setFields } from './frontmatter'
+import {
+  frontmatterBlock,
+  getStr,
+  localIso,
+  newId,
+  parseNote,
+  serializeNote,
+  setFields,
+  setUpdatedLine,
+  splitFrontmatter
+} from './frontmatter'
 
 export class VaultError extends Error {}
+
+export interface DumpListFile {
+  path: string
+  title: string
+  kind: DumpKind
+}
 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp'])
 const HISTORY_KEEP = 20
@@ -45,6 +66,20 @@ const DEFAULT_TEMPLATES: Record<string, string> = {
 }
 
 const isMd = (name: string) => name.toLowerCase().endsWith('.md')
+const DUMP_PREFIX_BYTES = 8192
+
+/** First `bytes` bytes of a file as text (a cut multi-byte character at the end is harmless here). */
+function readPrefix(file: string, bytes: number): { text: string; partial: boolean } {
+  const fd = openSync(file, 'r')
+  try {
+    const buf = Buffer.alloc(bytes)
+    const n = readSync(fd, buf, 0, bytes, 0)
+    return { text: buf.toString('utf8', 0, n), partial: n === bytes }
+  } finally {
+    closeSync(fd)
+  }
+}
+
 const isHidden = (name: string) => name.startsWith('.') || name === ASSET_DIR
 const key = (abs: string) => abs.toLowerCase()
 const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' })
@@ -156,7 +191,8 @@ export class Vault {
       title: doc.has('title') ? getStr(doc, 'title') : basename(file, extname(file)),
       created: getStr(doc, 'created') || localIso(st.birthtime),
       updated: getStr(doc, 'updated') || localIso(st.mtime),
-      body
+      body,
+      dump: dumpKindOf(doc.get('dump')) ?? undefined
     }
   }
 
@@ -183,11 +219,7 @@ export class Vault {
       return { path: this.rel(file), id, updated: getStr(doc, 'updated') }
     }
 
-    if (existed) {
-      const prev = this.known.get(key(file))
-      const changedOutside = prev !== undefined && prev !== text
-      if (changedOutside || this.snapshotDue(id)) this.snapshot(id, text)
-    }
+    if (existed) this.snapshotIfNeeded(file, id, text)
 
     const now = localIso()
     const fields: Record<string, string | number> = { id, title: req.title }
@@ -241,21 +273,105 @@ export class Vault {
         body = fillPlaceholders(tpl.body, title)
       }
     }
-    const name = uniqueName(dir, sanitizeName(title || 'Unbenannt'), '.md')
     const now = localIso()
-    const doc = new Document({
-      id: newId(),
-      title,
-      created: now,
-      updated: now,
-      ...(template ? { template } : {}),
-      schema: SCHEMA_VERSION
-    })
-    const file = join(dir, name)
-    const out = serializeNote(doc, body)
+    const file = this.writeNewNote(
+      dir,
+      sanitizeName(title || 'Unbenannt'),
+      { id: newId(), title, created: now, updated: now, ...(template ? { template } : {}), schema: SCHEMA_VERSION },
+      body
+    )
+    return { path: this.rel(file), hasCursor: body.includes('{{cursor}}') }
+  }
+
+  /** Legt eine neue Notiz mit eindeutigem Dateinamen an und merkt sich ihren Inhalt. Gibt den absoluten Pfad zurück. */
+  private writeNewNote(dir: string, base: string, fields: Record<string, string | number | boolean>, body: string): string {
+    const file = join(dir, uniqueName(dir, base, '.md'))
+    const out = serializeNote(new Document(fields), body)
     atomicWrite(file, out)
     this.known.set(key(file), out)
-    return { path: this.rel(file), hasCursor: body.includes('{{cursor}}') }
+    return file
+  }
+
+  /** Sichert den bisherigen Inhalt, wenn er extern geändert wurde oder die Sicherung fällig ist. */
+  private snapshotIfNeeded(file: string, id: string, text: string): void {
+    const rel = this.rel(file)
+    const prev = this.known.get(key(file))
+    const changedOutside = prev !== undefined && prev !== text
+    if (changedOutside || this.snapshotDue(id || rel.toLowerCase())) this.snapshot(id, text, rel)
+  }
+
+  // ---------- Dump-Listen ----------
+
+  /** Relative Pfade aller Notizen (ohne versteckte Ordner). */
+  notePaths(): string[] {
+    return this.allNotes().map((p) => this.rel(p))
+  }
+
+  /** Dump-Infos einer Notiz; null, wenn nicht markiert oder nicht lesbar. YAML wird nur geparst (und die Datei nur dann ganz gelesen), wenn der Block eine `dump:`-Zeile hat. */
+  readDumpInfo(rel: string): DumpListFile | null {
+    try {
+      const file = this.abs(rel)
+      // Startup reads every note: look at a bounded prefix first, the whole file only for a dump line
+      const prefix = readPrefix(file, DUMP_PREFIX_BYTES)
+      let text = prefix.text
+      const partial = prefix.partial
+      let block = frontmatterBlock(text)
+      // The frontmatter may run past the prefix: read on only if it started there
+      if (block === null && partial && /^\uFEFF?---\r?\n/.test(text)) {
+        text = readFileSync(file, 'utf8')
+        block = frontmatterBlock(text)
+      } else if (block !== null && partial && /^dump:/m.test(block)) {
+        text = readFileSync(file, 'utf8')
+      }
+      if (block === null || !/^dump:/m.test(block)) return null
+      const doc = parseNote(text).doc
+      const kind = dumpKindOf(doc.get('dump'))
+      if (!kind) return null
+      return { path: rel, title: getStr(doc, 'title') || basename(file, extname(file)), kind }
+    } catch {
+      return null
+    }
+  }
+
+  /** Hängt `- [ ] text` an eine Dump-Liste an, ohne die Notiz neu zu serialisieren (nur `updated` ändert sich). */
+  appendDumpEntry(rel: string, text: string): SaveResult {
+    const entry = entryText(text)
+    if (!entry) throw new VaultError('Leerer Eintrag')
+    const file = this.abs(rel)
+    const current = readFileSync(file, 'utf8')
+    const id = getStr(parseNote(current).doc, 'id')
+    this.snapshotIfNeeded(file, id, current)
+    const { head, body } = splitFrontmatter(current)
+    const updated = localIso()
+    const out = setUpdatedLine(head, updated) + appendEntry(body, entry)
+    atomicWrite(file, out)
+    this.known.set(key(file), out)
+    return { path: this.rel(file), id, updated }
+  }
+
+  /** Legt Inbox/Allgemein.md mit `dump: global` an (bei Namenskonflikt mit Suffix). */
+  createGlobalDumpList(): string {
+    const dir = this.abs(INBOX_DIR)
+    mkdirSync(dir, { recursive: true })
+    const now = localIso()
+    const fields = { id: newId(), title: 'Allgemein', created: now, updated: now, dump: 'global', schema: SCHEMA_VERSION }
+    return this.rel(this.writeNewNote(dir, 'Allgemein', fields, ''))
+  }
+
+  /** Erste Dump-Liste direkt im Ordner (Reihenfolge wie im Baum) oder eine neue `Dump.md`. */
+  findOrCreateDumpList(folderRel: string): CreatedDumpList {
+    const dir = this.abs(folderRel)
+    const names = readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isFile() && !isHidden(e.name) && isMd(e.name))
+      .map((e) => e.name)
+      .sort((a, b) => collator.compare(a, b))
+    for (const n of names) {
+      const rel = this.rel(join(dir, n))
+      if (this.readDumpInfo(rel)?.kind === 'project') return { path: rel, created: false }
+    }
+    const now = localIso()
+    const fields = { id: newId(), title: 'Dump', created: now, updated: now, dump: true, schema: SCHEMA_VERSION }
+    return { path: this.rel(this.writeNewNote(dir, 'Dump', fields, '')), created: true }
   }
 
   // ---------- Ordner / Verschieben / Löschen ----------
@@ -499,7 +615,7 @@ export class Vault {
     const dir = join(this.root, META_DIR, 'history', folder)
     try {
       atomicWrite(join(dir, uniqueName(dir, stamp(), '.md')), text)
-      this.lastSnapshot.set(id, Date.now())
+      this.lastSnapshot.set(id || rel.toLowerCase(), Date.now())
     } catch {
       // Verlauf ist eine Zusatz-Sicherung: ein Fehler hier darf das eigentliche Speichern nie verhindern.
       return false

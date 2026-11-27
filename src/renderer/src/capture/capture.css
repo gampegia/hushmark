@@ -1,0 +1,65 @@
+/* Capture window, fixed at 560 x 96 px (CAPTURE_SIZE in capture-window.ts):
+   input row 54 px + chooser row 42 px. Colors only from the tokens in styles.css. */
+.capture-body { background: var(--bg); }
+
+.capture {
+  display: flex; flex-direction: column;
+  height: 100vh;
+  border: 1px solid var(--border-strong);
+}
+
+.capture-input {
+  flex: 1; min-height: 0;
+  width: 100%;
+  padding: 0 20px; /* text line: chips sit at 10 px, their labels at 20 px */
+  border: none; outline: none; background: transparent;
+  font-family: var(--font-display); font-size: 18px; color: var(--text);
+  caret-color: var(--accent);
+}
+.capture-input::placeholder { color: var(--text-faint); }
+.capture-input::selection { background: var(--accent-soft); }
+
+.capture-foot {
+  flex: none;
+  height: 42px;
+  display: flex; align-items: center; gap: 16px;
+  padding: 0 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-sidebar);
+}
+
+/* Horizontal row; the selected item is scrolled into view, so no scrollbar is needed */
+.capture-lists {
+  flex: 1; min-width: 0;
+  display: flex; gap: 2px;
+  overflow-x: auto; scrollbar-width: none;
+}
+.capture-lists::-webkit-scrollbar { display: none; }
+
+.capture-list {
+  flex: none;
+  max-width: 220px;
+  height: 26px; padding: 0 10px;
+  border: none; border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted); font-size: 13px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: pointer;
+  transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+/* Selection follows Tab and the arrows instantly: no color transition, and no weight change,
+   so the neighbours never shift. Only the mouse press gets a small scale. */
+@media (hover: hover) {
+  .capture-list:hover { background: var(--bg-hover); color: var(--text); }
+}
+.capture-list[aria-selected='true'] { background: var(--bg-active); color: var(--accent-hover); } /* --accent is under 4.5:1 here */
+.capture-list:active { transform: scale(0.97); }
+
+/* Shares the row with the chooser only while there is a message; the chooser stays usable */
+.capture-error {
+  flex: 0 1 auto; max-width: 60%;
+  margin: 0; padding-right: 10px; /* text on the 20 px line, like the input */
+  color: var(--danger-hover); font-size: 12.5px; /* --danger is under 4.5:1 on --bg-sidebar */
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.capture-error:empty { display: none; }

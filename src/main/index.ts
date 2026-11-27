@@ -19,11 +19,19 @@ import { connect, createServer } from 'node:net'
 import { extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { INBOX_DIR, type SaveRequest, type UiState } from '../shared/api'
+import { CaptureService } from './capture-service'
+import { createCaptureWindow, type CaptureWindow } from './capture-window'
 import { ConfigStore, DEFAULT_UI } from './config'
+import { DumpIndex } from './dump-lists'
+import { TabAppendBridge } from './tab-append'
 import { Vault } from './vault'
 import { watchVault } from './watcher'
 
-const QUICK_NOTE_SHORTCUT = 'Control+Alt+N'
+const CAPTURE_SHORTCUT = 'Control+Alt+N'
+// Automated tests (HUSHMARK_TEST_DIR): windows open off-screen and never take OS focus,
+// so a test run does not disturb the program the user is typing in.
+const TEST_MODE = !!process.env.HUSHMARK_TEST_DIR
+const OFFSCREEN_X = -10000
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp'])
 
 protocol.registerSchemesAsPrivileged([
@@ -34,6 +42,8 @@ let win: BrowserWindow | null = null
 let tray: Tray | null = null
 let config: ConfigStore
 let vault: Vault
+let dumpIndex: DumpIndex
+let capture: CaptureWindow | null = null
 let stopWatch: (() => void) | null = null
 let quitting = false
 let flushedForQuit = false
@@ -47,7 +57,14 @@ const resource = (name: string) =>
 function openVault(path: string): void {
   stopWatch?.()
   vault = new Vault(path, (abs) => shell.trashItem(abs))
+  dumpIndex = new DumpIndex(vault)
+  dumpIndex.rescan()
   stopWatch = watchVault(vault.root, (paths) => {
+    try {
+      dumpIndex.update(paths)
+    } catch (err) {
+      console.warn('Dump-Listen nicht aktualisiert:', err)
+    }
     win?.webContents.send('tree-changed')
     for (const p of paths) {
       if (!p.toLowerCase().endsWith('.md')) continue
@@ -76,6 +93,7 @@ function createWindow(): void {
     icon: resource('icon.png'),
     backgroundColor: '#ffffff',
     autoHideMenuBar: true,
+    skipTaskbar: TEST_MODE,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -90,9 +108,9 @@ function createWindow(): void {
     /* Sprache nicht verfügbar */
   }
 
-  if (b.maximized) win.maximize()
+  if (b.maximized && !TEST_MODE) win.maximize()
   // Autostart (--hidden): nur im Tray starten, Fenster erst bei Klick/Kürzel zeigen
-  if (!process.argv.includes('--hidden')) win.once('ready-to-show', () => win?.show())
+  if (!process.argv.includes('--hidden')) win.once('ready-to-show', () => (TEST_MODE ? showWindow() : win?.show()))
 
   // Links nie im App-Fenster öffnen, sondern im Standard-Browser
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -143,7 +161,7 @@ function createWindow(): void {
     if (!config.data.trayHintShown && tray) {
       tray.displayBalloon({
         title: 'Hushmark läuft weiter',
-        content: `Die App ist unten rechts im Infobereich. Schnellnotiz: Ctrl+Alt+N. Beenden über Rechtsklick aufs Symbol.`
+        content: `Die App ist unten rechts im Infobereich. Schnell erfassen: Ctrl+Alt+N. Beenden über Rechtsklick aufs Symbol.`
       })
       config.data.trayHintShown = true
       config.save()
@@ -173,6 +191,12 @@ function saveBounds(): void {
 
 function showWindow(): void {
   if (!win) return
+  if (TEST_MODE) {
+    // Windows moves an off-screen window back at creation, so position it again here.
+    win.setPosition(OFFSCREEN_X, win.getBounds().y)
+    win.showInactive()
+    return
+  }
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
@@ -216,7 +240,8 @@ function updateTrayMenu(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Öffnen', click: showWindow },
-      { label: 'Neue Schnellnotiz', accelerator: 'Ctrl+Alt+N', click: quickNote },
+      { label: 'Schnell erfassen (Ctrl+Alt+N)', click: () => capture?.open() },
+      { label: 'Neue Notiz in Inbox', click: quickNote },
       { type: 'separator' },
       { label: 'Notizordner im Explorer öffnen', click: () => void shell.openPath(vault.root) },
       ...(auto === null
@@ -268,6 +293,13 @@ function registerIpc(): void {
   h('setTitle', (p: string, t: string, prev?: string) => vault.setTitle(p, t, prev))
   h('createNote', (folder: string, tpl?: string) => vault.createNote(folder, tpl))
   h('createFolder', (parent: string, name: string) => vault.createFolder(parent, name))
+  h('createDumpList', (f: string) => {
+    if (typeof f !== 'string' || f === '') throw new Error('Kein Ordner angegeben')
+    const r = vault.findOrCreateDumpList(f)
+    // Do not wait for fs.watch: the capture window must offer the new list at once.
+    if (r.created) dumpIndex.update([r.path])
+    return r
+  })
   h('renameFolder', (p: string, name: string) => vault.renameFolder(p, name))
   h('move', (p: string, target: string) => vault.move(p, target))
   h('trash', (p: string) => vault.trash(p))
@@ -288,10 +320,34 @@ function registerIpc(): void {
     config.data.ui = s
     config.save()
   })
+  ipcMain.on('dump-append-done', (e, id: unknown, result: unknown) => {
+    if (win && !win.isDestroyed() && e.sender === win.webContents) tabAppend.reply(id, result)
+  })
   ipcMain.on('flushDone', () => {
     flushWaiter?.()
     flushWaiter = null
   })
+}
+
+// ---------- Schnell erfassen ----------
+
+// Offers a captured entry to the main window's open tab first (dump-append / dump-append-done).
+// No main window, destroyed or still loading → 'not-open', the service then writes the file.
+const tabAppend = new TabAppendBridge((id, path, text) => {
+  if (!win || win.isDestroyed() || win.webContents.isLoading()) return false
+  win.webContents.send('dump-append', id, path, text)
+  return true
+})
+
+function createCapture(): void {
+  const service = new CaptureService({
+    config,
+    vault: () => vault,
+    index: () => dumpIndex,
+    appendInOpenTab: (path, text) => tabAppend.request(path, text)
+  })
+  capture = createCaptureWindow(service, { background: TEST_MODE, quitting: () => quitting })
+  if (TEST_MODE) (app as NodeJS.EventEmitter).on('hushmark-test-capture', () => capture?.open())
 }
 
 // Bilder aus dem Notizordner anzeigen: vault://local/<relativer Pfad>
@@ -365,8 +421,9 @@ function acquireSingleInstance(): Promise<boolean> {
     createTray()
     initAutostart()
     createWindow()
-    if (!globalShortcut.register(QUICK_NOTE_SHORTCUT, quickNote)) {
-      console.warn(`Kürzel ${QUICK_NOTE_SHORTCUT} ist bereits belegt`)
+    createCapture()
+    if (!globalShortcut.register(CAPTURE_SHORTCUT, () => capture?.open())) {
+      console.warn(`Kürzel ${CAPTURE_SHORTCUT} ist bereits belegt`)
     }
     // Laptop zuklappen / Bildschirm sperren: vorsorglich speichern
     powerMonitor.on('suspend', () => win?.webContents.send('flush'))
@@ -393,6 +450,7 @@ function acquireSingleInstance(): Promise<boolean> {
   app.on('will-quit', () => {
     if (!config) return
     globalShortcut.unregisterAll()
+    capture?.destroy()
     stopWatch?.()
   })
 

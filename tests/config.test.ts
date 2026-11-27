@@ -34,4 +34,26 @@ describe('ConfigStore', () => {
     const c = new ConfigStore(join(dir, 'new'), 'D:/vault', join(dir, 'old'))
     expect(c.data.vaultPath).toBe('new-vault')
   })
+
+  it('adds capture defaults to an old config', () => {
+    writeConfig('new', { vaultPath: 'v' })
+    expect(new ConfigStore(join(dir, 'new'), 'D:/vault').data.capture).toEqual({ draft: null, recent: [] })
+    writeConfig('new', { vaultPath: 'v', capture: { draft: { text: 'Halb', list: 'P/Dump.md' } } })
+    expect(new ConfigStore(join(dir, 'new'), 'D:/vault').data.capture).toEqual({
+      draft: { text: 'Halb', list: 'P/Dump.md' },
+      recent: []
+    })
+  })
+
+  it.each([
+    ['capture is not an object', 'kaputt', { draft: null, recent: [] }],
+    ['recent is not an array', { recent: 'P/Dump.md' }, { draft: null, recent: [] }],
+    ['recent has non-strings', { recent: ['A/Dump.md', 3, null, 'B/Dump.md'] }, { draft: null, recent: ['A/Dump.md', 'B/Dump.md'] }],
+    ['draft is a string', { draft: 'Halb' }, { draft: null, recent: [] }],
+    ['draft text missing', { draft: { list: '' } }, { draft: null, recent: [] }],
+    ['draft list not a string', { draft: { text: 'Halb', list: 1 } }, { draft: null, recent: [] }]
+  ])('normalizes a malformed capture config (%s)', (_name, capture, expected) => {
+    writeConfig('new', { vaultPath: 'v', capture })
+    expect(new ConfigStore(join(dir, 'new'), 'D:/vault').data.capture).toEqual(expected)
+  })
 })

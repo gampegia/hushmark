@@ -13,6 +13,7 @@ import { TableKit } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
 import type { LinkKind } from '../../../shared/links'
+import { dumpListMove } from './dump-move'
 
 export interface ExtensionOptions {
   /** Wandelt einen relativen Bildpfad (z. B. "_assets/x.png") in eine anzeigbare URL um. */
@@ -22,6 +23,8 @@ export interface ExtensionOptions {
   linkKind?: (href: string) => LinkKind
   /** Wird nach getipptem "[[" aufgerufen; range umfasst die beiden Klammern. */
   onLinkTrigger?: (range: { from: number; to: number }) => void
+  /** True while the note is a dump list: checked entries then move to "## Erledigt". Default: never. */
+  isDumpList?: () => boolean
 }
 
 const linkStyleKey = new PluginKey<LinkStyleState>('linkStyles')
@@ -194,6 +197,7 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     TableKit.configure({ table: { resizable: false } }),
     Placeholder.configure({ placeholder: opts.placeholder ?? 'Schreib los …' }),
     Markdown,
-    noteLinks(opts)
+    noteLinks(opts),
+    dumpListMove(opts.isDumpList ?? (() => false))
   ]
 }

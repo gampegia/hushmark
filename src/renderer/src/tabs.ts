@@ -4,7 +4,15 @@
 // - beim Beenden/Herunterfahren wird blockierend gespeichert (flushSync)
 import type { Editor } from '@tiptap/core'
 import { EditorState, TextSelection } from '@tiptap/pm/state'
-import { TEMPLATE_DIR, type CreatedNote, type LinkUpdateResult, type NoteData, type TreeNode } from '../../shared/api'
+import {
+  TEMPLATE_DIR,
+  type CreatedNote,
+  type LinkUpdateResult,
+  type NoteData,
+  type TabAppendResult,
+  type TreeNode
+} from '../../shared/api'
+import { appendEntry, type DumpKind } from '../../shared/dump'
 import { planRewrite, rewriteLinks, type RewritePlan } from '../../shared/link-rewrite'
 import { createNoteIndex, type NoteIndex } from '../../shared/links'
 import { createNoteEditor, placeCursorToken, type EditorLinkHost } from './editor/note-editor'
@@ -30,6 +38,8 @@ export interface Tab {
   savedTitle: string
   missing: boolean
   history: NavHistory
+  /** Dump list kind from the frontmatter, null = ordinary note */
+  dump: DumpKind | null
 }
 
 export type SaveStatus = 'saved' | 'saving' | 'error'
@@ -131,12 +141,14 @@ export class Tabs {
       queue: Promise.resolve(),
       savedTitle: '',
       missing: false,
-      history: new NavHistory()
+      history: new NavHistory(),
+      dump: null
     }
     tab.editor = createNoteEditor(editorEl, '', {
       getPath: () => tab.path,
       onChange: () => this.markDirty(tab),
-      links: this.linkHost?.(() => tab.path)
+      links: this.linkHost?.(() => tab.path),
+      isDumpList: () => tab.dump !== null
     })
     tab.editor.on('transaction', () => {
       if (tab === this.active) this.onEditorTransaction()
@@ -193,6 +205,7 @@ export class Tabs {
     tab.updated = note.updated
     tab.titleInput.value = note.title
     tab.savedTitle = note.title
+    tab.dump = note.dump ?? null
     if (tab.missing) this.setMissing(tab, false)
     tab.editor.commands.setContent(note.body, { contentType: 'markdown', emitUpdate: false })
     // Frischer Zustand mit leerem Rückgängig-Verlauf
@@ -359,12 +372,18 @@ export class Tabs {
         this.renderMeta(tab)
         if (!this.tabs.some((t) => t.dirty)) this.onStatus('saved')
       } catch (err) {
-        tab.dirty = true
-        this.onStatus('error')
-        toast(`Speichern fehlgeschlagen – neuer Versuch in 3 s: ${errorText(err)}`, 'error')
-        tab.timer = window.setTimeout(() => void this.save(tab), 3000)
+        this.saveFailed(tab, err)
       }
     })
+  }
+
+  /** Speichern fehlgeschlagen: ungespeichert lassen, melden, in 3 s erneut versuchen */
+  private saveFailed(tab: Tab, err: unknown): void {
+    tab.dirty = true
+    this.onStatus('error')
+    toast(`Speichern fehlgeschlagen – neuer Versuch in 3 s: ${errorText(err)}`, 'error')
+    clearTimeout(tab.timer)
+    tab.timer = window.setTimeout(() => void this.save(tab), 3000)
   }
 
   async flushAll(): Promise<void> {
@@ -579,6 +598,58 @@ export class Tabs {
     }
   }
 
+  // ---------- Schnellerfassung ----------
+
+  /**
+   * Captured entry for a list that may be open in a tab (main → `dump-append`). The entry goes into the
+   * editor (keeping unsaved edits, outside the undo history) and is saved through the tab's queue, so a
+   * relink hold or a running save is respected and no "changed outside" conflict arises.
+   * `not-open`: no tab (paths compared case-insensitively, like the vault) or the file is missing; main
+   * writes the file. Once the entry is in the tab, every error yields `save-failed`: the entry stays
+   * unsaved in the tab and is retried as usual.
+   */
+  appendToOpen(path: string, text: string): Promise<TabAppendResult> {
+    const k = path.toLowerCase()
+    const tab = this.tabs.find((t) => t.path.toLowerCase() === k)
+    if (!tab || tab.missing) return Promise.resolve('not-open')
+    return this.enqueue(tab, async (): Promise<TabAppendResult> => {
+      if (!this.tabs.includes(tab) || tab.missing) return 'not-open'
+      // A navigate/back/forward queued before this job may have switched the tab to another note
+      if (tab.path.toLowerCase() !== k) return 'not-open'
+      // Errors before the insert also answer save-failed (main keeps the draft): answering not-open
+      // here would let main write the file and a dirty tab's next save overwrite it
+      try {
+        this.insertEntry(tab, appendEntry(tab.editor.getMarkdown(), text))
+        tab.dirty = true
+        await this.saveInQueue(tab)
+        if (!this.tabs.some((t) => t.dirty)) this.onStatus('saved')
+        return 'saved'
+      } catch (err) {
+        this.saveFailed(tab, err)
+        return 'save-failed'
+      }
+    })
+  }
+
+  /**
+   * Applies only the changed range (the new entry) instead of replacing the whole document, so
+   * ProseMirror maps the cursor and the user's earlier undo steps survive. Not in the undo history
+   * itself: Ctrl+Z must not silently drop a captured thought.
+   */
+  private insertEntry(tab: Tab, md: string): void {
+    const { state } = tab.editor
+    const after = state.schema.nodeFromJSON(tab.editor.markdown!.parse(md))
+    const start = state.doc.content.findDiffStart(after.content)
+    if (start === null) return
+    const end = state.doc.content.findDiffEnd(after.content)!
+    // Ambiguous boundary (repeated content): diff end lies before the start, shift both ends
+    if (end.a < start) {
+      end.b += start - end.a
+      end.a = start
+    }
+    tab.editor.view.dispatch(state.tr.replace(start, end.a, after.slice(start, end.b)).setMeta('addToHistory', false))
+  }
+
   // ---------- Externe Änderungen ----------
 
   async reloadIfOpen(path: string): Promise<void> {
@@ -596,6 +667,8 @@ export class Tabs {
   /** Datei neu einlesen und anzeigen. Nur für Tabs ohne ungespeicherte Änderungen, innerhalb der Warteschlange. */
   private async reloadTab(tab: Tab): Promise<void> {
     const n = await api.readNote(tab.path)
+    // Die Dump-Art gehört zur Datei, nicht zum Text: auch bei ungespeicherten Änderungen übernehmen
+    tab.dump = n.dump ?? null
     // Während des Einlesens weitergetippt: nichts überschreiben
     if (tab.dirty) return
     if (n.body.trimEnd() === tab.editor.getMarkdown().trimEnd() && n.title === tab.titleInput.value.trim()) return
