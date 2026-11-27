@@ -125,6 +125,8 @@ export interface NotesApi {
   onExternalChange(cb: (path: string) => void): void
   onFlushRequest(cb: () => void): void
   onOpenNote(cb: (note: CreatedNote) => void): void
+  /** Entry for a list that may be open in a tab; the reply goes back as `dump-append-done` */
+  onDumpAppend(cb: (path: string, text: string) => Promise<TabAppendResult>): void
 }
 
 export const TEMPLATE_DIR = '.templates'

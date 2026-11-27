@@ -1,6 +1,6 @@
 // Brücke zwischen Oberfläche und Main-Prozess. Die Oberfläche hat KEINEN direkten Dateizugriff.
 import { contextBridge, ipcRenderer } from 'electron'
-import type { NotesApi } from '../shared/api'
+import type { NotesApi, TabAppendResult } from '../shared/api'
 
 const invoke =
   (channel: string) =>
@@ -36,7 +36,15 @@ const api: NotesApi = {
   onTreeChanged: (cb) => void ipcRenderer.on('tree-changed', () => cb()),
   onExternalChange: (cb) => void ipcRenderer.on('external-change', (_e, p: string) => cb(p)),
   onFlushRequest: (cb) => void ipcRenderer.on('flush', () => cb()),
-  onOpenNote: (cb) => void ipcRenderer.on('open-note', (_e, n) => cb(n))
+  onOpenNote: (cb) => void ipcRenderer.on('open-note', (_e, n) => cb(n)),
+  onDumpAppend: (cb) =>
+    void ipcRenderer.on('dump-append', (_e, id: number, path: string, text: string) => {
+      // A throwing callback may already have put the entry into a tab: never answer not-open then
+      const reply = (r: TabAppendResult) => ipcRenderer.send('dump-append-done', id, r)
+      Promise.resolve()
+        .then(() => cb(path, text))
+        .then(reply, () => reply('save-failed'))
+    })
 }
 
 contextBridge.exposeInMainWorld('api', api)

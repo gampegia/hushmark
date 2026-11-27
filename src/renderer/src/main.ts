@@ -70,6 +70,7 @@ ribbon.onForward = () => void tabs.forward()
 
 api.onTreeChanged(refreshTreeSoon)
 api.onExternalChange((p) => void tabs.reloadIfOpen(p))
+api.onDumpAppend((p, t) => tabs.appendToOpen(p, t))
 api.onOpenNote(async (n) => {
   await explorer.refresh()
   await tabs.openCreated(n)
