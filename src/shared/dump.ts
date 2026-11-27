@@ -23,6 +23,12 @@ const HEADING = new RegExp(`^##[ \t]+${ERLEDIGT}[ \t]*#*[ \t]*$`)
 const LIST_LINE = /^\s*([-*+]|\d+[.)])\s/
 const CONTINUATION = /^\s+\S/
 
+/** Splits into chunks that keep their own line ending (a lone CR is not supported). */
+function chunksOf(body: string): string[] {
+  return body.split(/(?<=\n)/).filter((c) => c !== '')
+}
+const lineOf = (chunk: string): string => chunk.replace(/\r?\n$/, '')
+
 /** Index of the last `## Erledigt` heading outside code fences, or -1. */
 function findHeading(lines: string[]): number {
   let fence: string | null = null
@@ -39,14 +45,17 @@ function findHeading(lines: string[]): number {
   return found
 }
 
-/** Appends `- [ ] text` after the last open entry (before `## Erledigt`, else at the end). */
+/**
+ * Appends `- [ ] text` after the last open entry (before `## Erledigt`, else at the end).
+ * Existing lines keep their own line endings; only inserted lines use the dominant style
+ * (CRLF if the body contains any, else LF).
+ */
 export function appendEntry(body: string, text: string): string {
   const eol = body.includes('\r\n') ? '\r\n' : '\n'
-  const lines = body.split(/\r?\n/)
-  const hadFinalNewline = lines.length > 1 && lines[lines.length - 1] === ''
-  if (lines[lines.length - 1] === '') lines.pop()
+  const chunks = chunksOf(body)
+  const lines = chunks.map(lineOf)
 
-  const entry = `- [ ] ${text}`
+  const entry = `- [ ] ${text}${eol}`
   const heading = findHeading(lines)
   const regionEnd = heading >= 0 ? heading : lines.length
   let k = -1
@@ -57,15 +66,11 @@ export function appendEntry(body: string, text: string): string {
     }
   }
 
-  let out: string[]
-  let atEnd: boolean
   if (k < 0) {
-    out = heading >= 0 ? [entry, '', ...lines.slice(heading)] : [entry]
-    atEnd = heading < 0
-  } else {
-    const joined = LIST_LINE.test(lines[k]) || CONTINUATION.test(lines[k])
-    out = [...lines.slice(0, k + 1), ...(joined ? [] : ['']), entry, ...lines.slice(k + 1)]
-    atEnd = k + 1 >= lines.length
+    // Empty open region: blank lines before the heading are dropped.
+    return heading >= 0 ? entry + eol + chunks.slice(heading).join('') : entry
   }
-  return out.join(eol) + (hadFinalNewline || atEnd ? eol : '')
+  const joined = LIST_LINE.test(lines[k]) || CONTINUATION.test(lines[k])
+  const kChunk = chunks[k].endsWith('\n') ? chunks[k] : chunks[k] + eol
+  return [...chunks.slice(0, k), kChunk, joined ? '' : eol, entry, ...chunks.slice(k + 1)].join('')
 }

@@ -47,4 +47,21 @@ describe('appendEntry', () => {
   // F-L3: never change bytes the user did not touch
   it('adds no final newline before the heading when the body had none', () =>
     expect(add('- [ ] a\n\n## Erledigt\n\n- [x] c')).toBe('- [ ] a\n- [ ] Neu\n\n## Erledigt\n\n- [x] c'))
+
+  it('fenced heading last: no heading found, entry goes to the end', () =>
+    expect(add('- [ ] a\n\n```\n## Erledigt\n```\n')).toBe('- [ ] a\n\n```\n## Erledigt\n```\n\n- [ ] Neu\n'))
+  it('tilde fence is tracked too', () =>
+    expect(add('- [ ] a\n\n~~~\n## Erledigt\n~~~\n')).toBe('- [ ] a\n\n~~~\n## Erledigt\n~~~\n\n- [ ] Neu\n'))
+  it('unclosed fence swallows the rest', () =>
+    expect(add('- [ ] a\n\n```\n## Erledigt\n- [x] c\n')).toBe('- [ ] a\n\n```\n## Erledigt\n- [x] c\n- [ ] Neu\n'))
+  it('empty region: blank lines before the heading are dropped', () =>
+    expect(add('\n\n## Erledigt\n')).toBe('- [ ] Neu\n\n## Erledigt\n'))
+  it('CRLF body without a final newline', () => {
+    expect(add('- [ ] a\r\n- [ ] b')).toBe('- [ ] a\r\n- [ ] b\r\n- [ ] Neu\r\n')
+    expect(add('- [ ] a\r\n\r\n## Erledigt')).toBe('- [ ] a\r\n- [ ] Neu\r\n\r\n## Erledigt')
+  })
+  it('mixed line endings: every original byte stays, only the insertion is new', () => {
+    expect(add('- [ ] a\n- [ ] b\r\n\r\n## Erledigt\n')).toBe('- [ ] a\n- [ ] b\r\n- [ ] Neu\r\n\r\n## Erledigt\n')
+    expect(add('- [ ] a\r\n- [ ] b\n\n## Erledigt\r\n')).toBe('- [ ] a\r\n- [ ] b\n- [ ] Neu\r\n\n## Erledigt\r\n')
+  })
 })
