@@ -1,0 +1,166 @@
+// Quick capture window: created hidden at startup so Ctrl+Alt+N shows it at once. Never shows or
+// focuses the main window. Closing hands focus back to the program the user came from.
+import { BrowserWindow, ipcMain, screen, type Rectangle } from 'electron'
+import { join } from 'node:path'
+import type { CaptureService } from './capture-service'
+
+/** Content size of the capture page (Task 8 layout: 54 px input row + 42 px chooser row). */
+export const CAPTURE_SIZE = { width: 560, height: 96 }
+
+/** Background mode puts the window here, outside every display. */
+export const OFFSCREEN_X = -10000
+
+export interface CaptureWindow {
+  open(): void
+  destroy(): void
+}
+
+export interface CaptureWindowOptions {
+  /**
+   * Automated tests: never take OS focus from the user's active program. Not topmost, opened
+   * off-screen with showInactive(), no focus(), no blur().
+   */
+  background?: boolean
+}
+
+type Service = Pick<CaptureService, 'state' | 'saveDraft' | 'discard' | 'submit'>
+
+const CHANNELS = ['capture:draft', 'capture:cancel', 'capture:hide'] as const
+
+export function centerIn(area: Rectangle, size: { width: number; height: number }): { x: number; y: number } {
+  return {
+    x: Math.round(area.x + (area.width - size.width) / 2),
+    y: Math.round(area.y + (area.height - size.height) / 2)
+  }
+}
+
+export function createCaptureWindow(
+  service: Service,
+  opts: CaptureWindowOptions = { background: !!process.env.HUSHMARK_TEST_DIR }
+): CaptureWindow {
+  const background = !!opts.background
+  let win: BrowserWindow | null = null
+  let pendingOpen = false
+  let destroyed = false
+
+  function make(): BrowserWindow {
+    const w = new BrowserWindow({
+      show: false,
+      frame: false,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: !background,
+      ...CAPTURE_SIZE,
+      useContentSize: true,
+      title: 'Schnell erfassen',
+      backgroundColor: '#ffffff',
+      webPreferences: {
+        preload: join(__dirname, '../preload/capture.js'),
+        contextIsolation: true,
+        sandbox: true,
+        spellcheck: true,
+        backgroundThrottling: false
+      }
+    })
+    // Same rules as the main window: no navigation, no new windows.
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    w.webContents.on('will-navigate', (e) => e.preventDefault())
+    // User clicked elsewhere: just hide. The renderer has saved the draft on its own blur.
+    w.on('blur', () => {
+      if (!w.isDestroyed() && w.isVisible()) w.hide()
+    })
+    w.on('closed', () => {
+      if (win === w) win = null
+      pendingOpen = false
+    })
+    if (process.env.ELECTRON_RENDERER_URL) void w.loadURL(`${process.env.ELECTRON_RENDERER_URL}/capture.html`)
+    else void w.loadFile(join(__dirname, '../renderer/capture.html'))
+    return w
+  }
+
+  function present(w: BrowserWindow): void {
+    if (w.isDestroyed()) return
+    w.webContents.send('capture:show', service.state())
+    const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+    const { x, y } = centerIn(area, CAPTURE_SIZE)
+    if (background) {
+      w.setBounds({ x: OFFSCREEN_X, y, ...CAPTURE_SIZE })
+      w.showInactive()
+      return
+    }
+    w.setAlwaysOnTop(true) // removed again on close (F-M4)
+    w.setBounds({ x, y, ...CAPTURE_SIZE })
+    w.show()
+    w.focus()
+  }
+
+  /**
+   * On Windows blur() activates the next window in z-order: the program the user came from.
+   * Not topmost first, else the next window can be another topmost one (taskbar). An unfocused
+   * window is not blurred: that would activate some unrelated window.
+   */
+  function close(): void {
+    if (!win || win.isDestroyed()) return
+    if (!background) {
+      win.setAlwaysOnTop(false)
+      if (win.isFocused()) win.blur()
+    }
+    win.hide()
+  }
+
+  const fromCapture = (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean =>
+    !!win && !win.isDestroyed() && e.sender === win.webContents
+
+  ipcMain.on('capture:draft', (e, text: string, list: string) => {
+    if (fromCapture(e)) service.saveDraft(text, list)
+  })
+  ipcMain.on('capture:cancel', (e) => {
+    if (!fromCapture(e)) return
+    service.discard()
+    close()
+  })
+  // Hide without discarding (Esc in a reopened window while an earlier submit is still pending).
+  ipcMain.on('capture:hide', (e) => {
+    if (fromCapture(e)) close()
+  })
+  ipcMain.handle('capture:submit', async (e, text: string, list: string) => {
+    if (!fromCapture(e)) throw new Error('capture:submit from an unknown sender')
+    const r = await service.submit(text, list)
+    if (r.ok) close()
+    return r
+  })
+
+  win = make()
+
+  return {
+    open() {
+      if (destroyed) return
+      if (!win || win.isDestroyed()) win = make()
+      const w = win
+      if (w.isVisible()) {
+        if (!background) w.focus()
+        return
+      }
+      if (w.webContents.isLoading()) {
+        if (pendingOpen) return
+        pendingOpen = true
+        w.webContents.once('did-finish-load', () => {
+          pendingOpen = false
+          if (win === w) present(w)
+        })
+        return
+      }
+      present(w)
+    },
+    destroy() {
+      destroyed = true
+      for (const ch of CHANNELS) ipcMain.removeAllListeners(ch)
+      ipcMain.removeHandler('capture:submit')
+      if (win && !win.isDestroyed()) win.destroy()
+      win = null
+    }
+  }
+}

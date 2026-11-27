@@ -43,9 +43,16 @@ async function launch() {
   const win = await app.firstWindow()
   await win.setViewportSize({ width: 1280, height: 800 }).catch(() => {})
   await win.waitForSelector('#tree')
+  // Testmodus: kein Hushmark-Fenster darf dem Benutzer den Fokus wegnehmen
+  await app.evaluate(({ app }) => {
+    globalThis.__focusTaken = 0
+    app.on('browser-window-focus', () => globalThis.__focusTaken++)
+  })
   await sleep(400)
   return { app, win }
 }
+const focusTaken = (app) =>
+  app.evaluate(({ BrowserWindow }) => globalThis.__focusTaken + BrowserWindow.getAllWindows().filter((w) => w.isFocused()).length)
 
 // ---------- 1. Start ----------
 let { app, win } = await launch()
@@ -100,6 +107,7 @@ check((await win.locator('.tab').count()) === 2, 'Zwei Tabs offen')
 await win.screenshot({ path: join(shots, '3-vorlage.png') })
 
 // ---------- 5. Harter Absturz direkt nach dem Tippen ----------
+check((await focusTaken(app)) === 0, 'Kein Fenster hat den Fokus genommen (erster Start)')
 await win.keyboard.type(' NACH-ABSTURZ-DA')
 await sleep(700)
 app.process().kill('SIGKILL')
@@ -227,6 +235,7 @@ await win.click('.dialog .btn-danger')
 await sleep(800)
 check(!existsSync(join(vault, 'Meeting Q4.md')), 'Notiz gelöscht (Papierkorb)')
 
+check((await focusTaken(app)) === 0, 'Kein Fenster hat den Fokus genommen (Neustart)')
 await app.evaluate(({ app }) => app.exit(0))
 console.log(`\n${failed === 0 ? 'ALLE TESTS OK' : failed + ' FEHLER'} – Screenshots: ${shots}\nTestordner: ${testDir}`)
 await sleep(500)
