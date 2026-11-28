@@ -127,11 +127,13 @@ Target: on crash/power loss at most ~0.5 s of typing lost, never a broken file.
 ### Toolbar
 | Group | Buttons | Shortcuts |
 |---|---|---|
-| Text | Bold, italic, strikethrough, highlight | `Ctrl+B/I/Shift+X/Shift+H` |
+| Text | Bold, italic, strikethrough, highlight | `Ctrl+B/I/Shift+S/Shift+H` |
 | Headings | H1, H2, H3 | `Ctrl+1/2/3` |
 | Lists | Bullet, numbered, checklist | `Ctrl+Shift+8/7/9` |
-| Code | Inline code, code block | `Ctrl+E`, `Ctrl+Shift+E` |
-| Insert | Quote, link, image, divider | `Ctrl+K` (link) |
+| Code | Inline code, code block | `Ctrl+E`, `Ctrl+Alt+C` |
+| Insert | Quote, link, image, divider | `Ctrl+Shift+B` (quote), `Ctrl+K` (link) |
+
+Toolbar tooltips and the command palette read titles and shortcuts from `src/renderer/src/commands.ts`.
 
 Back and forward arrows sit at the left end of the toolbar. The link button and `Ctrl+K` open the link picker.
 
@@ -154,7 +156,6 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - Right-click on a link: open, open in new tab, edit, remove, copy address
 - Links to missing or ambiguous notes are shown dashed and muted
 - Renaming or moving a note or folder rewrites the affected links in other notes (history snapshot first, `updated` unchanged)
-- Future: a command palette will use `Ctrl+Shift+P`
 
 ### Images
 - Insert via `Ctrl+V` (screenshot) or drag & drop
@@ -182,6 +183,16 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 ### Search
 - `Ctrl+P`: open note by title
 - `Ctrl+Shift+F`: full-text search
+
+### Command palette
+- `Ctrl+Shift+P` opens it from anywhere in the main window, editor focused or not. It does nothing while another overlay (search, link picker, dialog) is open. Pressing it again closes it
+- Keys: typing filters. `↑` / `↓` move the focus and wrap. `Enter` runs the focused command. `Esc` closes without running. A click on a row runs it. `Tab` does nothing. Other app shortcuts are ignored while it is open, but characters typed with `AltGr` (`@`, `{`, `[` and so on) still reach the input
+- Matching is case- and accent-insensitive (`loschen` finds "Löschen"). Every space-separated term must match the title or a keyword (English keywords included), as a substring or as the start letters of words (`nn` finds "Neue Notiz")
+- Order with an empty query: the 5 most recently used commands, then all commands in the groups Notiz, Navigation, Format, Einfügen, App. With a query: title starts with it, a title word starts with it, substring in the title, keyword match, word-start letters. Ties go to recent use, then to list order
+- Each row shows icon, title, group and shortcut. Commands that cannot run now (for example formatting with no note open, or "Zurück" without history) are hidden, not greyed out
+- "Neue Notiz aus Vorlage …" turns the same box into a second step that lists the templates plus "Neue Vorlage …"
+- Recently used command ids are kept in the UI state (at most 20)
+- Opening and closing the palette never changes a note: no edit, no autosave, undo history untouched
 
 ---
 
