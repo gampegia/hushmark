@@ -1,9 +1,9 @@
-// Read-side tool logic for the MCP server, plus the path rules every tool shares.
+// Tool logic for the MCP server (read and write), plus the path rules every tool shares.
 // Plain functions over the Electron-free Vault; the MCP wiring lives elsewhere.
-import { readdirSync, type Dirent } from 'node:fs'
+import { readdirSync, statSync, type Dirent } from 'node:fs'
 import { join } from 'node:path'
 import { ASSET_DIR } from '../shared/api'
-import { GLOBAL_LABEL } from '../shared/dump'
+import { GLOBAL_LABEL, entryText } from '../shared/dump'
 import { DumpIndex, buildChooser, comparePaths } from '../main/dump-lists'
 import type { Vault } from '../main/vault'
 import { ToolError } from './errors'
@@ -113,7 +113,9 @@ const SEARCH_MAX = 50
 export function searchNotes(vault: Vault, query: string, limit = SEARCH_DEFAULT): SearchResult {
   if (!query.trim()) throw new ToolError('Search query must not be empty')
   const n = Number.isFinite(limit) ? Math.min(SEARCH_MAX, Math.max(1, Math.floor(limit))) : SEARCH_DEFAULT
-  return { hits: vault.search(query).slice(0, n) }
+  // The vault hides `_assets` only in lower case; apply the same rule as cleanRel.
+  const visible = vault.search(query).filter((h) => !h.path.split('/').some(isHidden))
+  return { hits: visible.slice(0, n) }
 }
 
 export interface NoteView {
@@ -166,4 +168,38 @@ export function listDumpLists(vault: Vault): { lists: DumpListView[] } {
       ...projects
     ]
   }
+}
+
+/** Appends `- [ ] text` to a dump list. '' or 'Allgemein' (any case) = the global list, created if missing. */
+export function appendToDumpList(vault: Vault, list: string, text: string): { path: string; entry: string } {
+  const t = entryText(text)
+  if (!t) throw new ToolError('The entry is empty.')
+  let path: string
+  const key = list.trim()
+  if (key === '' || key.toLowerCase() === GLOBAL_LIST.toLowerCase()) {
+    const index = new DumpIndex(vault)
+    index.rescan()
+    path = index.global()?.path ?? vault.createGlobalDumpList()
+  } else {
+    path = notePath(vault, list)
+    if (vault.readDumpInfo(path) === null) throw new ToolError(`${path} is not a dump list. Use list_dump_lists.`)
+  }
+  const saved = vault.appendDumpEntry(path, t)
+  return { path: saved.path, entry: `- [ ] ${t}` }
+}
+
+/** Creates a note in a folder (created if missing). The title is kept as given; the file name is sanitized. */
+export function createNote(vault: Vault, folder: string, title: string, body?: string): { path: string; id: string } {
+  const name = title.trim()
+  if (!name) throw new ToolError('The title is empty.')
+  const rel = cleanRel(folder)
+  let isFile = false
+  try {
+    isFile = !statSync(join(vault.root, ...(rel ? rel.split('/') : []))).isDirectory()
+  } catch {
+    // Missing: the vault creates it.
+  }
+  if (isFile) throw new ToolError(`${rel} is a file, not a folder.`)
+  // An existing folder keeps its on-disk casing in the returned path.
+  return vault.createNoteWithContent(resolveOnDisk(vault, rel, 'folder') ?? rel, name, body ?? '')
 }
