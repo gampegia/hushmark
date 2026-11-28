@@ -275,7 +275,7 @@ function registerIpc(): void {
     })
     if (r.canceled || !r.filePaths[0]) return null
     config.data.vaultPath = r.filePaths[0]
-    config.data.ui = { ...DEFAULT_UI }
+    config.data.ui = { ...DEFAULT_UI, recent: config.data.ui.recent ?? [] }
     config.save()
     openVault(r.filePaths[0])
     return vault.root
@@ -300,6 +300,7 @@ function registerIpc(): void {
     if (r.created) dumpIndex.update([r.path])
     return r
   })
+  h('openCapture', () => capture?.open())
   h('renameFolder', (p: string, name: string) => vault.renameFolder(p, name))
   h('move', (p: string, target: string) => vault.move(p, target))
   h('trash', (p: string) => vault.trash(p))

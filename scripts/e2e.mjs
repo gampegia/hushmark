@@ -556,14 +556,69 @@ await sleep(300)
 check((await win.locator('.note-view.active .tiptap h2').count()) === 0, 'Ctrl+Z macht das Verschieben in einem Schritt rückgängig')
 await win.screenshot({ path: join(shots, '7b-dump-liste.png') })
 
+// ---------- 9b. Befehlspalette ----------
+await win.keyboard.press('Control+Shift+P')
+await win.waitForSelector('.overlay .palette-input')
+await win.keyboard.type('neue notiz')
+await win.keyboard.press('Enter')
+await win.waitForSelector('.note-view.active .note-title')
+await win.keyboard.type('Palette')
+await win.keyboard.press('Enter')
+await win.keyboard.type('Ein fettes Wort')
+for (let i = 0; i < 4; i++) await win.keyboard.press('Shift+ArrowLeft')
+
+await win.keyboard.press('Control+Shift+P')
+await win.waitForSelector('.overlay .palette-input')
+await win.keyboard.type('fett')
+await win.waitForSelector('.palette-row.focus')
+check((await win.locator('.palette-row.focus .palette-title').innerText()).trim() === 'Fett', 'Palette: „fett“ fokussiert den Befehl Fett')
+await win.screenshot({ path: join(shots, '8-palette.png') })
+await win.keyboard.press('Enter')
+const palText = await waitForFile(() => findMd('Palette.md'), (t) => t.includes('**Wort**'))
+check(palText.includes('Ein fettes **Wort**'), 'Palette: Fett wirkt auf die Auswahl und wird gespeichert')
+check((await win.locator('.overlay').count()) === 0, 'Palette schliesst nach Enter')
+
+// Esc ändert nichts (negative Prüfung, daher feste Wartezeit wie bei 7g)
+const palFile = findMd('Palette.md')
+const palBefore = readFileSync(palFile, 'utf8')
+const palMtime = statSync(palFile).mtimeMs
+await win.keyboard.press('Control+Shift+P')
+await win.waitForSelector('.overlay .palette-input')
+await win.keyboard.type('kursiv')
+await win.keyboard.press('Escape')
+await sleep(900)
+check(readFileSync(palFile, 'utf8') === palBefore && statSync(palFile).mtimeMs === palMtime, 'Palette: Esc lässt Datei und Änderungszeit unverändert')
+check(await win.evaluate(() => document.activeElement?.closest('.tiptap') !== null), 'Palette: Fokus zurück im Editor nach Esc')
+
+// Zuletzt benutzt
+await win.keyboard.press('Control+Shift+P')
+await win.waitForSelector('.palette-row')
+check((await win.locator('.palette-row .palette-title').first().innerText()).trim() === 'Fett', 'Palette: leere Eingabe zeigt zuletzt benutzten Befehl zuerst')
+await win.keyboard.press('Escape')
+let recent0
+for (let i = 0; i < 50; i++) {
+  recent0 = readConfig().ui?.recent?.[0]
+  if (recent0 === 'format.bold') break
+  await sleep(100)
+}
+check(recent0 === 'format.bold', `ui.recent in der Konfiguration (${recent0})`)
+
+// Umschalten
+await win.keyboard.press('Control+Shift+P')
+await win.waitForSelector('.palette')
+await win.keyboard.press('Control+Shift+P')
+await win.waitForSelector('.palette', { state: 'detached' })
+check((await win.locator('.palette').count()) === 0, 'Ctrl+Shift+P zweimal schliesst die Palette wieder')
+
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
 await win.click('.menu-item:has-text("Löschen")')
-await sleep(200)
+await win.waitForSelector('.dialog')
 check((await win.locator('.dialog').count()) === 1, 'Bestätigungsdialog erscheint')
 await win.screenshot({ path: join(shots, '6-loeschen.png') })
 await win.click('.dialog .btn-danger')
-await sleep(800)
+// Der erste shell.trashItem-Aufruf braucht unter Windows bis ca. 2 s
+for (let i = 0; i < 50 && existsSync(join(vault, 'Meeting Q4.md')); i++) await sleep(100)
 check(!existsSync(join(vault, 'Meeting Q4.md')), 'Notiz gelöscht (Papierkorb)')
 
 check((await focusTaken(app)) === 0, 'Kein Fenster hat den Fokus genommen (Neustart)')

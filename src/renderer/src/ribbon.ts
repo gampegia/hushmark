@@ -1,55 +1,39 @@
-// Formatierungsleiste. Neue Buttons: einfach einen Eintrag in GROUPS ergänzen.
+// Formatierungsleiste. Neue Buttons: Befehl in commands.ts, dann seine id in GROUPS ergänzen.
 import type { Editor } from '@tiptap/core'
-import { insertImageFiles } from './editor/note-editor'
+import { commandById, tooltip } from './commands'
 import { icon, type IconName } from './icons'
 import { el } from './ui'
 import type { SaveStatus } from './tabs'
 
 interface Button {
-  icon?: IconName
+  /** command id in commands.ts: icon, tooltip and chain come from there */
+  id: string
   text?: string
-  title: string
-  /** ribbon: für Einträge, die Rückrufe der Leiste brauchen (z. B. onLink) */
-  run: (e: Editor, ribbon: Ribbon) => void
   active?: (e: Editor) => boolean
-}
-
-function pickImage(e: Editor): void {
-  const input = el('input')
-  input.type = 'file'
-  input.accept = 'image/*'
-  input.multiple = true
-  input.onchange = () => insertImageFiles(e, [...(input.files ?? [])])
-  input.click()
 }
 
 const GROUPS: Button[][] = [
   [
-    { icon: 'bold', title: 'Fett (Ctrl+B)', run: (e) => e.chain().focus().toggleBold().run(), active: (e) => e.isActive('bold') },
-    { icon: 'italic', title: 'Kursiv (Ctrl+I)', run: (e) => e.chain().focus().toggleItalic().run(), active: (e) => e.isActive('italic') },
-    { icon: 'strike', title: 'Durchgestrichen (Ctrl+Shift+S)', run: (e) => e.chain().focus().toggleStrike().run(), active: (e) => e.isActive('strike') },
-    { icon: 'highlight', title: 'Markieren (Ctrl+Shift+H)', run: (e) => e.chain().focus().toggleHighlight().run(), active: (e) => e.isActive('highlight') }
+    { id: 'format.bold', active: (e) => e.isActive('bold') },
+    { id: 'format.italic', active: (e) => e.isActive('italic') },
+    { id: 'format.strike', active: (e) => e.isActive('strike') },
+    { id: 'format.highlight', active: (e) => e.isActive('highlight') }
   ],
-  [1, 2, 3].map((level) => ({
-    text: `H${level}`,
-    title: `Überschrift ${level} (Ctrl+${level})`,
-    run: (e: Editor) => e.chain().focus().toggleHeading({ level: level as 1 | 2 | 3 }).run(),
-    active: (e: Editor) => e.isActive('heading', { level })
-  })),
+  [1, 2, 3].map((level) => ({ id: `format.h${level}`, text: `H${level}`, active: (e: Editor) => e.isActive('heading', { level }) })),
   [
-    { icon: 'list', title: 'Aufzählung (Ctrl+Shift+8)', run: (e) => e.chain().focus().toggleBulletList().run(), active: (e) => e.isActive('bulletList') },
-    { icon: 'listOrdered', title: 'Nummerierte Liste (Ctrl+Shift+7)', run: (e) => e.chain().focus().toggleOrderedList().run(), active: (e) => e.isActive('orderedList') },
-    { icon: 'listChecks', title: 'Checkliste (Ctrl+Shift+9)', run: (e) => e.chain().focus().toggleTaskList().run(), active: (e) => e.isActive('taskList') }
+    { id: 'format.bulletList', active: (e) => e.isActive('bulletList') },
+    { id: 'format.orderedList', active: (e) => e.isActive('orderedList') },
+    { id: 'format.taskList', active: (e) => e.isActive('taskList') }
   ],
   [
-    { icon: 'code', title: 'Code (Ctrl+E)', run: (e) => e.chain().focus().toggleCode().run(), active: (e) => e.isActive('code') },
-    { icon: 'codeBlock', title: 'Codeblock (Ctrl+Alt+C)', run: (e) => e.chain().focus().toggleCodeBlock().run(), active: (e) => e.isActive('codeBlock') }
+    { id: 'format.code', active: (e) => e.isActive('code') },
+    { id: 'format.codeBlock', active: (e) => e.isActive('codeBlock') }
   ],
   [
-    { icon: 'quote', title: 'Zitat (Ctrl+Shift+B)', run: (e) => e.chain().focus().toggleBlockquote().run(), active: (e) => e.isActive('blockquote') },
-    { icon: 'link', title: 'Link (Ctrl+K)', run: (e, r) => r.onLink(e), active: (e) => e.isActive('link') },
-    { icon: 'image', title: 'Bild einfügen (oder einfach Ctrl+V / hineinziehen)', run: pickImage },
-    { icon: 'hr', title: 'Trennlinie', run: (e) => e.chain().focus().setHorizontalRule().run() }
+    { id: 'format.quote', active: (e) => e.isActive('blockquote') },
+    { id: 'insert.link', active: (e) => e.isActive('link') },
+    { id: 'insert.image' },
+    { id: 'insert.hr' }
   ]
 ]
 
@@ -75,15 +59,16 @@ export class Ribbon {
       root.append(btn)
       return btn
     }
-    this.navBack = nav('nav-back', 'arrowLeft', 'Zurück (Alt+←)', () => this.onBack())
-    this.navForward = nav('nav-forward', 'arrowRight', 'Vorwärts (Alt+→)', () => this.onForward())
+    this.navBack = nav('nav-back', 'arrowLeft', tooltip(commandById('nav.back')), () => this.onBack())
+    this.navForward = nav('nav-forward', 'arrowRight', tooltip(commandById('nav.forward')), () => this.onForward())
     GROUPS.forEach((group) => {
       root.append(el('div', 'rb-sep'))
       for (const def of group) {
-        const btn = el('button', 'rb', def.icon ? icon(def.icon, 17) : def.text)
-        btn.title = def.title
+        const cmd = commandById(def.id)
+        const btn = el('button', 'rb', cmd.icon ? icon(cmd.icon, 17) : def.text)
+        btn.title = tooltip(cmd)
         btn.addEventListener('mousedown', (e) => e.preventDefault()) // Fokus im Editor behalten
-        btn.addEventListener('click', () => this.editor && def.run(this.editor, this))
+        btn.addEventListener('click', () => this.editor && cmd.edit!(this.editor, { editLink: (e) => this.onLink(e) }))
         root.append(btn)
         this.buttons.push({ btn, def })
       }

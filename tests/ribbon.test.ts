@@ -42,3 +42,11 @@ it('Link-Button und Ctrl+K öffnen den Link-Picker', () => {
   expect(ribbon.handleKey(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))).toBe(true)
   expect(ribbon.onLink).toHaveBeenCalledTimes(2)
 })
+
+it('Tooltips kommen aus der Befehlsliste', () => {
+  const titles = [...root.querySelectorAll<HTMLButtonElement>('button.rb')].map((b) => b.title)
+  expect(titles).toEqual(['Zurück (Alt+←)', 'Vorwärts (Alt+→)', 'Fett (Ctrl+B)', 'Kursiv (Ctrl+I)', 'Durchgestrichen (Ctrl+Shift+S)',
+    'Markieren (Ctrl+Shift+H)', 'Überschrift 1 (Ctrl+1)', 'Überschrift 2 (Ctrl+2)', 'Überschrift 3 (Ctrl+3)', 'Aufzählung (Ctrl+Shift+8)',
+    'Nummerierte Liste (Ctrl+Shift+7)', 'Checkliste (Ctrl+Shift+9)', 'Code (Ctrl+E)', 'Codeblock (Ctrl+Alt+C)', 'Zitat (Ctrl+Shift+B)',
+    'Link (Ctrl+K)', 'Bild (oder einfach Ctrl+V / hineinziehen)', 'Trennlinie'])
+})

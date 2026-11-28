@@ -28,6 +28,7 @@ Uninstall "Notizen" afterwards (Settings → Apps); your notes stay where they a
 | `Ctrl+Alt+N` | Quick capture into a dump list, works anywhere in Windows |
 | `Ctrl+P` | Open note by title |
 | `Ctrl+Shift+F` | Full-text search |
+| `Ctrl+Shift+P` | Command palette: search and run any action |
 | `Ctrl+Tab` / `Ctrl+W` | Switch / close tab |
 | `Ctrl+1/2/3` | Heading 1–3 |
 | `Ctrl+B/I/E` | Bold / italic / code |
@@ -89,7 +90,10 @@ npm run dist                            # build the installer into dist\
 | `src/renderer/src/link-picker.ts` | Link picker (`Ctrl+K`, `[[`, link button) |
 | `src/renderer/src/tabs.ts` | Tabs + autosave queue |
 | `src/renderer/src/editor/extensions.ts` | Editor features (one list, also used by tests) |
-| `src/renderer/src/ribbon.ts` | Formatting toolbar: add buttons in `GROUPS` |
+| `src/renderer/src/commands.ts` | Command registry: titles, shortcuts, actions. Toolbar tooltips read it |
+| `src/renderer/src/command-match.ts` | Palette matching, no DOM, fully tested |
+| `src/renderer/src/palette.ts` | Command palette (`Ctrl+Shift+P`) |
+| `src/renderer/src/ribbon.ts` | Formatting toolbar: add the command in `commands.ts`, then its id in `GROUPS` |
 | `src/renderer/src/editor/syntax/` | Markdown scanners: formulas, callouts, footnotes, raw HTML, escaping |
 | `src/renderer/src/editor/paste/` | Paste handling: HTML cleanup and TeX recovery, Markdown detection |
 | `src/renderer/src/editor/nodes/` | Editor nodes and views: math, callout, footnote, raw HTML, code highlighting, AI paste |
