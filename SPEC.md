@@ -143,7 +143,7 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - **Footnotes:** reference and definition show a number. The numbers are display only. `Enter` in a footnote definition inserts a line break.
 - **Raw HTML:** shown as text, block and inline, kept verbatim.
 - **Code colors:** 19 languages are colored with the design tokens. Unknown languages get no colors.
-- **Paste rules:** HTML wins when it has a TeX annotation or rich structure (headings, lists, tables, bold or italic, code, links). Otherwise the text is read as Markdown if it looks like Markdown (including `\( \)` and `\[ \]` formulas), otherwise it is pasted as plain text. Pasting into code (block or inline) stays verbatim. Chat code-block headers and copy buttons are removed. Prices like `$5` stay text.
+- **Paste rules:** HTML wins when it has a TeX annotation or rich structure (headings, lists, tables, bold or italic, code, links). Otherwise the text is read as Markdown if it looks like Markdown (including `\( \)` and `\[ \]` formulas), otherwise it is pasted as plain text. Pasting into code (block or inline) stays verbatim; in inline code, line breaks become spaces. Chat code-block headers and copy buttons are removed. Prices like `$5` stay text.
 
 ### Links
 - URLs detected automatically; plain URLs stay plain in the file

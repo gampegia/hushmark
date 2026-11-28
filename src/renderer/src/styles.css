@@ -342,6 +342,9 @@ kbd {
   .tiptap .math-inline, .tiptap .math-block { transition: background-color 120ms ease; }
   .tiptap .math-inline:hover, .tiptap .math-block:hover { background: var(--bg-subtle); }
 }
+@media (prefers-reduced-motion: reduce) {
+  .tiptap .math-inline, .tiptap .math-block { transition: none; }
+}
 .tiptap .math-inline.ProseMirror-selectednode, .tiptap .math-block.ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tiptap .math-editing, .tiptap .math-editing.ProseMirror-selectednode { cursor: text; background: var(--math-edit-bg); outline: 1px solid var(--math-edit-ring); outline-offset: 0; }
 .tiptap .math-editing:hover { background: var(--math-edit-bg); }
