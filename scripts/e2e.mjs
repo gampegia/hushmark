@@ -312,6 +312,36 @@ const codeColors = await win.evaluate(() => {
 check(!!codeColors && codeColors.tokenColors.includes(codeColors.color), 'Python-Codeblock zeigt Syntaxfarben aus den Tokens')
 await win.screenshot({ path: join(shots, '5g-einfuegen.png') })
 
+// ---------- 7e2. Markdown aus Claude einfügen, Formel bearbeiten, gespeicherte Datei prüfen ----------
+await win.click('#new-note')
+await sleep(300)
+await win.keyboard.type('Formeln Markdown')
+await win.keyboard.press('Enter')
+const aiMd = readFileSync(join(root, 'tests', 'fixtures', 'paste', 'claude-copy.md'), 'utf8')
+await win.click('.note-view.active .tiptap')
+await win.evaluate((md) => {
+  const dt = new DataTransfer()
+  dt.setData('text/plain', md)
+  const target = document.querySelector('.note-view.active .tiptap')
+  target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+}, aiMd)
+await sleep(600)
+check((await win.locator('.note-view.active .tiptap h1').count()) === 1 && (await win.locator('.note-view.active .tiptap .math-inline').count()) >= 1, 'Eingefügtes Markdown: Überschrift und Formel dargestellt')
+check((await win.locator('.note-view.active .tiptap .math-block .katex').count()) === 1, 'Eingefügte Blockformel dargestellt')
+await win.click('.note-view.active .tiptap .math-inline')
+await win.waitForSelector('.note-view.active .tiptap input.math-source')
+await win.fill('.note-view.active .tiptap input.math-source', 'a+b')
+await win.press('.note-view.active .tiptap input.math-source', 'Enter')
+await sleep(900)
+const mdFile = findMd('Formeln Markdown.md')
+const mdSaved = mdFile ? readFileSync(mdFile, 'utf8') : ''
+check(mdSaved.includes('$a+b$'), 'Bearbeitete Formel als $a+b$ gespeichert')
+check(/^\$\$$/m.test(mdSaved), 'Blockformel als $$-Zeilen gespeichert')
+check(mdSaved.includes('```python') && !mdSaved.includes('\\[') &&!mdSaved.includes('katex'), 'Codeblock mit Sprache gespeichert, keine Block-Klammern und keine KaTeX-Reste')
+check(!/\\\(\s*a/.test(mdSaved) && mdSaved.includes('`\\(c\\)`'), 'Formeln außerhalb von Code ohne Klammer-Schreibweise, Code unverändert')
+check(mdSaved.includes('kostet $5 und ein Zirkel $10'), 'Preise mit $ bleiben Text')
+await win.screenshot({ path: join(shots, '9-formeln.png') })
+
 // ---------- 7f. Callouts: Kasten mit Icon, leerer Titel zeigt den deutschen Standardtitel ----------
 await win.click('#new-note')
 await sleep(300)
@@ -331,11 +361,13 @@ const callout = await win.evaluate(() => {
   return {
     icon: !!box?.querySelector('.callout-icon svg'),
     title: box?.querySelector('.callout-title')?.textContent,
-    border: box ? getComputedStyle(box).borderLeftColor : '',
+    bg: box ? getComputedStyle(box).backgroundColor : '',
+    page: getComputedStyle(document.body).backgroundColor,
+    iconColor: box ? getComputedStyle(box.querySelector('.callout-icon svg') ?? box).color : '',
     label: tip ? getComputedStyle(tip, '::before').content : ''
   }
 })
-check(callout.icon && callout.title === 'Achtung' && callout.border !== '', 'Callout als Kasten mit Icon und Titel dargestellt')
+check(callout.icon && callout.title === 'Achtung' && callout.bg !== callout.page && callout.iconColor !== '', 'Callout als Kasten mit Icon und Titel dargestellt')
 check(callout.label === '"Tipp"', 'Leerer Callout-Titel zeigt "Tipp" an')
 check((readFileSync(findMd('Hinweise.md'), 'utf8')).includes(calloutMd), 'Callouts unverändert gespeichert (ohne Standardtitel)')
 await win.screenshot({ path: join(shots, '5h-callouts.png') })
