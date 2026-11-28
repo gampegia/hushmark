@@ -124,10 +124,17 @@ async function chooseVault(): Promise<void> {
   }
 }
 
+/** The tray menu can change autostart too, so re-read it instead of trusting the cache. */
+async function refreshAutostart(): Promise<boolean | null> {
+  autostart = await api.getAutostart()
+  return autostart
+}
+window.addEventListener('focus', () => void refreshAutostart())
+
 function toggleAutostart(): void {
-  if (autostart === null) return
-  const was = autostart
-  void api.setAutostart(!was).then(() => {
+  void refreshAutostart().then(async (was) => {
+    if (was === null) return
+    await api.setAutostart(!was)
     autostart = !was
     toast(was ? 'Autostart aus' : 'Autostart an – App startet unsichtbar im Tray', 'info', 2500)
   })
