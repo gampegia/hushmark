@@ -182,6 +182,9 @@ export function openPalette(opts: PaletteOptions): void {
     } else if (e.key === 'Enter' && !mod) {
       stop()
       activate()
+    } else if (e.ctrlKey && e.altKey && e.key.length === 1) {
+      // AltGr arrives as Ctrl+Alt and types @ { } [ ] \ | ~ € on German keyboards: keep the character
+      e.stopPropagation()
     } else if (mod) {
       e.stopPropagation()
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key

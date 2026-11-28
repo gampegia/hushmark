@@ -176,6 +176,19 @@ describe('palette', () => {
     document.removeEventListener('keydown', outer)
   })
 
+  it('AltGr characters can be typed, app still does not see them', () => {
+    const outer = vi.fn(); document.addEventListener('keydown', outer)
+    open()
+    for (const ch of ['@', '{', '\\', '€']) {
+      const e = key(ch, { ctrlKey: true, altKey: true })
+      expect(e.defaultPrevented).toBe(false)
+    }
+    expect(outer).not.toHaveBeenCalled(); expect(isPaletteOpen()).toBe(true)
+    expect(key('ArrowLeft', { ctrlKey: true, altKey: true }).defaultPrevented).toBe(true)
+    key('P', { ctrlKey: true, shiftKey: true }); expect(isPaletteOpen()).toBe(false)
+    document.removeEventListener('keydown', outer)
+  })
+
   it('removes its keydown listener on close', () => {
     open(); closePalette()
     const outer = vi.fn(); document.addEventListener('keydown', outer)
