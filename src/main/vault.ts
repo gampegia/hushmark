@@ -106,10 +106,11 @@ export class Vault {
 
   constructor(
     root: string,
-    private trashFn: (abs: string) => Promise<void>
+    private trashFn: (abs: string) => Promise<void>,
+    opts: { init?: boolean } = {}
   ) {
     this.root = resolve(root)
-    this.init()
+    if (opts.init ?? true) this.init()
   }
 
   private init(): void {
@@ -281,6 +282,21 @@ export class Vault {
       body
     )
     return { path: this.rel(file), hasCursor: body.includes('{{cursor}}') }
+  }
+
+  /** Creates a note with the given title and body (used by the MCP server). */
+  createNoteWithContent(folderRel: string, title: string, body: string): { path: string; id: string } {
+    const dir = this.abs(folderRel)
+    mkdirSync(dir, { recursive: true })
+    const id = newId()
+    const now = localIso()
+    const file = this.writeNewNote(
+      dir,
+      sanitizeName(title || 'Unbenannt'),
+      { id, title, created: now, updated: now, schema: SCHEMA_VERSION },
+      body
+    )
+    return { path: this.rel(file), id }
   }
 
   /** Legt eine neue Notiz mit eindeutigem Dateinamen an und merkt sich ihren Inhalt. Gibt den absoluten Pfad zurück. */

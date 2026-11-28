@@ -180,6 +180,24 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - In dump lists only: checking an open entry moves it, with nested items, to the end of the `## Erledigt` section at the bottom (heading created if missing). Unchecking an entry there moves it back to the end of the open entries. Each move is one undo step.
 - Tray menu: Öffnen · Schnell erfassen · Neue Notiz in Inbox · Notizordner im Explorer öffnen · Mit Windows starten · Beenden
 
+### Claude integration
+- A local stdio MCP server (`out/mcp/hushmark-mcp.mjs`, shipped as `resources/mcp/hushmark-mcp.mjs`) lets Claude Desktop and Claude Code work with the notes folder. No API key, no network, no open port. A Claude Code skill (`integrations/claude/skills/hushmark`) teaches the file conventions. Setup: `docs/claude-integration.md`.
+- Notes folder: `--vault <path>`, then `HUSHMARK_VAULT`, then `vaultPath` in `%APPDATA%\Hushmark\config.json`, then the old `%APPDATA%\Notizen\config.json`. The server never creates the folder and never writes the app config.
+- Paths are relative to the notes folder. Segments starting with `.` and `_assets` are refused.
+
+| Tool | Does |
+|---|---|
+| `list_folder` | Folders and notes directly in a folder |
+| `search_notes` | Title matches first, then full text |
+| `read_note` | Title, dates, dump kind, Markdown body |
+| `list_dump_lists` | Dump lists, `Allgemein` first |
+| `append_to_dump_list` | One `- [ ] <text>` entry, same rules as quick capture |
+| `create_note` | New note with title and body |
+
+- Not supported: delete, rename, move, edit of existing notes, appending to ordinary notes.
+- Writes use the same atomic write and history snapshot as the app. An append changes only the entry line and `updated:`.
+- Caveat: if the target note is open in a tab with unsaved edits, the user's version wins and Claude's version stays in history (toast in the app). A clean tab reloads.
+
 ### Search
 - `Ctrl+P`: open note by title
 - `Ctrl+Shift+F`: full-text search

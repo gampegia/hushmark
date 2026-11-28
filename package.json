@@ -8,17 +8,19 @@
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "build": "electron-vite build && vite build -c vite.mcp.config.ts",
     "start": "electron-vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "icon": "node scripts/make-icon.mjs",
-    "dist": "npm run icon && electron-vite build && electron-builder --win"
+    "dist": "npm run icon && npm run build && electron-builder --win"
   },
   "dependencies": {
     "yaml": "^2.9.1"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/server": "^2.4.0",
     "@tiptap/core": "^3.35.0",
     "@tiptap/extension-blockquote": "^3.35.0",
     "@tiptap/extension-code-block": "^3.35.0",
@@ -45,6 +47,7 @@
     "playwright-core": "^1.65.0",
     "typescript": "^5.9.3",
     "vite": "^8.3.6",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.0",
+    "zod": "^4.6.7"
   }
 }
