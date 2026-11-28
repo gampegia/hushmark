@@ -7,6 +7,7 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 
 | # | Item | Status | Branch | Spec / plan |
 |---|---|---|---|---|
+| L5 | Claude integration (subscription, no API key): Claude Code skill, local MCP server, user guide | review | `feature/claude-integration` | [spec](superpowers/specs/2026-11-28-claude-integration-design.md), [plan](superpowers/plans/2026-11-28-claude-integration.md) |
 
 ## Next (requested by the user)
 
@@ -29,7 +30,6 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 | L1 | Focus mode | Hide sidebar/tabs, dim everything except the current paragraph. Design a practical version. |
 | L2 | Recently opened / favorites | Quick way back to what you were working on. |
 | L4 | Slash commands (`/`) | Insert heading, table, link, checklist … while typing. |
-| L5 | Claude integration (subscription, no API key) | Stage 1: a Claude Code skill that knows the vault conventions (Claude Code already reads/edits plain `.md`). Stage 2: a local MCP server shipped with Hushmark (search, read, append to dump lists, tidy up) for Claude Desktop and Claude Code. claude.ai web/mobile would need a public remote MCP server, so not planned. |
 
 ## Follow-ups from F1 (not blocking)
 

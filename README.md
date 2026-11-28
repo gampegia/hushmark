@@ -58,6 +58,7 @@ Links are standard relative Markdown links (`[Todo](../Work/Todo.md)`). They are
   Turn it off via right-click on the tray icon → "Start with Windows".
 - Templates: arrow next to "New note" → pick or edit a template.
   Placeholders: `{{date}}` `{{time}}` `{{title}}` `{{cursor}}`.
+- Claude: a local MCP server and a Claude Code skill let Claude (Claude Code and Claude Desktop, subscription, no API key) search and read notes, append to dump lists and create notes. Setup: [docs/claude-integration.md](docs/claude-integration.md).
 - Version history (last 20 states, at least 5 min apart): `<notes folder>\.notes\history\<id>\`.
 
 ## Development
@@ -70,6 +71,7 @@ node node_modules/electron/install.js   # once: download the Electron binary
 npm run dev                             # run with live reload
 npm test                                # unit tests (file system, Markdown round-trip, config)
 npm run build && node scripts/e2e.mjs   # UI test against the real app
+                                        # (build also creates out/mcp/hushmark-mcp.mjs, the Claude MCP server)
 npm run dist                            # build the installer into dist\
 ```
 
@@ -85,6 +87,8 @@ npm run dist                            # build the installer into dist\
 | `src/main/capture-service.ts` | Capture logic: list order, draft, appending entries |
 | `src/main/capture-window.ts` | The capture window (created hidden at startup) |
 | `src/renderer/src/capture/` | Capture window UI |
+| `src/mcp/` | Local MCP server for Claude (stdio, six tools), bundled to `out/mcp/hushmark-mcp.mjs` |
+| `integrations/claude/` | Claude Code skill with the vault conventions |
 | `src/main/index.ts` | Window, tray, shortcuts, shutdown handling, IPC |
 | `src/shared/links.ts`, `src/shared/link-rewrite.ts` | Link resolving and rewriting, no Electron, fully tested |
 | `src/renderer/src/link-picker.ts` | Link picker (`Ctrl+K`, `[[`, link button) |
