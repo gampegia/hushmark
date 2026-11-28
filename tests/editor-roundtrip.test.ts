@@ -369,7 +369,16 @@ const CASES: Record<string, string> = {
   // A rule after a paragraph in an item keeps its blank line (no setext underline on the next save).
   itemRuleAfterPara: '- a\n\n  ---',
   olRuleAfterPara: '1. a\n\n   ---',
-  nestedRuleAfterPara: '- a\n  - b\n\n    ---'
+  nestedRuleAfterPara: '- a\n  - b\n\n    ---',
+  // Link reference definitions are kept verbatim as raw text blocks (spec decision 3).
+  linkDefUnused: '[r]: https://x.ch',
+  linkDefs: 'a\n\n[1]: https://x.ch "T"\n[2]: https://y.ch',
+  linkDefInItem: '- a\n\n  [r]: https://x.ch',
+  linkDefTitleNextLine: '[r]: https://x.ch\n  "Titel"',
+  linkDefDuplicate: '[r]: https://x.ch\n[R]: https://y.ch',
+  linkDefsBlankBetween: '[a]: https://x.ch\n\n[b]: https://y.ch',
+  linkDefAfterHeading: '# H\n[r]: https://x.ch',
+  linkDefInQuote: '> [r]: https://x.ch'
 }
 
 // Bracket layouts that must also stay exact over three saves.
@@ -457,7 +466,10 @@ const NORMALISED: Record<string, [string, string]> = {
   // Same JSON as the tight form (like itemFirstCommentLooseText): the blank line after the heading goes.
   itemFirstHeadingLooseText: ['- ## H\n\n  text', '- ## H\n  text'],
   // CommonMark reads `- ---` as one thematic break, not as an item (marked does the same).
-  itemOnlyRule: ['- ---', '---']
+  itemOnlyRule: ['- ---', '---'],
+  // A used reference saves inline (accepted reference → inline normalisation), the definition stays.
+  linkDefUsed: ['Quelle [1]\n\n[1]: https://x.ch', 'Quelle [1](https://x.ch)\n\n[1]: https://x.ch'],
+  linkDefUsedCollapsed: ['[r][] und [x][R]\n\n[r]: https://x.ch', '[r](https://x.ch) und [x](https://x.ch)\n\n[r]: https://x.ch']
 }
 
 // Adjacent bullet lists merge on save (all bullets are written `-`); the blank line between them
@@ -529,6 +541,38 @@ describe('Markdown Round-Trip', () => {
     }
   })
 
+  it('typed brackets that match a kept definition label stay text over three saves', () => {
+    const defText = '[r]: https://x.ch\n[Two  Words]: https://y.ch\n[**b**]: https://z.ch'
+    const def = { type: 'rawBlock', attrs: { kind: 'definition' }, content: [{ type: 'text', text: defText }] }
+    const t = (text: string, mark?: string): object => (mark ? { type: 'text', text, marks: [{ type: mark }] } : { type: 'text', text })
+    // [paragraph content, first save of the paragraph]: only the matching pair gets its `[` escaped.
+    const paras: [object[], string][] = [
+      [[t('Siehe [r] hier')], 'Siehe \\[r] hier'],
+      [[t('Siehe [R] hier')], 'Siehe \\[R] hier'],
+      [[t('[r] und [Option]')], '\\[r] und [Option]'],
+      [[t('[r][] und [x][r]')], '\\[r\\][] und [x\\]\\[r]'],
+      [[t('[two words] und [TWO\twords]')], '\\[two words] und \\[TWO\twords]'],
+      [[t('[ r ]')], '\\[ r ]'],
+      // A label spanning marks (`[**b**]`) is caught by the re-parse safety net (all brackets escaped).
+      [[t('a ['), t('b', 'bold'), t('] b')], 'a \\[**b**\\] b']
+    ]
+    for (const [content, first] of paras) {
+      const doc = { type: 'doc', content: [{ type: 'paragraph', content }, def] }
+      const ed = new Editor({ extensions: createExtensions() })
+      ed.commands.setContent(doc)
+      const typed = withoutKeptEscapes(ed.getJSON())
+      let saved = ''
+      for (let i = 0; i < 3; i++) {
+        saved = ed.getMarkdown()
+        if (i === 0) expect(saved.trim()).toBe(first + '\n\n' + defText)
+        ed.commands.setContent(saved, { contentType: 'markdown' })
+        expect(withoutKeptEscapes(ed.getJSON()), saved).toEqual(typed)
+      }
+      expect(saved.trimEnd().endsWith('\n\n' + defText), saved).toBe(true)
+      ed.destroy()
+    }
+  })
+
   it('a checkbox-like item start before a marked run stays a bullet item over three saves', () => {
     const t = (text: string, mark?: string): object => (mark ? { type: 'text', text, marks: [{ type: mark }] } : { type: 'text', text })
     for (const kids of [
@@ -589,8 +633,17 @@ describe('Markdown Round-Trip', () => {
     }
     const layouts = [
       ...BRACKET_CASES.map(([, md]) => md),
-      // Not '[a]: b\n\nText [a]': definitions are still dropped on load (spec decision 3).
       'Text [a]\n\nmehr [b] [c]',
+      '[a]: b\n\nText [a]',
+      '[r]: https://x.ch',
+      'a\n\n[1]: https://x.ch "T"\n[2]: https://y.ch',
+      '- a\n\n  [r]: https://x.ch',
+      'Quelle [1]\n\n[1]: https://x.ch',
+      '[r]: https://x.ch\n[R]: https://y.ch\n\n[r] und [R]',
+      '- [r]: https://x.ch\n- b',
+      '> a\n>\n> [r]: https://x.ch\n\n[r]',
+      '[r]: https://x.ch\nText',
+      '[^1]: x\n[r]: https://x.ch',
       '- [ ] [ ] a',
       '- [x] [x] b',
       '- a\n  - [ ] b [c]',
@@ -769,7 +822,8 @@ describe('Markdown Round-Trip', () => {
   it('saves HTML-free, footnote-free documents exactly like the stock StarterKit document', () => {
     // Footnote groups may join tightly after a heading or fence, which the stock document cannot.
     // Block formulas may join tightly with a paragraph or heading, which the stock document cannot either.
-    const plain = Object.values(CASES).filter((md) => !md.includes('<') && !md.includes('[^') && !/(^|\n)\$\$\n/.test(md))
+    // Link definitions may join tightly after a heading, which the stock document cannot.
+    const plain = Object.values(CASES).filter((md) => !md.includes('<') && !md.includes('[^') && !/(^|\n)\$\$\n/.test(md) && !/^#.*\n\[/m.test(md))
     for (const md of [...plain, plain.join('\n\n'), 'a\n\n&nbsp;\n\n&nbsp;\n\nb']) {
       expect(save(new Editor({ extensions: createExtensions() }), md)).toBe(save(stockEditor(), md))
     }

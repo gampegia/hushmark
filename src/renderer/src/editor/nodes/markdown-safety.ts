@@ -3,6 +3,7 @@ import type { AnyExtension, Editor, JSONContent, MarkdownToken } from '@tiptap/c
 import Strike from '@tiptap/extension-strike'
 import { escapeMarkdownText, planDollars, starCandidates, UNKNOWN, type DollarPlan, type DollarUnit, type EscapeContext } from '../syntax/escape'
 import { scanInlineMath } from '../syntax/math-scan'
+import { CLOSED_BLOCKS, definitionLabels } from './raw-html'
 
 type MarkdownLexer = { inlineTokens: (src: string) => MarkdownToken[] }
 
@@ -388,8 +389,13 @@ function leadingMathItems(node: JSONContent, render: (blocks: JSONContent[]) => 
   // the blank line the item puts before paragraphs (`- a` / `` / `  ---`).
   const ruleAfterText = (k: JSONContent, i: number, all: JSONContent[]): boolean =>
     k.type === 'horizontalRule' && all[i - 1]?.type === 'paragraph' && !!all[i - 1].content?.length
-  if (node.type === 'listItem' && out.some(ruleAfterText)) {
-    out = out.map((k, i, all) => (ruleAfterText(k, i, all) ? { type: 'paragraph', content: [{ type: 'text', text: '---', marks: [{ type: 'rawHtmlInline' }] }] } : k))
+  // Same for link reference definitions: written tight under item text or a nested list, they
+  // would read back as a lazy continuation line (the definition turns into text).
+  const defAfterOpen = (k: JSONContent, i: number, all: JSONContent[]): boolean =>
+    k.type === 'rawBlock' && k.attrs?.kind === 'definition' && i > 0 && !CLOSED_BLOCKS.has(all[i - 1].type ?? '')
+  const asText = (text: string): JSONContent => ({ type: 'paragraph', content: [{ type: 'text', text, marks: [{ type: 'rawHtmlInline' }] }] })
+  if (node.type === 'listItem' && out.some((k, i, all) => ruleAfterText(k, i, all) || defAfterOpen(k, i, all))) {
+    out = out.map((k, i, all) => (ruleAfterText(k, i, all) ? asText('---') : defAfterOpen(k, i, all) ? asText(render([k])) : k))
   }
   return out.every((k, i) => k === kids[i]) && out.length === kids.length ? node : { ...node, content: out }
 }
@@ -560,14 +566,41 @@ function installEscaping(editor: Editor): void {
       strict.add(block)
       const escaped = render()
       // `\[` reads back as a kept escape, `[` as plain text: the same text for this check.
-      if (loose === escaped || inlineSignature(manager.parse(loose), KEPT_ONLY) === inlineSignature(manager.parse(escaped), KEPT_ONLY)) strict.delete(block)
+      // The document's kept link definitions go along, so a bare `[r]` that would use one is caught.
+      const read = (md: string): string => inlineSignature(manager.parse(defs ? md + '\n\n' + defs : md), KEPT_ONLY)
+      if (loose === escaped || read(loose) === read(escaped)) strict.delete(block)
     } catch {
       strict.add(block)
     }
   }
 
+  // Link definitions the document keeps (raw blocks), read once per top-level save: nested
+  // serialize calls (render below) see the whole document's labels.
+  let depth = 0
+  let defs = ''
+  let labels: ReadonlySet<string> = new Set()
+  const collectDefinitions = (input: unknown): void => {
+    const texts: string[] = []
+    const visit = (n: JSONContent): void => {
+      if (n.type === 'rawBlock' && n.attrs?.kind === 'definition') texts.push((n.content ?? []).map((c) => c.text ?? '').join(''))
+      else for (const kid of n.content ?? []) visit(kid)
+    }
+    if (input && typeof input === 'object') visit(input as JSONContent)
+    defs = texts.join('\n\n')
+    labels = new Set(texts.flatMap(definitionLabels))
+  }
+
   const serialize = manager.serialize.bind(manager)
   manager.serialize = (input) => {
+    if (depth === 0) collectDefinitions(input)
+    depth++
+    try {
+      return serializeDoc(input)
+    } finally {
+      depth--
+    }
+  }
+  const serializeDoc = (input: Parameters<typeof serialize>[0]): string => {
     const render = (blocks: JSONContent[]): string => manager.serialize({ type: 'doc', content: blocks }).replace(/^\n+|\n+$/g, '')
     const doc = input && typeof input === 'object' ? nestedEmphasis(markedAtoms(leadingMathItems(oneLineHeadings(input), render))) : input
     const walk = (n: JSONContent): void => {
@@ -592,6 +625,7 @@ function installEscaping(editor: Editor): void {
     return escapeMarkdownText(text, {
       ...contextOf(node, parent, parent ? parents.get(parent) : undefined, code),
       bare: bare.get(node),
+      labels,
       allBrackets: parent ? strict.has(parent) : false,
       dollars: dollarsOf(node, parent)
     })

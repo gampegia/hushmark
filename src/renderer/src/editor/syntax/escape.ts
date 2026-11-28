@@ -21,6 +21,8 @@ export interface EscapeContext {
   allBrackets?: boolean
   /** A bare `[` that could open a link exists in plain text before the run in the block. Default: assume it does. */
   bracketBefore?: boolean
+  /** Labels (see definitionLabel) of the link definitions the document keeps: a bracket pair with such a label reads as a reference. */
+  labels?: ReadonlySet<string>
   /** The output right after the run is a footnote reference `[^id]`. */
   nextFootnote?: boolean
   /** Another item follows this bullet item in its list (a lone `[x]` then reads as a task). Default: assume it does. */
@@ -87,6 +89,14 @@ function flanks(prev: string, next: string, under: boolean): { open: boolean; cl
   return { open: left && (!right || punct(prev)), close: right && (!left || punct(next)) }
 }
 
+/** Label normalisation of marked's reference lookup (plus trimming, which only widens the match). */
+export function definitionLabel(label: string): string {
+  return label.replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+// A bracket pair in text whose label could match a definition (`[r]`, also in `[r][]`, `[x][r]`).
+const LABEL_PAIR = /\[([^[\]]+)\]/g
+
 /** Escapes Markdown-significant characters in plain text, only where needed. */
 export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): string {
   const block = ctx.block ?? 'paragraph'
@@ -118,6 +128,12 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
       target.add(m.index + m[0].length - 1)
     }
   }
+  // A pair whose label the document defines would read as a reference link: its `[` is escaped
+  // (also inside note links and callout markers, which then still read back as the same text).
+  const labelled = new Set<number>()
+  if (!ctx.inLink && ctx.labels?.size) {
+    for (const m of text.matchAll(LABEL_PAIR)) if (ctx.labels.has(definitionLabel(m[1]))) labelled.add(m.index)
+  }
   // Every bracket is escaped in link text, in fallback mode and in pairs that keep their escapes.
   const always = (i: number): boolean => ctx.inLink === true || (!keep.has(i) && (ctx.allBrackets === true || force.has(i)))
 
@@ -131,10 +147,10 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
       case '`':
         esc.add(i)
         break
-      // Shortcut and collapsed references (`[a]`, `[a][]`) cannot resolve: saved files hold no
-      // definitions the parser consumes. Only an inline link, image, reference or footnote can form.
+      // Shortcut and collapsed references (`[a]`, `[a][]`) resolve only against a definition the
+      // document keeps (labelled). Otherwise only an inline link, image, reference or footnote can form.
       case '[':
-        if (always(i) || (!keep.has(i) && next === '^')) esc.add(i)
+        if (always(i) || labelled.has(i) || (!keep.has(i) && next === '^')) esc.add(i)
         break
       case ']':
         // Without a `[` before it (kept escapes `\[` do not open) no link text can end here.

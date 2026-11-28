@@ -1,10 +1,13 @@
 // Raw HTML in notes: kept verbatim on load and save, shown as muted source text.
 // Never rendered as HTML. `rawBlock` with kind 'markdown' also holds Markdown the
-// editor cannot model (used by footnotes).
+// editor cannot model (used by footnotes); kind 'definition' holds link reference definitions.
 import { Mark, Node, type MarkdownToken } from '@tiptap/core'
+import { definitionLabel } from '../syntax/escape'
 import { scanHtmlBlock, scanHtmlInline } from '../syntax/html-scan'
 
-export type RawBlockKind = 'html' | 'markdown'
+export type RawBlockKind = 'html' | 'markdown' | 'definition'
+
+const KINDS: readonly RawBlockKind[] = ['html', 'markdown', 'definition']
 
 /** Smallest index in `src` where `scan` succeeds at `candidates`, or -1. */
 function firstHit(src: string, candidates: RegExp, scan: (s: string) => string | null): number {
@@ -38,7 +41,7 @@ export const RawBlock = Node.create({
     return {
       kind: {
         default: 'html' as RawBlockKind,
-        parseHTML: (el: HTMLElement) => (el.getAttribute('data-kind') === 'markdown' ? 'markdown' : 'html'),
+        parseHTML: (el: HTMLElement) => KINDS.find((k) => k === el.getAttribute('data-kind')) ?? 'html',
         renderHTML: (attrs: { kind?: RawBlockKind }) => ({ 'data-kind': attrs.kind ?? 'html' })
       },
       // No blank line before / after this block in the file (see TightDocument).
@@ -74,7 +77,7 @@ export const RawBlock = Node.create({
   parseMarkdown: (token, helpers) =>
     helpers.createNode(
       'rawBlock',
-      { kind: 'html', tightBefore: token.tightBefore === true, tightAfter: token.tightAfter === true },
+      { kind: token.kind === 'definition' ? 'definition' : 'html', tightBefore: token.tightBefore === true, tightAfter: token.tightAfter === true },
       token.text ? [helpers.createTextNode(token.text as string)] : []
     ),
 
@@ -138,13 +141,21 @@ const rawText = (node: JSONNode): string => (node.content ?? []).map((c) => c.te
 
 // Blocks that end at a line end, so a footnote definition line right after them stays a
 // definition. Paragraphs, list items and quotes would swallow it as a lazy continuation line.
-const CLOSED_BLOCKS = new Set(['heading', 'codeBlock', 'horizontalRule'])
+export const CLOSED_BLOCKS = new Set(['heading', 'codeBlock', 'horizontalRule'])
 
 // One newline instead of a blank line between a raw block or footnote group and its
 // neighbour when the file had none, as long as reloading gives the same blocks: after the
 // block only if its text still ends there, before it only if it may interrupt a preceding
 // paragraph. Footnote definitions never interrupt anything, so they need a closed block.
 function tightJoin(a: JSONNode, b: JSONNode): boolean {
+  // A link definition ends at its line unless the next line can be read as its title.
+  if (a.type === 'rawBlock' && a.attrs?.kind === 'definition') {
+    if (!a.attrs.tightAfter) return false
+    if (b.type !== 'paragraph') return true
+    const first = b.content?.[0]
+    return first?.type === 'text' && /^[^"'(\s]/.test(first.text ?? '')
+  }
+  if (b.type === 'rawBlock' && b.attrs?.kind === 'definition') return b.attrs.tightBefore === true && CLOSED_BLOCKS.has(a.type ?? '')
   if (a.type === 'rawBlock' && a.attrs?.tightAfter) {
     const text = rawText(a)
     if (scanHtmlBlock(text + '\nx') === text) return true
@@ -176,3 +187,46 @@ export const TightDocument = Node.create({
       .join('')
   }
 })
+
+// marked internals used by the definition tokenizer (not in its public types).
+interface DefToken { tag: string; raw: string; href: string; title: string }
+interface DefLexer {
+  tokenizer: { def: (src: string) => DefToken | undefined }
+  tokens: { links: Record<string, { href: string; title: string }> }
+}
+
+/** Labels of the definitions in a `definition` raw block's text. */
+export function definitionLabels(text: string): string[] {
+  return [...text.matchAll(/^ {0,3}\[((?:\\.|[^[\]\\])+)\]:/gm)].map((m) => definitionLabel(m[1]))
+}
+
+/**
+ * Link reference definitions (`[r]: url "title"`) as one raw block per run of consecutive
+ * definition lines, saved byte for byte. A plain marked extension (not a TipTap tokenizer): it
+ * needs the real lexer to register the definitions, so references that use them still resolve.
+ * marked drops a definition token whose label is already defined; this keeps it.
+ */
+export const linkDefinitionTokenizer = {
+  name: 'linkDefinitions',
+  level: 'block' as const,
+  tokenizer(this: { lexer: DefLexer }, src: string, tokens: MarkdownToken[]): MarkdownToken | undefined {
+    // A definition cannot interrupt a paragraph: marked then appends it to the paragraph text.
+    const last = tokens[tokens.length - 1]
+    if (last?.type === 'paragraph' || last?.type === 'text') return undefined
+    const lexer = this.lexer
+    let raw = ''
+    for (;;) {
+      const def = lexer.tokenizer.def(src.slice(raw.length))
+      // Footnote definitions (`[^1]: x`) belong to the footnote nodes.
+      if (!def || def.tag.startsWith('^')) break
+      lexer.tokens.links[def.tag] ??= { href: def.href, title: def.title }
+      const body = def.raw.replace(/\n+$/, '')
+      raw += def.raw.length > body.length ? body + '\n' : body
+      // A blank line (or the end of the input) ends the run.
+      if (def.raw.length - body.length !== 1) break
+    }
+    if (!raw) return undefined
+    const text = raw.replace(/\n$/, '')
+    return { type: 'rawBlock', kind: 'definition', raw, text, tightBefore: tightBeforeToken(tokens), tightAfter: /^[ \t]*\S/.test(src.slice(raw.length)) }
+  }
+}

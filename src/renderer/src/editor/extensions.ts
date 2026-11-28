@@ -23,7 +23,7 @@ import { FootnoteDef, FootnoteGroup, FootnoteLiteral, FootnoteRef, FootnoteView 
 import { KeptEscape, MathBlock, MathInline, TexSource } from './nodes/math'
 import { HeadingListItem } from './nodes/list-item'
 import { NumericOrderedList } from './nodes/ordered-list'
-import { RawBlock, RawHtmlInline, TightDocument } from './nodes/raw-html'
+import { RawBlock, RawHtmlInline, TightDocument, linkDefinitionTokenizer } from './nodes/raw-html'
 import { RESCAN_DELAY, createTypingTracker } from './typing'
 
 export interface ExtensionOptions {
@@ -223,7 +223,8 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     KeptEscape,
     TexSource,
     // Own marked instance per editor: the shared default would collect every editor's tokenizers.
-    Markdown.configure({ marked: new Marked() as unknown as typeof marked }), // option is typed as the default export
+    // Link reference definitions are kept as raw blocks (linkDefinitionTokenizer).
+    Markdown.configure({ marked: new Marked({ extensions: [linkDefinitionTokenizer] as never }) as unknown as typeof marked }), // option is typed as the default export
     markdownSafety(), // after Markdown: installs the text escaping on editor.markdown
     noteLinks(opts),
     aiPaste(),
