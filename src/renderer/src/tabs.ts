@@ -392,6 +392,10 @@ export class Tabs {
 
   /** Blockierendes Speichern aller offenen Änderungen (Beenden, Herunterfahren, Fenster zu). */
   flushSync(): void {
+    // An open formula field is committed on blur only; blur() commits synchronously, so the
+    // typed LaTeX reaches the document (and marks the tab dirty) before saving.
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active.closest('.math-source')) active.blur()
     for (const tab of this.tabs) {
       if (!tab.dirty) continue
       clearTimeout(tab.timer)
