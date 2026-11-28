@@ -22,7 +22,33 @@ export const HeadingListItem = ListItem.extend({
   // it was blank: it stays blank.
   renderMarkdown(node, h, ctx) {
     const out = (this.parent?.(node, h, ctx) ?? '') as string
+    // marked reads an empty first item written `- ` (trailing space) as the text `- `; a bare
+    // marker (`-`, `1.`) reads back as the empty item.
+    if ((ctx as { index?: number } | undefined)?.index === 0 && /^\S+ $/.test(out)) return out.trimEnd()
     const width = Math.max(h.indent('').length, (/^\S+ /.exec(out)?.[0] ?? '').length)
     return out.replace(/^ +$/gm, (line) => (line.length <= width ? '' : line))
+  },
+
+  // Enter at the start of a heading that starts an item (its first paragraph is empty) adds an
+  // empty item above, like Enter on an empty item line. The stock split would put a second empty
+  // paragraph in front of the heading.
+  addKeyboardShortcuts() {
+    const keys = this.parent?.() ?? {}
+    return {
+      ...keys,
+      Enter: (props) => {
+        const { state } = this.editor
+        const { $from, empty } = state.selection
+        const depth = $from.depth - 1
+        const item = depth > 0 ? $from.node(depth) : undefined
+        if (empty && $from.parent.type.name === 'heading' && $from.parentOffset === 0 && item?.type.name === this.name && $from.index(depth) === 1 && item.firstChild?.type.name === 'paragraph' && item.firstChild.content.size === 0) {
+          const before = $from.before(depth)
+          const fresh = item.type.create(null, state.schema.nodes.paragraph.create())
+          this.editor.view.dispatch(state.tr.insert(before, fresh).scrollIntoView())
+          return true
+        }
+        return keys.Enter?.(props) ?? false
+      }
+    }
   }
 })

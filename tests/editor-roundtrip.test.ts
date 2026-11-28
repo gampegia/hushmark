@@ -450,6 +450,12 @@ const NORMALISED: Record<string, [string, string]> = {
   // A setext heading in an item saves as ATX (accepted setext → ATX normalisation).
   itemSetext: ['- a\n  ---', '- ## a'],
   itemSetextEq: ['- a\n  ===', '- # a'],
+  // A heading never writes a raw newline: the lines of a multi-line setext heading join with a space.
+  itemSetextTwoLines: ['- a\n  b\n  ---', '- ## a b'],
+  olSetextTwoLines: ['1. a\n   b\n   ===', '1. # a b'],
+  setextTwoLines: ['a\nb\n---', '## a b'],
+  // Same JSON as the tight form (like itemFirstCommentLooseText): the blank line after the heading goes.
+  itemFirstHeadingLooseText: ['- ## H\n\n  text', '- ## H\n  text'],
   // CommonMark reads `- ---` as one thematic break, not as an item (marked does the same).
   itemOnlyRule: ['- ---', '---']
 }
@@ -622,7 +628,9 @@ describe('Markdown Round-Trip', () => {
       return m
     }
     const layouts = [
-      ...[...Object.values(CASES), ...Object.values(NORMALISED).map(([md]) => md)].filter((md) => /^ *\d+[.)] /m.test(md)),
+      // Setext → ATX turns underline characters into `#`: those inputs are counted against their
+      // ATX form in the heading and rule test below.
+      ...[...Object.values(CASES), ...Object.entries(NORMALISED).filter(([name]) => !/Setext/.test(name)).map(([, [md]]) => md)].filter((md) => /^ *\d+[.)] /m.test(md)),
       '1. a\n   ```\n   x\n   ```\n2. b',
       '1. ~~~\n   x\n   ~~~',
       '1. - a\n   - b',
@@ -679,6 +687,32 @@ describe('Markdown Round-Trip', () => {
       for (const [c, n] of counts(base)) expect((after.get(c) ?? 0) >= n, `${JSON.stringify(md)} -> ${JSON.stringify(out)} lost ${c}`).toBe(true)
     }
   }, 30_000) // many documents, three saves each
+
+  it('a multi-line setext heading in an item keeps the item and its list together', () => {
+    const load = (md: string): unknown => {
+      const ed = new Editor({ extensions: createExtensions() })
+      ed.commands.setContent(md, { contentType: 'markdown' })
+      const json = ed.getJSON()
+      ed.destroy()
+      return json
+    }
+    const lists = (json: unknown): string[] => ((json as Json).content ?? []).map((n) => n.type ?? '').filter((t) => /List$/.test(t))
+    for (const [md, items] of [
+      ['- a\n  b\n  ---', 1],
+      ['- x\n- a\n  b\n  ---\n- c', 3],
+      ['1. a\n   b\n   ---', 1],
+      ['- x\n- a\n  b\n  ===\n- c', 3],
+      ['1. x\n2. a\n   b\n   ---\n3. c', 3]
+    ] as const) {
+      const two = roundTrip(roundTrip(md))
+      const three = roundTrip(two)
+      expect(load(three), md).toEqual(load(two))
+      const json = load(three) as Json
+      expect(lists(json), md).toHaveLength(1)
+      expect(json.content![0].content, md).toHaveLength(items)
+      expect(three, md).toContain('a b')
+    }
+  })
 
   it('list items with formulas and fences stay the same over three saves', () => {
     const lists = [...Object.entries(CASES), ...Object.entries(NORMALISED).map(([k, [md]]) => [k, md] as const)]
@@ -1028,6 +1062,42 @@ describe('Listen mit Überschrift im Editor', () => {
     expect(md).toContain('Hi')
     expect(md).toContain('b')
     expect(roundTrip(md)).toBe(roundTrip(roundTrip(md)))
+  })
+
+  for (const md of ['- # H', '1. # H', '- a\n- # H\n- b']) {
+    it(`Enter at the heading start adds an empty item above, the heading stays in its item (${JSON.stringify(md)})`, () => {
+      const ed = (editor = mountEditor(md))
+      let at = -1
+      ed.state.doc.descendants((n, pos) => {
+        if (at < 0 && n.type.name === 'heading') at = pos + 1
+      })
+      ed.commands.setTextSelection(at)
+      key(ed, 'Enter')
+      const list = ed.state.doc.firstChild!
+      const items = md.split('\n').length + 1
+      expect(list.childCount).toBe(items)
+      const heading = list.child(md.startsWith('- a') ? 2 : 1)
+      expect(heading.child(1).type.name).toBe('heading')
+      expect(ed.state.selection.$from.parent.type.name).toBe('heading')
+      // Save, reload: the same structure, and the next save is the same text.
+      const saved = ed.getMarkdown()
+      const again = mountEditor(saved)
+      try {
+        expect(again.getJSON()).toEqual(ed.getJSON())
+        expect(again.getMarkdown()).toBe(saved)
+      } finally {
+        again.destroy()
+      }
+    })
+  }
+
+  it('several empty paragraphs before a heading in an item save like one', () => {
+    const ed = (editor = mountEditor('- # H'))
+    // Enter in the empty first paragraph (stock split) puts a second empty paragraph before the heading.
+    ed.commands.insertContentAt(2, { type: 'paragraph' })
+    expect(ed.state.doc.firstChild!.firstChild!.childCount).toBe(3)
+    const saved = ed.getMarkdown()
+    expect(saved.trim()).toBe('- # H')
   })
 })
 

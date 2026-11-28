@@ -232,6 +232,21 @@ const LISTS = new Set(['bulletList', 'orderedList', 'taskList'])
 const isEmptyParagraph = (n: JSONContent | undefined): boolean => n?.type === 'paragraph' && !n.content?.length
 
 /**
+ * A heading never writes a raw newline: a multi-line setext heading (`a` / `b` / `---`) would
+ * save as `## a` and a line `b` that no longer belongs to it (in an item: it leaves the list).
+ * Its lines are joined with one space (spec decision 8).
+ */
+function oneLineHeadings(node: JSONContent): JSONContent {
+  const kids = node.content
+  if (!kids) return node
+  const out = kids.map((kid): JSONContent => {
+    if (node.type === 'heading' && kid.type === 'text' && kid.text?.includes('\n')) return { ...kid, text: kid.text.replace(/[ \t]*\n[ \t]*/g, ' ') }
+    return oneLineHeadings(kid)
+  })
+  return out.every((k, i) => k === kids[i]) ? node : { ...node, content: out }
+}
+
+/**
  * The list right after `list` in its container, if the two sit next to each other in the output.
  * One empty paragraph between them writes nothing (two or more write `&nbsp;` and separate them).
  */
@@ -330,6 +345,10 @@ function leadingMathItems(node: JSONContent, render: (blocks: JSONContent[]) => 
   // Indent of an item's continuation lines: the marker width (`- ` 2, `1. ` 3, `10. ` 4).
   const start = Number(node.attrs?.start ?? 1)
   let out = kids.map((kid, i) => leadingMathItems(kid, render, node.type === 'orderedList' ? String(start + i).length + 2 : 2))
+  // Several empty paragraphs before a block (Enter at a heading's start in the editor) save like
+  // one: the extra ones would write a blank line after the marker and the block would leave the item.
+  const empties = node.type === 'listItem' ? out.findIndex((k) => !isEmptyParagraph(k)) : -1
+  if (empties > 1 && out[empties].type !== 'paragraph') out = out.slice(empties - 1)
   const [first, second] = out
   if (node.type === 'listItem' && first?.type === 'paragraph' && !first.content?.length && second && second.type !== 'paragraph') {
     const pad = (lines: string[]): string => lines.map((line, i) => (i && line ? ' '.repeat(width) + line : line)).join('\n')
@@ -550,7 +569,7 @@ function installEscaping(editor: Editor): void {
   const serialize = manager.serialize.bind(manager)
   manager.serialize = (input) => {
     const render = (blocks: JSONContent[]): string => manager.serialize({ type: 'doc', content: blocks }).replace(/^\n+|\n+$/g, '')
-    const doc = input && typeof input === 'object' ? nestedEmphasis(markedAtoms(leadingMathItems(input, render))) : input
+    const doc = input && typeof input === 'object' ? nestedEmphasis(markedAtoms(leadingMathItems(oneLineHeadings(input), render))) : input
     const walk = (n: JSONContent): void => {
       for (const kid of n.content ?? []) {
         parents.set(kid, n)
