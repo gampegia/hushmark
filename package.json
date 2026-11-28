@@ -8,12 +8,12 @@
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "build": "electron-vite build && vite build -c vite.mcp.config.ts",
     "start": "electron-vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "icon": "node scripts/make-icon.mjs",
-    "dist": "npm run icon && electron-vite build && electron-builder --win"
+    "dist": "npm run icon && npm run build && electron-builder --win"
   },
   "dependencies": {
     "yaml": "^2.9.1"

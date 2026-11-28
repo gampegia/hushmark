@@ -8,9 +8,12 @@ files:
   - out/**
   - package.json
   - '!out/e2e/**'
+  - '!out/mcp/**'
 extraResources:
   - from: resources/icon.png
     to: icon.png
+  - from: out/mcp/hushmark-mcp.mjs
+    to: mcp/hushmark-mcp.mjs
 # vorhandene Electron-Dateien nutzen statt erneut herunterladen
 electronDist: node_modules/electron/dist
 npmRebuild: false
