@@ -6,6 +6,11 @@ import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { createExtensions } from '../src/renderer/src/editor/extensions'
 import { mountEditor, roundTrip } from './helpers/round-trip'
+import type { CommandContext } from '../src/renderer/src/commands'
+import type { Tab } from '../src/renderer/src/tabs'
+;(window as any).api = {} // ribbon/commands import modules that read window.api
+const { Ribbon } = await import('../src/renderer/src/ribbon')
+const { commandById, tooltip } = await import('../src/renderer/src/commands')
 
 type Json = { type?: string; text?: string; marks?: { type: string }[]; content?: Json[]; [k: string]: unknown }
 
@@ -1024,5 +1029,39 @@ describe('Formeln im Editor', () => {
     expect(types(ed).filter((n) => n === 'inlineMath')).toHaveLength(1)
     expect(ed.getMarkdown().trim()).toBe('Kostet $5 and $10 und $x^2$')
     ed.destroy()
+  })
+})
+
+describe('Befehle über die Befehlsliste', () => {
+  const md = 'Erster Absatz mit Wort drin\n\nZweiter Absatz'
+  const ctxWithTab = (editor: Editor) =>
+    ({ tab: { editor } as unknown as Tab, activeNote: 'A.md', tabCount: 1, canBack: false, canForward: false, autostart: null, app: {} }) as unknown as CommandContext
+  const ribbonButton = (root: HTMLElement, id: string) =>
+    [...root.querySelectorAll<HTMLButtonElement>('button.rb')].find((b) => b.title === tooltip(commandById(id)))!
+  const selectWord = (...eds: Editor[]) => { for (const e of eds) e.commands.setTextSelection({ from: 19, to: 23 }) } // "Wort"
+
+  for (const id of ['format.bold', 'format.italic', 'format.strike', 'format.highlight', 'format.code', 'format.h1', 'format.h2', 'format.h3',
+    'format.bulletList', 'format.orderedList', 'format.taskList', 'format.quote', 'format.codeBlock', 'insert.hr']) {
+    it(`${id} via the registry gives the toolbar's document`, () => {
+      const a = mountEditor(md), b = mountEditor(md)
+      selectWord(a, b)
+      commandById(id).run(ctxWithTab(a))
+      const root = document.body.appendChild(document.createElement('div'))
+      const ribbon = new Ribbon(root)
+      ribbon.setEditor(b)
+      ribbonButton(root, id).click()
+      expect(a.getMarkdown()).toBe(b.getMarkdown())
+      expect(a.getMarkdown()).not.toBe(md)
+      expect(roundTrip(a.getMarkdown())).toBe(a.getMarkdown())
+      a.destroy(); b.destroy(); root.remove()
+    })
+  }
+
+  it('bold via the registry writes **Wort**', () => {
+    const a = mountEditor(md)
+    selectWord(a)
+    commandById('format.bold').run(ctxWithTab(a))
+    expect(a.getMarkdown()).toContain('Erster Absatz mit **Wort** drin')
+    a.destroy()
   })
 })
