@@ -282,6 +282,9 @@ function leadingMathItems(node: JSONContent, render: (blocks: JSONContent[]) => 
       const code = (second.content ?? []).map((c) => c.text ?? '').join('')
       const ticks = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)))
       raw = pad([`${ticks}${String(second.attrs?.language ?? '')}`, ...code.split('\n'), ticks])
+    } else if (second.type === 'horizontalRule') {
+      // `- ---` reads as one thematic break (the item would be lost); `- ***` stays an item.
+      raw = '***'
     } else {
       // Any other block: its own Markdown, continuation lines indented by the marker width.
       // Blank lines stay blank (no whitespace-only line inside a raw HTML block).
@@ -328,20 +331,43 @@ const NESTED_DELIMS: Record<string, string> = { italic: '*', bold: '**' }
 /**
  * `*a *b* c*` (also `Lehrer*innen und *kursiv* und Schüler*innen`, where the Gendersternchen pair)
  * loads as text that carries the same emphasis twice. The serializer writes a mark once, so the
- * inner delimiters would get lost. They are written as source text around the inner text instead.
+ * inner delimiters would get lost. They are written as source text around the inner run instead:
+ * neighbouring inline nodes with the same doubled emphasis form one run (`*b **c** $x$*`), and the
+ * delimiters carry only the outer emphasis plus marks shared with the text around the run, so they
+ * sit outside the run's own marks (bold, strike, code, link …).
  */
 function nestedEmphasis(node: JSONContent): JSONContent {
   const kids = node.content
   if (!kids) return node
-  const out = kids.flatMap((kid): JSONContent[] => {
-    const marks = (kid.marks ?? []) as MarkJSON[]
-    const twice = kid.type === 'text' ? Object.keys(NESTED_DELIMS).filter((t) => marks.filter((m) => m.type === t).length > 1) : []
-    if (!twice.length) return [nestedEmphasis(kid)]
-    const once = marks.filter((m, i) => marks.findIndex((n) => n.type === m.type) === i)
-    const delim = twice.map((t) => NESTED_DELIMS[t]).join('')
-    const source = (text: string): JSONContent => ({ type: 'text', text, marks: [...once, { type: 'rawHtmlInline' }] })
-    return [source(delim), { ...kid, marks: once }, source([...delim].reverse().join(''))]
-  })
+  const marksOf = (n: JSONContent | undefined): MarkJSON[] => (n?.marks ?? []) as MarkJSON[]
+  const key = (m: MarkJSON): string => m.type + JSON.stringify(m.attrs ?? {})
+  const doubled = (n: JSONContent): string =>
+    Object.keys(NESTED_DELIMS)
+      .filter((t) => marksOf(n).filter((m) => m.type === t).length > 1)
+      .join(',')
+  const out: JSONContent[] = []
+  for (let i = 0; i < kids.length; ) {
+    const twice = doubled(kids[i])
+    if (!twice) {
+      out.push(nestedEmphasis(kids[i++]))
+      continue
+    }
+    let end = i + 1
+    while (end < kids.length && doubled(kids[end]) === twice) end++
+    const run = kids.slice(i, end)
+    const types = twice.split(',')
+    // One copy of each doubled emphasis less on every node of the run.
+    const dropOne = (marks: MarkJSON[]): MarkJSON[] => marks.filter((m, j) => !types.includes(m.type) || marks.findIndex((n) => n.type === m.type) !== j)
+    const outer = dropOne(marksOf(run[0])).filter((m) => {
+      if (types.includes(m.type)) return true
+      const has = (n: JSONContent | undefined): boolean => marksOf(n).some((x) => key(x) === key(m))
+      return run.every(has) && (i === 0 || has(kids[i - 1])) && (end === kids.length || has(kids[end])) && (i > 0 || end < kids.length)
+    })
+    const delim = types.map((t) => NESTED_DELIMS[t]).join('')
+    const source = (text: string): JSONContent => ({ type: 'text', text, marks: [...outer, { type: 'rawHtmlInline' }] })
+    out.push(source(delim), ...run.map((n) => ({ ...n, marks: dropOne(marksOf(n)) })), source([...delim].reverse().join('')))
+    i = end
+  }
   return out.length === kids.length && out.every((k, i) => k === kids[i]) ? node : { ...node, content: out }
 }
 

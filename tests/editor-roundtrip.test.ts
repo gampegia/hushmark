@@ -174,6 +174,14 @@ const CASES: Record<string, string> = {
   nestedItalic: '*a *b* c*',
   nestedBold: '**a **b** c**',
   nestedItalicEscapes: '*a *b\\*c* d*',
+  // Other marks and inline nodes inside the inner emphasis (one unit, delimiters outside them).
+  nestedGenderBold: 'Lehrer*innen und *kursiv **fett*** und Schüler*innen',
+  nestedBoldInside: '*a *b **c** d* e*',
+  nestedMathInside: '*a *b $x$* c*',
+  nestedStrikeInside: '*a *b ~~c~~ d* e*',
+  nestedHighlightInside: '*a *b ==c== d* e*',
+  nestedCodeInside: '*a *`c`* d*',
+  nestedLinkInside: '*a *[b](u)* c*',
   starAfterItalic: '*a* b*c',
   starInsideBold: '**x b*c**',
   // ... but stays escaped where it would pair.
@@ -275,6 +283,7 @@ const CASES: Record<string, string> = {
   itemFirstNestedList: '- - a\n- b',
   itemFirstOrderedDetails: '1. <details>\n   <summary>x</summary>\n\n   text\n   </details>\n2. b',
   itemFirstOrderedHtmlWide: '9. a\n10. <div>x</div>',
+  itemFirstStarRule: '- ***\n- b',
   // A mark or link around a formula stays.
   mathBold: 'Fett **$x = 3$** hier',
   mathInBold: '**Formel $x$ gilt**',
@@ -368,6 +377,7 @@ const NORMALISED: Record<string, [string, string]> = {
   olTaskNested: ['1. a\n   1. [ ] b', '1. a\n   1. \\[ \\] b'],
   olHeadingFirst: ['1. # H', '1. \\# H'],
   olRuleFirst: ['1. ---', '1. \\---'],
+  olStarRuleItem: ['1. a\n2. ***', '1. a\n2. \\*\\*\\*'],
   olQuoteFirst: ['1. > q', '1. \\> q'],
   // Lists that take the stock path for one such item: code and formulas in the other items keep
   // their content (the stock tokenizer strips one space too few from continuation lines).
@@ -435,7 +445,7 @@ describe('Markdown Round-Trip', () => {
 
   it('list items with formulas and fences stay the same over three saves', () => {
     const lists = [...Object.entries(CASES), ...Object.entries(NORMALISED).map(([k, [md]]) => [k, md] as const)]
-      .filter(([name]) => /^(ol|mathBlock|itemFirst)/.test(name))
+      .filter(([name]) => /^(ol|mathBlock|itemFirst|nested|genderStars)/.test(name))
       .map(([, md]) => md)
     expect(lists.length).toBeGreaterThan(8)
     for (const md of lists) {
