@@ -158,6 +158,31 @@ describe('createNote', () => {
     expect(readdirSync(abs('Work'))).toEqual(before)
   })
 
+  it('refuses missing folder names that break the Windows name rules and creates nothing', () => {
+    const bad = ['Misc.', 'CON', 'Ideen?', 'a  b', 'Neu/CON', 'Work/Misc.']
+    const rootBefore = readdirSync(vault.root).sort()
+    try {
+      for (const folder of bad) {
+        const seg = folder.split('/').pop()!
+        expect(() => createNote(vault, folder, 'x'), folder).toThrow(ToolError)
+        expect(() => createNote(vault, folder, 'x'), folder).toThrow(`Invalid folder name: ${seg}`)
+      }
+      expect(readdirSync(vault.root).sort()).toEqual(rootBefore)
+      expect(readdirSync(abs('Work'))).toEqual(['Todo.md'])
+    } finally {
+      // Names like "CON" or "Misc." can only be removed through the long-path prefix.
+      for (const name of ['Misc.', 'CON', 'Neu', 'Work/Misc.']) {
+        rmSync(`\\\\?\\${abs(name)}`, { recursive: true, force: true, maxRetries: 3 })
+      }
+    }
+  })
+
+  it('still writes into an existing folder whose name would not survive sanitizing', () => {
+    mkdirSync(abs('a  b'))
+    expect(createNote(vault, 'a  b', 'x').path).toBe('a  b/x.md')
+    expect(createNote(vault, 'A  B/Sub', 'y').path).toBe('a  b/Sub/y.md')
+  })
+
   it('refuses a folder path through a junction or symlink', () => {
     const outside = join(tmp, 'outside')
     mkdirSync(outside)

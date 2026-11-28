@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { ASSET_DIR } from '../shared/api'
 import { GLOBAL_LABEL, entryText } from '../shared/dump'
 import { DumpIndex, buildChooser, comparePaths } from '../main/dump-lists'
+import { sanitizeName } from '../main/filenames'
 import type { Vault } from '../main/vault'
 import { ToolError } from './errors'
 
@@ -191,6 +192,7 @@ export function appendToDumpList(vault: Vault, list: string, text: string): { pa
 /**
  * Walks the existing prefix of a folder path before anything is written. Refuses links (symlinks, junctions)
  * and files on the way; returns the existing part in on-disk casing plus the missing segments as given.
+ * Missing segments must survive sanitizeName unchanged, otherwise ToolError.
  */
 function writableFolder(vault: Vault, rel: string): string {
   const segments = rel ? rel.split('/') : []
@@ -206,7 +208,12 @@ function writableFolder(vault: Vault, rel: string): string {
     }
     const hit =
       entries.find((e) => e.name === seg) ?? entries.find((e) => e.name.toLowerCase() === seg.toLowerCase())
-    if (!hit) return [...out, ...segments.slice(i)].join('/')
+    if (!hit) {
+      // New folders must already be valid Windows names: reject, never rename (Explorer cannot open "CON" or "Misc.").
+      const missing = segments.slice(i)
+      for (const m of missing) if (sanitizeName(m, '') !== m) throw new ToolError(`Invalid folder name: ${m}`)
+      return [...out, ...missing].join('/')
+    }
     if (hit.isSymbolicLink()) throw new ToolError(`Linked folders are not allowed: ${rel}`)
     if (!hit.isDirectory()) throw new ToolError(`${rel} is a file, not a folder.`)
     out.push(hit.name)

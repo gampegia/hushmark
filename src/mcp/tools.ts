@@ -11,10 +11,8 @@ type ToolResult = {
   isError?: boolean
 }
 
-const isKnownError = (err: unknown): err is Error =>
-  err instanceof ToolError ||
-  err instanceof VaultError ||
-  (err instanceof Error && (err as NodeJS.ErrnoException).code === 'ENOENT')
+const isKnownError = (err: unknown): err is Error => err instanceof ToolError || err instanceof VaultError
+const codeOf = (err: unknown): string | undefined => (err as NodeJS.ErrnoException | undefined)?.code
 
 /** Runs a tool body and turns its result or error into an MCP tool result. */
 async function run(body: () => object): Promise<ToolResult> {
@@ -23,9 +21,11 @@ async function run(body: () => object): Promise<ToolResult> {
     return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], structuredContent: result }
   } catch (err) {
     if (isKnownError(err)) return { content: [{ type: 'text', text: err.message }], isError: true }
+    // Node error messages carry absolute paths: give the client a fixed text, log the full error to stderr.
+    if (codeOf(err) === 'ENOENT') return { content: [{ type: 'text', text: 'Note or folder not found.' }], isError: true }
     console.error(err)
-    const message = err instanceof Error ? err.message : String(err)
-    return { content: [{ type: 'text', text: `Unexpected error: ${message}` }], isError: true }
+    const kind = codeOf(err) ?? (err instanceof Error ? err.name : typeof err)
+    return { content: [{ type: 'text', text: `Unexpected error: ${kind}` }], isError: true }
   }
 }
 
@@ -95,7 +95,8 @@ export function createHushmarkServer(getVault: () => Vault, version: string): Mc
       title: 'List dump lists',
       description:
         'Lists the dump lists (quick capture lists) in the vault. ' +
-        'The first entry is the general list Allgemein; use the keys with append_to_dump_list.',
+        'The first entry is the general list Allgemein; use the keys with append_to_dump_list. ' +
+        'If Allgemein has path null, the first append_to_dump_list to "Allgemein" creates Inbox/Allgemein.md.',
       outputSchema: z.object({
         lists: z.array(
           z.object({

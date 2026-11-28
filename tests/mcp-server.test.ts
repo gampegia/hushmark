@@ -122,8 +122,41 @@ describe('hushmark MCP server', () => {
     })
     const r = await c.callTool({ name: 'list_dump_lists', arguments: {} })
     expect(r.isError).toBe(true)
-    expect(textOf(r)).toBe('Unexpected error: boom')
+    expect(textOf(r)).toBe('Unexpected error: TypeError')
     expect(spy).toHaveBeenCalled()
     spy.mockRestore()
+  })
+
+  it('unexpected errors do not echo their message (it may hold an absolute path)', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const err = Object.assign(new Error("EPERM: operation not permitted, mkdir 'C:\\Users\\me\\vault\\a'"), { code: 'EPERM' })
+    const c = await connect(() => {
+      throw err
+    })
+    const r = await c.callTool({ name: 'list_dump_lists', arguments: {} })
+    expect(r.isError).toBe(true)
+    expect(textOf(r)).toBe('Unexpected error: EPERM')
+    expect(spy).toHaveBeenCalledWith(err)
+    spy.mockRestore()
+  })
+
+  it('ENOENT errors become a short message without the absolute path', async () => {
+    const err = Object.assign(new Error("ENOENT: no such file or directory, open 'C:\\Users\\me\\vault\\a.md'"), {
+      code: 'ENOENT'
+    })
+    const c = await connect(() => {
+      throw err
+    })
+    const r = await c.callTool({ name: 'read_note', arguments: { path: 'a.md' } })
+    expect(r.isError).toBe(true)
+    expect(textOf(r)).toBe('Note or folder not found.')
+  })
+
+  it('create_note refuses an invalid new folder name without leaking the vault path', async () => {
+    const c = await connect(() => vault)
+    const r = await c.callTool({ name: 'create_note', arguments: { folder: 'Ideen?', title: 'x' } })
+    expect(r.isError).toBe(true)
+    expect(textOf(r)).toBe('Invalid folder name: Ideen?')
+    expect(textOf(r)).not.toContain(tmp)
   })
 })
