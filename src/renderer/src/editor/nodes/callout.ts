@@ -189,8 +189,9 @@ export const Callout = Node.create({
         raw: quote.raw,
         calloutType: marker.type,
         fold: marker.fold,
-        sep: marker.sep,
-        tail: marker.tail,
+        // Without a title, the marker-line whitespace is the separator for a title typed later.
+        sep: marker.title ? marker.sep : marker.tail,
+        tail: marker.title ? marker.tail : undefined,
         gap: hasBody && lines[0].trim() === '',
         trailing: nl >= 0 && lines[lines.length - 1].trim() === '',
         titleTokens: lexer.inlineTokens(marker.title),
@@ -220,7 +221,7 @@ export const Callout = Node.create({
     const [title, ...body] = (node.content ?? []) as JSONNode[]
     const titleText = title ? (h.renderChild ? h.renderChild(title, 0) : h.renderChildren([title])) : ''
     const a = node.attrs ?? {}
-    const head = `> [!${String(a.type ?? 'NOTE')}]${String(a.fold ?? '')}` + (titleText ? String(a.sep ?? ' ') + titleText : '') + String(a.tail ?? '')
+    const head = `> [!${String(a.type ?? 'NOTE')}]${String(a.fold ?? '')}` + (titleText ? String(a.sep ?? ' ') + titleText : String(a.sep ?? '')) + String(a.tail ?? '')
     const out = body.length ? head + (a.gap ? '\n>\n' : '\n') + renderBody(body, h, 1) : head
     return a.trailing ? out + '\n>' : out
   }
@@ -239,7 +240,18 @@ export const QuoteBlockquote = Blockquote.extend({
   }
 })
 
-/** Callout titles holding a hard break within the changed ranges, as positions, last first. */
+/** Offset of the first line break (hard break or a newline in text, e.g. pasted code) in a title, or -1. */
+function firstBreak(title: PMNode): number {
+  let at = -1
+  title.forEach((child, offset) => {
+    if (at >= 0) return
+    if (child.type.name === 'hardBreak') at = offset
+    else if (child.isText && child.text!.includes('\n')) at = offset + child.text!.indexOf('\n')
+  })
+  return at
+}
+
+/** Callout titles holding a line break within the changed ranges, as positions, last first. */
 function titlesWithBreak(trs: readonly Transaction[], doc: PMNode): number[] {
   let ranges: [number, number][] = []
   for (const tr of trs)
@@ -251,22 +263,17 @@ function titlesWithBreak(trs: readonly Transaction[], doc: PMNode): number[] {
   for (const [a, b] of ranges)
     doc.nodesBetween(Math.max(0, a - 1), Math.min(doc.content.size, b + 1), (node, pos) => {
       if (node.type.name !== 'calloutTitle') return !node.isTextblock
-      node.forEach((child) => {
-        if (child.type.name === 'hardBreak') found.add(pos)
-      })
+      if (firstBreak(node) >= 0) found.add(pos)
       return false
     })
   return [...found].sort((x, y) => y - x)
 }
 
-/** Splits each title at its first hard break: the rest becomes the first body paragraph. */
+/** Splits each title at its first line break: the rest becomes the first body paragraph. */
 function keepTitlesOneLine(state: EditorState, titles: number[]): Transaction {
   const tr = state.tr
   for (const pos of titles) {
-    let at = -1
-    tr.doc.nodeAt(pos)!.forEach((child, offset) => {
-      if (at < 0 && child.type.name === 'hardBreak') at = pos + 1 + offset
-    })
+    const at = pos + 1 + firstBreak(tr.doc.nodeAt(pos)!)
     tr.delete(at, at + 1).split(at, 1, [{ type: state.schema.nodes.paragraph }])
   }
   return tr

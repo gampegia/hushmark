@@ -339,6 +339,49 @@ check(callout.icon && callout.title === 'Achtung' && callout.border !== '', 'Cal
 check(callout.label === '"Tipp"', 'Leerer Callout-Titel zeigt "Tipp" an')
 check((readFileSync(findMd('Hinweise.md'), 'utf8')).includes(calloutMd), 'Callouts unverändert gespeichert (ohne Standardtitel)')
 await win.screenshot({ path: join(shots, '5h-callouts.png') })
+// Caret around the non-editable icon: arrow keys move between title and body text, never into
+// the icon or in front of it.
+const caretAt = () =>
+  win.evaluate(() => {
+    const sel = document.getSelection()
+    const n = sel?.anchorNode
+    const el = n ? (n.nodeType === 1 ? n : n.parentElement) : null
+    if (!el) return 'none'
+    if (el.closest('.callout-icon')) return 'icon'
+    const box = el.closest('.callout')
+    if (box && !el.closest('.callout-body')) return 'box'
+    if (el.closest('.callout-title')) return `title:${box.getAttribute('data-callout')}`
+    const p = el.closest('p')
+    return p ? `p:${p.textContent}:${sel.anchorOffset === 0 ? 'start' : 'end'}` : el.tagName
+  })
+await win.evaluate(() => {
+  const leer = [...document.querySelectorAll('.note-view.active .tiptap .callout p')].find((p) => p.textContent === 'Leer')
+  leer.closest('.tiptap').focus()
+  document.getSelection().collapse(leer.firstChild, 0)
+})
+await sleep(100)
+const caretSteps = [['ArrowLeft', 'title:tip'], ['ArrowLeft', 'p:Text:end'], ['ArrowDown', 'title:tip'], ['ArrowUp', 'p:Text:end'], ['ArrowRight', 'title:tip'], ['ArrowUp', 'p:Text:end']]
+const caretSeen = []
+for (const [k] of caretSteps) {
+  await win.keyboard.press(k)
+  await sleep(80)
+  caretSeen.push(await caretAt())
+}
+const caretWant = caretSteps.map(([, w]) => w)
+check(caretSeen.every((c, i) => c === caretWant[i] || (caretWant[i].startsWith('p:Text') && c.startsWith('p:Text'))), `Pfeiltasten springen am Callout-Icon vorbei (${caretSeen.join(', ')})`)
+// Title start of the first callout: Left and Up stay in the text, never in or before the icon
+await win.evaluate(() => {
+  const title = document.querySelector('.note-view.active .tiptap .callout[data-callout="warning"] .callout-title')
+  document.getSelection().collapse(title.firstChild, 0)
+})
+await sleep(100)
+const edge = []
+for (const k of ['ArrowLeft', 'ArrowUp']) {
+  await win.keyboard.press(k)
+  await sleep(80)
+  edge.push(await caretAt())
+}
+check(edge.every((c) => c !== 'icon' && c !== 'box' && c !== 'none'), `Caret am Titelanfang bleibt im Text (${edge.join(', ')})`)
 
 // ---------- 9. Schnell erfassen ----------
 await win.click('#new-folder')

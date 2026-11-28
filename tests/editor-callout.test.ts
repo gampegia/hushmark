@@ -6,7 +6,7 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { describe, expect, it, vi } from 'vitest'
 import { createExtensions } from '../src/renderer/src/editor/extensions'
 import { icon } from '../src/renderer/src/icons'
-import { mountEditor } from './helpers/round-trip'
+import { mountEditor, roundTrip } from './helpers/round-trip'
 
 // KaTeX refuses quirks mode; happy-dom reports no compatMode (see editor-math-view.test.ts).
 vi.hoisted(() => Object.defineProperty(document, 'compatMode', { value: 'CSS1Compat', configurable: true }))
@@ -261,6 +261,28 @@ describe('Callout title stays one line', () => {
     }
   })
 
+  it('pasted code keeps the title on one line and saves stable Markdown', () => {
+    const html = '<pre><code>q\nw</code></pre>'
+    const pastes: ((ed: Editor) => void)[] = [
+      (ed) => ed.view.pasteHTML(html, fakeEvent({ 'text/html': html, 'text/plain': 'q\nw' })),
+      (ed) => ed.view.pasteText('```\nq\nw\n```', fakeEvent({ 'text/plain': '```\nq\nw\n```' })),
+      (ed) => ed.view.pasteHTML('<pre><code>q\nw\ne</code></pre>', fakeEvent({ 'text/html': '<pre><code>q\nw\ne</code></pre>', 'text/plain': 'q\nw\ne' }))
+    ]
+    for (const paste of pastes) {
+      const ed = mountEditor('> [!NOTE] T\n> x')
+      inTitle(ed, 1)
+      paste(ed)
+      expect(titleHasBreak(ed)).toBe(false)
+      const out = md(ed)
+      expect(out.split('\n')[0]).toBe('> [!NOTE] Tq')
+      expect(out.split('\n').every((l) => l.startsWith('>'))).toBe(true)
+      expect(out).toContain('w')
+      expect(out).toContain('> x')
+      expect(roundTrip(out).trim()).toBe(out)
+      ed.destroy()
+    }
+  })
+
   it('joining a body paragraph with a hard break into the title keeps the title on one line', () => {
     const ed = mountEditor('> [!NOTE] T\n> a  \n> b')
     atBodyStart(ed)
@@ -346,6 +368,12 @@ describe('Callout edits keep untouched bytes', () => {
 
   it('editing body text round-trips', () => {
     expect(edit('> [!NOTE]\n> Text', 'body', 0, 'mehr ')).toBe('> [!NOTE]\n> mehr Text')
+  })
+
+  it('typing a title after marker-line whitespace leaves no trailing whitespace', () => {
+    expect(edit('> [!NOTE] \n> x', 'title', 0, 'text')).toBe('> [!NOTE] text\n> x')
+    expect(edit('> [!tip]-\t\n> x', 'title', 0, 'a')).toBe('> [!tip]-\ta\n> x')
+    expect(edit('> [!NOTE] \n> x', 'body', 1, 'y')).toBe('> [!NOTE] \n> xy')
   })
 
   it('typing in an empty title saves it after the marker', () => {
