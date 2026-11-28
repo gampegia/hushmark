@@ -130,6 +130,12 @@ describe('createNote', () => {
     expect(n.body.trim()).toBe('Text')
   })
 
+  it('keeps the title on one line', () => {
+    const r = createNote(vault, '', 'Plan\nQ4\t2026')
+    expect(r.path).toBe('Plan Q4 2026.md')
+    expect(readNote(vault, r.path).title).toBe('Plan Q4 2026')
+  })
+
   it('sanitizes reserved names and avoids collisions', () => {
     expect(createNote(vault, '', 'CON').path).toBe('CON_.md')
     expect(createNote(vault, 'Work', 'Todo').path).toBe('Work/Todo (2).md')

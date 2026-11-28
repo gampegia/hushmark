@@ -224,7 +224,8 @@ function writableFolder(vault: Vault, rel: string): string {
 
 /** Creates a note in a folder (created if missing). The title is kept as given; the file name is sanitized. */
 export function createNote(vault: Vault, folder: string, title: string, body?: string): { path: string; id: string } {
-  const name = title.trim()
+  // The app's title field is one line: collapse line breaks and tabs like dump entries do.
+  const name = title.replace(/\s+/g, ' ').trim()
   if (!name) throw new ToolError('The title is empty.')
   const rel = writableFolder(vault, cleanRel(folder))
   return vault.createNoteWithContent(rel, name, body ?? '')
