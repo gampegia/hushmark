@@ -25,6 +25,18 @@ const check = (ok, label) => {
   if (!ok) failed++
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// Wartet auf das Autospeichern: prüft alle 100 ms, bis die Datei existiert und pred(text) gilt, höchstens 5 s.
+// path: Pfad oder Funktion, die den Pfad (oder null) liefert. Gibt den letzten Text zurück ('' ohne Datei).
+async function waitForFile(path, pred = () => true) {
+  let text = ''
+  for (let i = 0; i <= 50; i++) {
+    const p = typeof path === 'function' ? path() : path
+    text = p && existsSync(p) ? readFileSync(p, 'utf8') : ''
+    if (p && existsSync(p) && pred(text)) return text
+    await sleep(100)
+  }
+  return text
+}
 // Sucht eine .md-Datei rekursiv im Notizordner (ohne versteckte Ordner), gibt den absoluten Pfad oder null zurück
 const findMd = (name, dir = vault) => {
   for (const f of readdirSync(dir)) {
@@ -99,7 +111,7 @@ await win.keyboard.type('Wichtig: Deadline ist Freitag. Doku: https://example.co
 // letztes Wort markieren und per Ribbon markieren (Highlight)
 await win.keyboard.press('Shift+Home')
 await win.click('button.rb[title^="Fett"]')
-await sleep(900)
+await waitForFile(join(vault, 'Meeting Q4.md'), (t) => t.includes('**'))
 
 const files = readdirSync(vault).filter((f) => f.endsWith('.md'))
 check(files.includes('Meeting Q4.md'), `Dateiname aus Titel: ${files.join(', ')}`)
@@ -124,7 +136,10 @@ await sleep(200)
 await win.click('.menu-item:has-text("Meeting")')
 await sleep(500)
 await win.keyboard.type('Alice, Bob')
-await sleep(900)
+await waitForFile(() => {
+  const f = readdirSync(join(vault, 'Projekte')).find((n) => n.startsWith('Meeting '))
+  return f ? join(vault, 'Projekte', f) : null
+}, (t) => t.includes('Alice, Bob'))
 const projFiles = readdirSync(join(vault, 'Projekte'))
 check(projFiles.some((f) => f.startsWith('Meeting ')), `Notiz aus Vorlage im ausgewählten Ordner: ${projFiles.join(', ')}`)
 check((await win.locator('.tab').count()) === 2, 'Zwei Tabs offen')
@@ -186,7 +201,7 @@ await sleep(300)
 await win.keyboard.type('Linkziel')
 await win.keyboard.press('Enter')
 await win.keyboard.type('Zieltext')
-await sleep(900)
+await waitForFile(() => findMd('Linkziel.md'), (t) => t.includes('Zieltext'))
 // Ziel-Tab schliessen: sonst würde der Klick nur den offenen Tab aktivieren (ein Tab pro Notiz)
 await win.keyboard.press('Control+W')
 await sleep(300)
@@ -200,7 +215,7 @@ await win.waitForSelector('.lp-search')
 await win.keyboard.type('Linkziel')
 await sleep(300)
 await win.keyboard.press('Enter')
-await sleep(900)
+await waitForFile(() => findMd('Linkquelle.md'), (t) => t.includes('[Linkziel](Linkziel.md)'))
 const srcFile = findMd('Linkquelle.md')
 check(!!srcFile && readFileSync(srcFile, 'utf8').includes('[Linkziel](Linkziel.md)'), 'Link in Standardform gespeichert')
 
@@ -244,7 +259,7 @@ await sleep(200)
 await win.keyboard.press('Control+A')
 await win.keyboard.type('Linkziel Neu')
 await win.keyboard.press('Enter')
-await sleep(900)
+await waitForFile(() => findMd('Linkquelle.md'), (t) => t.includes('[Linkziel Neu]'))
 check(readFileSync(findMd('Linkquelle.md'), 'utf8').includes('[Linkziel Neu](Linkziel%20Neu.md)'), 'Umbenennen aktualisiert Link in anderer Notiz')
 check((await win.locator('.note-view.active .tiptap a').first().innerText()).trim() === 'Linkziel Neu', 'Offener Tab zeigt neuen Linktext')
 await win.screenshot({ path: join(shots, '5c-links.png') })
@@ -255,7 +270,7 @@ await sleep(300)
 await win.keyboard.type('Formeln')
 await win.keyboard.press('Enter')
 await win.keyboard.type('Fläche $x^2$ fertig')
-await sleep(900)
+await waitForFile(() => findMd('Formeln.md'), (t) => t.includes('Fläche $x^2$ fertig'))
 const mathFile = findMd('Formeln.md')
 check(!!mathFile && readFileSync(mathFile, 'utf8').includes('Fläche $x^2$ fertig'), 'Getippte Formel als $x^2$ gespeichert')
 check((await win.locator('.note-view.active .tiptap .math-inline .math-render .katex').count()) === 1, 'Formel wird mit KaTeX dargestellt')
@@ -273,7 +288,7 @@ check((await win.inputValue('.note-view.active .tiptap input.math-source')) === 
 await win.screenshot({ path: join(shots, '5f-formel-bearbeiten.png') })
 await win.fill('.note-view.active .tiptap input.math-source', 'y^3')
 await win.press('.note-view.active .tiptap input.math-source', 'Enter')
-await sleep(900)
+await waitForFile(mathFile, (t) => t.includes('$y^3$'))
 check(readFileSync(mathFile, 'utf8').includes('Fläche $y^3$ fertig'), 'Bearbeitete Formel gespeichert')
 check((await win.locator('.note-view.active .tiptap input.math-source').count()) === 0, 'Enter schliesst den Quelltext')
 
@@ -290,7 +305,7 @@ await win.evaluate((html) => {
   const target = document.querySelector('.note-view.active .tiptap')
   target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
 }, aiHtml)
-await sleep(900)
+await waitForFile(() => findMd('Eingefuegt.md'), (t) => t.includes('$E = mc^2$'))
 const pasteFile = findMd('Eingefuegt.md')
 const pasted = pasteFile ? readFileSync(pasteFile, 'utf8') : ''
 check(pasted.includes('$E = mc^2$') && pasted.includes('$$\n\\int_0^1 x\\,dx = \\frac{1}{2}\n$$'), 'Eingefügte Formeln als $ und $$ gespeichert')
@@ -332,7 +347,7 @@ await win.click('.note-view.active .tiptap .math-inline')
 await win.waitForSelector('.note-view.active .tiptap input.math-source')
 await win.fill('.note-view.active .tiptap input.math-source', 'a+b')
 await win.press('.note-view.active .tiptap input.math-source', 'Enter')
-await sleep(900)
+await waitForFile(() => findMd('Formeln Markdown.md'), (t) => t.includes('$a+b$'))
 const mdFile = findMd('Formeln Markdown.md')
 const mdSaved = mdFile ? readFileSync(mdFile, 'utf8') : ''
 check(mdSaved.includes('$a+b$'), 'Bearbeitete Formel als $a+b$ gespeichert')
@@ -354,7 +369,7 @@ await win.evaluate((text) => {
   const target = document.querySelector('.note-view.active .tiptap')
   target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
 }, calloutMd)
-await sleep(900)
+await waitForFile(() => findMd('Hinweise.md'), (t) => t.includes(calloutMd))
 const callout = await win.evaluate(() => {
   const box = document.querySelector('.note-view.active .tiptap .callout[data-callout="warning"]')
   const tip = document.querySelector('.note-view.active .tiptap .callout[data-callout="tip"]')
@@ -492,7 +507,7 @@ await cap.waitForFunction(() => document.activeElement?.id === 'capture-input')
 await cap.keyboard.press('Tab')
 await cap.keyboard.type('Zweite Idee')
 await cap.keyboard.press('Enter')
-await sleep(900)
+await waitForFile(dumpFile, (t) => t.includes('Ungespeichert') && t.includes('- [ ] Zweite Idee'))
 const dumpText = readFileSync(dumpFile, 'utf8')
 check(dumpText.includes('Ungespeichert') && dumpText.includes('- [ ] Zweite Idee'), 'Eintrag in Tab-Liste: ungespeicherte Eingabe bleibt')
 const tabText = await win.locator('.note-view.active .tiptap').innerText()
@@ -521,7 +536,7 @@ check(readConfig().capture?.draft === null, 'Escape verwirft den Entwurf')
 
 // Abhaken verschiebt nach „Erledigt“, ein Undo-Schritt
 await win.click('.note-view.active ul[data-type="taskList"] > li:has-text("Zweite Idee") input[type="checkbox"]')
-await sleep(900)
+await waitForFile(dumpFile, (t) => /## Erledigt[\s\S]*- \[x\] Zweite Idee/.test(t))
 const doneText = readFileSync(dumpFile, 'utf8')
 check(doneText.includes('## Erledigt') && /## Erledigt[\s\S]*- \[x\] Zweite Idee/.test(doneText), 'Abgehakter Eintrag unter „Erledigt“')
 await win.keyboard.press('Control+Z')
