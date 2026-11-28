@@ -19,10 +19,11 @@ import { aiPaste } from './nodes/ai-paste'
 import { markdownSafety } from './nodes/markdown-safety'
 import { Callout, CalloutKeys, CalloutTitle, QuoteBlockquote } from './nodes/callout'
 import { createCodeBlock } from './nodes/code-highlight'
-import { FootnoteDef, FootnoteGroup, FootnoteLiteral, FootnoteRef } from './nodes/footnotes'
+import { FootnoteDef, FootnoteGroup, FootnoteLiteral, FootnoteRef, FootnoteView } from './nodes/footnotes'
 import { KeptEscape, MathBlock, MathInline, TexSource } from './nodes/math'
 import { NumericOrderedList } from './nodes/ordered-list'
 import { RawBlock, RawHtmlInline, TightDocument } from './nodes/raw-html'
+import { RESCAN_DELAY, createTypingTracker } from './typing'
 
 export interface ExtensionOptions {
   /** Wandelt einen relativen Bildpfad (z. B. "_assets/x.png") in eine anzeigbare URL um. */
@@ -38,8 +39,6 @@ export interface ExtensionOptions {
 
 const KATEX_OPTIONS = { throwOnError: false, trust: false }
 const linkStyleKey = new PluginKey<LinkStyleState>('linkStyles')
-const RESCAN_DELAY = 250 // ms nach dem letzten Tastendruck
-const TYPING_WINDOW = 100 // ms nach keydown/Texteingabe, in denen Änderungen als Tippen zählen
 
 interface LinkStyleState {
   deco: DecorationSet
@@ -94,13 +93,7 @@ function noteLinks(opts: ExtensionOptions): AnyExtension {
     name: 'noteLinks',
     priority: 1000, // vor den Eingaberegeln, damit jeder Tastendruck hier ankommt
     addProseMirrorPlugins() {
-      // Zeitfenster nach einem Tastendruck, in dem Änderungen als Tippen gelten. Nicht nur
-      // synchron: Backspace/Entf löscht der Browser nativ, ProseMirror meldet das erst später
-      // über den DOM-Observer.
-      let typingUntil = 0
-      const markTyping = (): void => {
-        typingUntil = Date.now() + TYPING_WINDOW
-      }
+      const typing = createTypingTracker()
       const kind = opts.linkKind
       const trigger = opts.onLinkTrigger
 
@@ -110,7 +103,7 @@ function noteLinks(opts: ExtensionOptions): AnyExtension {
         to: number,
         text: string
       ): boolean => {
-        markTyping()
+        typing.markTyping()
         if (!trigger || text !== '[' || from !== to) return false
         const { state } = view
         const $from = state.doc.resolve(from)
@@ -131,18 +124,14 @@ function noteLinks(opts: ExtensionOptions): AnyExtension {
             if (tr.getMeta(linkStyleKey) === 'rescan') return { deco: scanLinks(newState.doc, kind), stale: false }
             if (!tr.docChanged) return old
             // Tippen: nur verschieben, später gesammelt neu bewerten. Alles andere sofort.
-            if (Date.now() <= typingUntil || tr.getMeta('composition') !== undefined) return { deco: old.deco.map(tr.mapping, tr.doc), stale: true }
+            if (typing.isTyping(tr)) return { deco: old.deco.map(tr.mapping, tr.doc), stale: true }
             return { deco: scanLinks(newState.doc, kind), stale: false }
           }
         },
         props: {
           decorations: (state) => linkStyleKey.getState(state)?.deco,
           handleTextInput,
-          // Backspace, Entf, Enter … zählen als Tippen; Tastenkürzel (z. B. Ctrl+Z) nicht.
-          handleKeyDown: (_view, ev) => {
-            if (!ev.ctrlKey && !ev.metaKey && !ev.altKey) markTyping()
-            return false
-          }
+          handleKeyDown: typing.props.handleKeyDown
         },
         view: () => {
           let timer: ReturnType<typeof setTimeout> | undefined
@@ -224,6 +213,7 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     FootnoteGroup,
     FootnoteDef,
     FootnoteLiteral,
+    FootnoteView,
     // KaTeX never throws on bad input and never trusts commands like \href (global constraints).
     MathInline.configure({ katexOptions: KATEX_OPTIONS }),
     MathBlock.configure({ katexOptions: KATEX_OPTIONS }),

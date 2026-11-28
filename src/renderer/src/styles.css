@@ -299,6 +299,18 @@ kbd {
   font-weight: 600; color: var(--c); opacity: 0.55; pointer-events: none; user-select: none;
 }
 .tiptap .callout .callout { margin: 0.4em 0; }
+/* Footnotes: numbers come from the footnoteNumbers decoration (data-n), display only */
+.tiptap .footnote-ref { font-size: 0.72em; line-height: 0; vertical-align: super; padding: 0 1px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.tiptap .footnote-ref::after { content: attr(data-n); }
+.tiptap .footnote-ref.footnote-missing { color: var(--text-faint); }
+.tiptap .footnote-ref.ProseMirror-selectednode { outline: 1px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
+.tiptap .footnote-group { margin-top: 1.2em; padding-top: 0.6em; border-top: 1px solid var(--border); font-size: 0.88em; line-height: 1.55; color: var(--text-muted); }
+.tiptap .footnote-def { position: relative; padding-left: 1.8em; }
+.tiptap .footnote-def + .footnote-def { margin-top: 0.2em; }
+.tiptap .footnote-def::before {
+  content: attr(data-n); position: absolute; left: 0; width: 1.3em; text-align: right;
+  color: var(--text-faint); font-variant-numeric: tabular-nums; pointer-events: none; user-select: none;
+}
 .tiptap hr { border: none; border-top: 1px solid var(--border); margin: 1.5em 0; }
 .tiptap ul, .tiptap ol { padding-left: 1.5em; margin: 0.4em 0; }
 .tiptap li > p { margin: 0; }

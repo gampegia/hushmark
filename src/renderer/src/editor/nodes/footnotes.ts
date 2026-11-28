@@ -1,9 +1,13 @@
 // Footnotes: references `[^id]` and definition runs `[^id]: text` stay where they are in the
 // file. A run of definitions is one footnoteGroup, so a tight run saves without blank lines.
 // Definitions with indented follow-up paragraphs are kept verbatim as a Markdown raw block.
-import { Mark, Node, type MarkdownLexerConfiguration, type MarkdownToken } from '@tiptap/core'
-import { Plugin } from '@tiptap/pm/state'
+import { Extension, Mark, Node, type MarkdownLexerConfiguration, type MarkdownToken } from '@tiptap/core'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { numberFootnotes, rawDefinitionIds } from '../syntax/footnote-numbers'
 import { scanFootnoteDefs, scanFootnoteRef } from '../syntax/footnote-scan'
+import { RESCAN_DELAY, createTypingTracker } from '../typing'
 import { tightBeforeToken } from './raw-html'
 
 const idAttr = {
@@ -27,7 +31,7 @@ export const FootnoteRef = Node.create({
     return [{ tag: 'sup.footnote-ref' }]
   },
 
-  // The number is added in Task 11.
+  // The number is a decoration (footnoteNumbers), shown by CSS from data-n.
   renderHTML({ HTMLAttributes }) {
     return ['sup', { class: 'footnote-ref', 'data-id': HTMLAttributes['data-id'] }]
   },
@@ -81,16 +85,19 @@ export const FootnoteLiteral = Mark.create({
         appendTransaction(trs, _old, state) {
           if (!trs.some((tr) => tr.docChanged)) return null
           const ranges: [number, number][] = []
+          // Each step's changed range, mapped through the later steps of its transaction and
+          // through the later transactions.
           trs.forEach((tr, i) => {
             const later = trs.slice(i + 1)
-            for (const map of tr.mapping.maps) {
+            tr.mapping.maps.forEach((map, step) => {
+              const rest = tr.mapping.slice(step + 1)
               map.forEach((_a, _b, from, to) => {
                 ranges.push([
-                  later.reduce((p, t) => t.mapping.map(p, -1), from),
-                  later.reduce((p, t) => t.mapping.map(p, 1), to)
+                  later.reduce((p, t) => t.mapping.map(p, -1), rest.map(from, -1)),
+                  later.reduce((p, t) => t.mapping.map(p, 1), rest.map(to, 1))
                 ])
               })
-            }
+            })
           })
           const fix = state.tr
           for (const [from, to] of ranges) {
@@ -100,7 +107,8 @@ export const FootnoteLiteral = Mark.create({
               }
             })
           }
-          return fix.docChanged ? fix.setMeta('addToHistory', false) : null
+          // Part of the same history event as the typing, so undo restores the mark too.
+          return fix.docChanged ? fix : null
         }
       })
     ]
@@ -200,7 +208,10 @@ export const FootnoteGroup = Node.create({
         // Without the last newline, like marked's own text tokens: a blank line after it then
         // stays a space token, which marks the list as loose.
         const raw = itemText(src, lexer).replace(/\n$/, '')
-        return { type: 'footnoteGroup', raw, itemText: true, tokens: lexer.inlineTokens(raw) }
+        // Leading whitespace of continuation lines is not text (CommonMark paragraph lines);
+        // keeping it would shift the indentation on every save.
+        const text = raw.replace(/\n[ \t]+/g, '\n')
+        return { type: 'footnoteGroup', raw, itemText: true, tokens: lexer.inlineTokens(text) }
       }
       const tightBefore = tightBeforeToken(tokens)
       if (run.complex) return { type: 'footnoteGroup', raw: run.raw, complex: true, text: run.raw.replace(/\n$/, ''), tightBefore }
@@ -225,4 +236,99 @@ export const FootnoteGroup = Node.create({
   },
 
   renderMarkdown: (node, h) => (node.content ?? []).map((def) => h.renderChildren([def])).join('\n')
+})
+
+const footnoteNumbersKey = new PluginKey<NumbersState>('footnoteNumbers')
+
+interface NumbersState {
+  deco: DecorationSet
+  stale: boolean // true: mapped while typing, a rescan is pending
+}
+
+/** Node decorations with the display number (`data-n`) on every ref and definition. */
+function scanNumbers(doc: PMNode): DecorationSet {
+  const refs: { pos: number; node: PMNode }[] = []
+  const defs: { pos: number; node: PMNode }[] = []
+  const defIds: string[] = []
+  doc.descendants((node, pos) => {
+    const name = node.type.name
+    if (name === 'footnoteRef') refs.push({ pos, node })
+    else if (name === 'footnoteDef') {
+      defs.push({ pos, node })
+      defIds.push(node.attrs.id as string)
+    } else if (name === 'rawBlock') {
+      // Multi-paragraph definitions are kept as Markdown raw blocks (preflight m4).
+      if (node.attrs.kind === 'markdown') defIds.push(...rawDefinitionIds(node.textContent))
+    } else return true
+    return false
+  })
+  if (!refs.length && !defs.length) return DecorationSet.empty
+  const numbers = numberFootnotes(refs.map((r) => r.node.attrs.id as string), defIds)
+  const defined = new Set(defIds)
+  const decos = [...refs, ...defs].map(({ pos, node }) => {
+    const id = node.attrs.id as string
+    const attrs: Record<string, string> = { 'data-n': String(numbers.get(id)) }
+    if (node.type.name === 'footnoteRef' && !defined.has(id)) {
+      attrs.class = 'footnote-missing'
+      attrs.title = 'Diese Fussnote hat keinen Text'
+    }
+    return Decoration.node(pos, pos + node.nodeSize, attrs)
+  })
+  return DecorationSet.create(doc, decos)
+}
+
+/**
+ * Footnote numbers (display only, the document never changes) and Enter inside a definition.
+ * Full scan on load and on non-typing changes; while typing the numbers are mapped and
+ * rescanned once after RESCAN_DELAY, like the note link styles.
+ * Priority 1000: Enter runs before the stock keymaps (splitBlock).
+ */
+export const FootnoteView = Extension.create({
+  name: 'footnoteView',
+  priority: 1000,
+
+  addKeyboardShortcuts() {
+    return {
+      // Splitting would give two definitions with the same id (preflight m13).
+      Enter: () => {
+        const { $from, $to } = this.editor.state.selection
+        return $from.parent.type.name === 'footnoteDef' && $to.parent === $from.parent && this.editor.commands.setHardBreak()
+      }
+    }
+  },
+
+  addProseMirrorPlugins() {
+    const typing = createTypingTracker()
+    return [
+      new Plugin<NumbersState>({
+        key: footnoteNumbersKey,
+        state: {
+          init: (_, state) => ({ deco: scanNumbers(state.doc), stale: false }),
+          apply(tr, old, _oldState, newState) {
+            if (tr.getMeta(footnoteNumbersKey) === 'rescan') return { deco: scanNumbers(newState.doc), stale: false }
+            if (!tr.docChanged) return old
+            if (typing.isTyping(tr)) return { deco: old.deco.map(tr.mapping, tr.doc), stale: true }
+            return { deco: scanNumbers(newState.doc), stale: false }
+          }
+        },
+        props: {
+          decorations: (state) => footnoteNumbersKey.getState(state)?.deco,
+          ...typing.props
+        },
+        view: () => {
+          let timer: ReturnType<typeof setTimeout> | undefined
+          return {
+            update(view) {
+              if (!footnoteNumbersKey.getState(view.state)?.stale) return
+              clearTimeout(timer)
+              timer = setTimeout(() => {
+                if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(footnoteNumbersKey, 'rescan').setMeta('addToHistory', false))
+              }, RESCAN_DELAY)
+            },
+            destroy: () => clearTimeout(timer)
+          }
+        }
+      })
+    ]
+  }
 })

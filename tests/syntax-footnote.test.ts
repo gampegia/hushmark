@@ -1,6 +1,7 @@
 // Pure scanners for footnote references and definitions.
 import { describe, expect, it } from 'vitest'
 import { scanFootnoteDefs, scanFootnoteRef } from '../src/renderer/src/editor/syntax/footnote-scan'
+import { numberFootnotes } from '../src/renderer/src/editor/syntax/footnote-numbers'
 
 describe('scanFootnoteRef', () => {
   it('ref', () => expect(scanFootnoteRef('[^1] und')).toEqual({ raw: '[^1]', id: '1' }))
@@ -58,4 +59,14 @@ describe('scanFootnoteDefs', () => {
     expect(scanFootnoteDefs('[^1] x')).toBeNull()
     expect(scanFootnoteDefs('[^a b]: x')).toBeNull()
   })
+})
+
+describe('numberFootnotes', () => {
+  it('numbers by first reference', () => {
+    expect([...numberFootnotes(['b', 'a', 'b'], ['a', 'b', 'c'])]).toEqual([['b', 1], ['a', 2], ['c', 3]])
+  })
+  it('a reference without definition still gets a number; a repeated definition does not count twice', () => {
+    expect([...numberFootnotes(['x'], ['c', 'c', 'd'])]).toEqual([['x', 1], ['c', 2], ['d', 3]])
+  })
+  it('empty', () => expect(numberFootnotes([], []).size).toBe(0))
 })
