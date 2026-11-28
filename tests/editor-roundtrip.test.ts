@@ -374,6 +374,7 @@ const CASES: Record<string, string> = {
   linkDefUnused: '[r]: https://x.ch',
   linkDefs: 'a\n\n[1]: https://x.ch "T"\n[2]: https://y.ch',
   linkDefInItem: '- a\n\n  [r]: https://x.ch',
+  linkDefInTaskItem: '- [ ] a\n\n  [r]: https://x.ch',
   linkDefTitleNextLine: '[r]: https://x.ch\n  "Titel"',
   linkDefDuplicate: '[r]: https://x.ch\n[R]: https://y.ch',
   linkDefsBlankBetween: '[a]: https://x.ch\n\n[b]: https://y.ch',
@@ -538,6 +539,25 @@ describe('Markdown Round-Trip', () => {
       ed.commands.setContent(saved, { contentType: 'markdown' })
       expect(withoutKeptEscapes(ed.getJSON()), md).toEqual(typed)
       ed.destroy()
+    }
+  })
+
+  it('an item that starts with a definition loads as a valid document and keeps every character', () => {
+    const counts = (s: string): Map<string, number> => {
+      const m = new Map<string, number>()
+      for (const c of s.replace(/\s/g, '')) m.set(c, (m.get(c) ?? 0) + 1)
+      return m
+    }
+    for (const md of ['- [r]: https://x.ch\n  text', '1. [r]: https://x.ch\n   text', '- [r]: https://x.ch\n  text\n- b', '- [ ] [r]: https://x.ch\n  text']) {
+      let out = md
+      for (let i = 0; i < 3; i++) {
+        const ed = mountEditor(out)
+        expect(() => ed.state.doc.check(), out).not.toThrow()
+        out = ed.getMarkdown()
+        ed.destroy()
+      }
+      const after = counts(out)
+      for (const [c, n] of counts(md)) expect((after.get(c) ?? 0) >= n, `${JSON.stringify(md)} -> ${JSON.stringify(out)} lost ${c}`).toBe(true)
     }
   })
 

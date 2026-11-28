@@ -394,7 +394,7 @@ function leadingMathItems(node: JSONContent, render: (blocks: JSONContent[]) => 
   const defAfterOpen = (k: JSONContent, i: number, all: JSONContent[]): boolean =>
     k.type === 'rawBlock' && k.attrs?.kind === 'definition' && i > 0 && !CLOSED_BLOCKS.has(all[i - 1].type ?? '')
   const asText = (text: string): JSONContent => ({ type: 'paragraph', content: [{ type: 'text', text, marks: [{ type: 'rawHtmlInline' }] }] })
-  if (node.type === 'listItem' && out.some((k, i, all) => ruleAfterText(k, i, all) || defAfterOpen(k, i, all))) {
+  if (LIST_ITEMS.has(node.type ?? '') && out.some((k, i, all) => ruleAfterText(k, i, all) || defAfterOpen(k, i, all))) {
     out = out.map((k, i, all) => (ruleAfterText(k, i, all) ? asText('---') : defAfterOpen(k, i, all) ? asText(render([k])) : k))
   }
   return out.every((k, i) => k === kids[i]) && out.length === kids.length ? node : { ...node, content: out }

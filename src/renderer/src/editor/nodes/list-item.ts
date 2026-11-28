@@ -8,8 +8,10 @@ import { ListItem } from '@tiptap/extension-list'
 export const HeadingListItem = ListItem.extend({
   parseMarkdown(token, helpers) {
     const [first, ...rest] = (token.tokens ?? []) as MarkdownToken[]
-    if (token.type !== 'list_item' || first?.type !== 'heading') return this.parent?.(token, helpers) ?? []
-    // Tight item text after the heading comes as `text` tokens: read them as paragraphs.
+    // A link definition that starts an item (a raw block, see raw-html.ts) is handled the same way.
+    const leading = first?.type === 'heading' || (first?.type === 'rawBlock' && (first as { kind?: string }).kind === 'definition')
+    if (token.type !== 'list_item' || !leading) return this.parent?.(token, helpers) ?? []
+    // Tight item text after the heading (or definition) comes as `text` tokens: read them as paragraphs.
     const blocks = rest.map((t) => (t.type === 'text' ? { ...t, type: 'paragraph', tokens: t.tokens ?? [] } : t))
     const parse = helpers.parseBlockChildren ?? helpers.parseChildren
     const content: JSONContent[] = [{ type: 'paragraph', content: [] }, ...parse([first, ...blocks])]
