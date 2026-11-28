@@ -45,21 +45,21 @@ Put `-e` after the name and before `--`.
 ### Register in Claude Desktop
 
 1. Open `%APPDATA%\Claude\claude_desktop_config.json`.
-2. Add this block under `mcpServers` (create `mcpServers` if it is missing). Use `\` in JSON paths and your own user name:
+2. Add this block under `mcpServers` (create `mcpServers` if it is missing). Write each `\` as `\\` in JSON, and use your own user name:
 
 ```json
 {
   "mcpServers": {
     "hushmark": {
-      "command": "C:\Users\<you>\AppData\Local\Programs\Hushmark\Hushmark.exe",
-      "args": ["C:\Users\<you>\AppData\Local\Programs\Hushmark\resources\mcp\hushmark-mcp.mjs"],
+      "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\Hushmark\\Hushmark.exe",
+      "args": ["C:\\Users\\<you>\\AppData\\Local\\Programs\\Hushmark\\resources\\mcp\\hushmark-mcp.mjs"],
       "env": { "ELECTRON_RUN_AS_NODE": "1" }
     }
   }
 }
 ```
 
-With Node instead: `"command": "node"`, `"args": ["<repo>\out\mcp\hushmark-mcp.mjs"]`, and `"env": {}`.
+With Node instead: `"command": "node"`, `"args": ["<repo>\\out\\mcp\\hushmark-mcp.mjs"]`, and `"env": {}`.
 
 3. Restart Claude Desktop completely (quit it from the tray, then start it again).
 
@@ -72,7 +72,7 @@ The first hit wins:
 3. `vaultPath` in `%APPDATA%\Hushmark\config.json`.
 4. `vaultPath` in `%APPDATA%\Notizen\config.json` (old app).
 
-Normally nothing is needed: the server reads the folder you chose in Hushmark. Add `--vault` only to point at another folder, for example `"args": ["<script>", "--vault", "D:\Notes"]`. The server never creates the folder and never changes the app settings.
+Normally nothing is needed: the server reads the folder you chose in Hushmark. Add `--vault` only to point at another folder, for example `"args": ["<script>", "--vault", "D:\\Notes"]`. The server never creates the folder and never changes the app settings.
 
 ## What Claude can do
 

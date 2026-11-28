@@ -182,7 +182,7 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 
 ### Claude integration
 - A local stdio MCP server (`out/mcp/hushmark-mcp.mjs`, shipped as `resources/mcp/hushmark-mcp.mjs`) lets Claude Desktop and Claude Code work with the notes folder. No API key, no network, no open port. A Claude Code skill (`integrations/claude/skills/hushmark`) teaches the file conventions. Setup: `docs/claude-integration.md`.
-- Notes folder: `--vault <path>`, then `HUSHMARK_VAULT`, then `vaultPath` in `%APPDATA%Hushmarkconfig.json`, then the old `%APPDATA%Notizenconfig.json`. The server never creates the folder and never writes the app config.
+- Notes folder: `--vault <path>`, then `HUSHMARK_VAULT`, then `vaultPath` in `%APPDATA%\Hushmark\config.json`, then the old `%APPDATA%\Notizen\config.json`. The server never creates the folder and never writes the app config.
 - Paths are relative to the notes folder. Segments starting with `.` and `_assets` are refused.
 
 | Tool | Does |

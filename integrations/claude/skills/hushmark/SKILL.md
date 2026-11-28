@@ -41,7 +41,8 @@ Notes start here.
 
 ## File names
 
-- File name = title, sanitized: remove `< > : " / \ | ? *`, remove a trailing dot or space, append `_` to reserved names (`CON`, `NUL`, `COM1`, ...).
+- File name = title, sanitized like the app: replace each of `< > : " / \ | ? *` and control characters with a space, collapse repeated whitespace, trim, remove trailing dots and spaces and leading dots, cap at 120 characters. So `A:B` becomes `A B.md`.
+- Append `_` to reserved names (`CON`, `PRN`, `AUX`, `NUL`, `COM0` to `COM9`, `LPT0` to `LPT9`).
 - If the name exists in the folder (case-insensitive), use `Name (2).md`.
 - Empty title: `Unbenannt.md`.
 - Do not rename notes. Renaming breaks links unless every link is rewritten.
