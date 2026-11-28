@@ -1,6 +1,6 @@
 // Tool logic for the MCP server (read and write), plus the path rules every tool shares.
 // Plain functions over the Electron-free Vault; the MCP wiring lives elsewhere.
-import { readdirSync, statSync, type Dirent } from 'node:fs'
+import { readdirSync, type Dirent } from 'node:fs'
 import { join } from 'node:path'
 import { ASSET_DIR } from '../shared/api'
 import { GLOBAL_LABEL, entryText } from '../shared/dump'
@@ -188,18 +188,37 @@ export function appendToDumpList(vault: Vault, list: string, text: string): { pa
   return { path: saved.path, entry: `- [ ] ${t}` }
 }
 
+/**
+ * Walks the existing prefix of a folder path before anything is written. Refuses links (symlinks, junctions)
+ * and files on the way; returns the existing part in on-disk casing plus the missing segments as given.
+ */
+function writableFolder(vault: Vault, rel: string): string {
+  const segments = rel ? rel.split('/') : []
+  const out: string[] = []
+  let dir = vault.root
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i]
+    let entries: Dirent[]
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      throw new ToolError(`Folder not readable: ${rel}`)
+    }
+    const hit =
+      entries.find((e) => e.name === seg) ?? entries.find((e) => e.name.toLowerCase() === seg.toLowerCase())
+    if (!hit) return [...out, ...segments.slice(i)].join('/')
+    if (hit.isSymbolicLink()) throw new ToolError(`Linked folders are not allowed: ${rel}`)
+    if (!hit.isDirectory()) throw new ToolError(`${rel} is a file, not a folder.`)
+    out.push(hit.name)
+    dir = join(dir, hit.name)
+  }
+  return out.join('/')
+}
+
 /** Creates a note in a folder (created if missing). The title is kept as given; the file name is sanitized. */
 export function createNote(vault: Vault, folder: string, title: string, body?: string): { path: string; id: string } {
   const name = title.trim()
   if (!name) throw new ToolError('The title is empty.')
-  const rel = cleanRel(folder)
-  let isFile = false
-  try {
-    isFile = !statSync(join(vault.root, ...(rel ? rel.split('/') : []))).isDirectory()
-  } catch {
-    // Missing: the vault creates it.
-  }
-  if (isFile) throw new ToolError(`${rel} is a file, not a folder.`)
-  // An existing folder keeps its on-disk casing in the returned path.
-  return vault.createNoteWithContent(resolveOnDisk(vault, rel, 'folder') ?? rel, name, body ?? '')
+  const rel = writableFolder(vault, cleanRel(folder))
+  return vault.createNoteWithContent(rel, name, body ?? '')
 }

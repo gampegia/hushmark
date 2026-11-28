@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -134,6 +134,7 @@ describe('createNote', () => {
     expect(createNote(vault, '', 'CON').path).toBe('CON_.md')
     expect(createNote(vault, 'Work', 'Todo').path).toBe('Work/Todo (2).md')
     expect(createNote(vault, 'work', 'Todo').path).toBe('Work/Todo (3).md')
+    expect(createNote(vault, 'work/Neu', 'X').path).toBe('Work/Neu/X.md')
     expect(createNote(vault, 'Work', '  Spaced  ').path).toBe('Work/Spaced.md')
   })
 
@@ -153,5 +154,16 @@ describe('createNote', () => {
     const before = readdirSync(abs('Work'))
     expect(() => createNote(vault, 'Work/Todo.md', 'x')).toThrow('Work/Todo.md is a file, not a folder.')
     expect(readdirSync(abs('Work'))).toEqual(before)
+    expect(() => createNote(vault, 'Work/Todo.md/sub', 'x')).toThrow('Work/Todo.md/sub is a file, not a folder.')
+    expect(readdirSync(abs('Work'))).toEqual(before)
+  })
+
+  it('refuses a folder path through a junction or symlink', () => {
+    const outside = join(tmp, 'outside')
+    mkdirSync(outside)
+    symlinkSync(outside, abs('Linked'), 'junction')
+    expect(() => createNote(vault, 'Linked', 'x')).toThrow(ToolError)
+    expect(() => createNote(vault, 'linked/Sub', 'x')).toThrow(ToolError)
+    expect(readdirSync(outside)).toEqual([])
   })
 })
