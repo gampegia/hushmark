@@ -428,9 +428,20 @@ const NORMALISED: Record<string, [string, string]> = {
   // Blank lines between ordered items: the list stays one list, numbered on.
   olBlankLines: ['1. a\n2. b\n\n\n1. c', '1. a\n2. b\n3. c'],
   mathBlockTightInQuote:['> $$\n> x\n> $$\n> weiter', '> $$\n> x\n> $$\n>\n> weiter'],
+  // A lone checkbox ending a nested list right before another one (see MERGING_LISTS).
+  bracketCheckboxNestedBeforeList: ['- a\n  - [x]\n\n  * c', '- a\n  - \\[x]\n  - c'],
   // An ordered item's checkbox loads as text; it keeps the escapes `olTaskLike` pins (same JSON).
   bracketsOrderedTask: ['1. [ ] a', '1. \\[ \\] a']
 }
+
+// Adjacent bullet lists merge on save (all bullets are written `-`); the blank line between them
+// goes on the second save (stock list behaviour). A lone checkbox ending the first list keeps an
+// escape, so it never turns into an empty task. [input, form from the second save on].
+const MERGING_LISTS: [string, string][] = [
+  ['- [x]\n\n* c', '- \\[x]\n- c'],
+  ['* a\n* [ ]\n\n- c', '- a\n- \\[ ]\n- c'],
+  ['- a\n\n* c', '- a\n- c']
+]
 
 // Inputs with a footnote line inside a list or quote: no character may get lost.
 const CONTAINER_CASES = [...Object.values(CASES), ...Object.values(NORMALISED).map(([md]) => md)].filter(
@@ -512,10 +523,40 @@ describe('Markdown Round-Trip', () => {
     }
   })
 
+  it('adjacent bullet lists merge into a stable form by the second save', () => {
+    for (const [md, stable] of MERGING_LISTS) {
+      const once = roundTrip(md)
+      const twice = roundTrip(once).trim()
+      expect(twice, `${md} -> ${once}`).toBe(stable)
+      expect(roundTrip(twice).trim()).toBe(stable)
+    }
+  })
+
+  it('a lone checkbox ending a list before another list keeps its text over three saves', () => {
+    const list = (...texts: string[]): object => ({
+      type: 'bulletList',
+      content: texts.map((text) => ({ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }))
+    })
+    const nested = { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a' }] }, list('[x]'), list('c')] }] }
+    for (const content of [[list('[ ]'), list('c')], [list('a', '[x]'), list('c')], [nested]]) {
+      const ed = new Editor({ extensions: createExtensions() })
+      ed.commands.setContent({ type: 'doc', content })
+      const text = ed.getText().replace(/\s+/g, '')
+      for (let i = 0; i < 3; i++) {
+        const md = ed.getMarkdown()
+        ed.commands.setContent(md, { contentType: 'markdown' })
+        expect(JSON.stringify(ed.getJSON()), md).not.toContain('task')
+        expect(ed.getText().replace(/\s+/g, ''), md).toBe(text)
+      }
+      ed.destroy()
+    }
+  })
+
   it('bracket layouts never lose a character over three saves', () => {
     const counts = (s: string): Map<string, number> => {
       const m = new Map<string, number>()
-      for (const c of s.replace(/[\s\\]/g, '')) m.set(c, (m.get(c) ?? 0) + 1)
+      // `*` / `+` bullets are written `-` (accepted normalisation).
+      for (const c of s.replace(/^(\s*)[*+] /gm, '$1- ').replace(/[\s\\]/g, '')) m.set(c, (m.get(c) ?? 0) + 1)
       return m
     }
     const layouts = [
@@ -533,7 +574,13 @@ describe('Markdown Round-Trip', () => {
       '\\[*a*]: b',
       '[`a`](b)',
       '[a]\\\nb',
-      '1. a [b]\n2. [ ] c'
+      '1. a [b]\n2. [ ] c',
+      '- [x]\n\n* c',
+      '* a\n* [ ]\n\n- c',
+      '- a\n  - [x]\n\n  * c',
+      '- a\n  - [x]\n\n* c',
+      '- [ ]\n\n1. c',
+      '- [x]\n\nText\n\n* c'
     ]
     for (const md of layouts) {
       let out = md
@@ -852,6 +899,21 @@ describe('Text escaping on save', () => {
       return { type: 'doc', content: [{ type, content: [] }] }
     }
     expect(ed.getMarkdown().trim()).toBe('- Text \\[1\\]\n- b')
+    manager.parse = parse
+    ed.destroy()
+  })
+
+  it('re-parses a last item with the first item of a list right after its own', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent('- Text [1]\n\n* b', { contentType: 'markdown' })
+    const manager = ed.markdown as unknown as { parse: (md: string) => unknown }
+    const parse = manager.parse.bind(manager)
+    // Only a render that also holds the next list (they merge) reads back differently.
+    manager.parse = (md: string) => {
+      const type = md.includes('Text [1]') && md.includes('\n\n- b') ? 'taskList' : 'bulletList'
+      return { type: 'doc', content: [{ type, content: [] }] }
+    }
+    expect(ed.getMarkdown().trim()).toBe('- Text \\[1\\]\n\n- b')
     manager.parse = parse
     ed.destroy()
   })

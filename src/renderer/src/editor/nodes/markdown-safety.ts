@@ -227,6 +227,35 @@ function dollarsOf(node: JSONContent, parent: JSONContent | undefined): Readonly
   return unit === undefined ? undefined : entry!.plan.escapes[unit]
 }
 
+const LISTS = new Set(['bulletList', 'orderedList', 'taskList'])
+
+/** The list right after `list` in its container, if the two sit next to each other. */
+function listAfter(list: JSONContent): JSONContent | undefined {
+  const sibs = parents.get(list)?.content ?? []
+  const next = sibs[sibs.indexOf(list) + 1]
+  return next && LISTS.has(next.type ?? '') ? next : undefined
+}
+
+/**
+ * Whether another item may follow `item` once the file is read back: a next item in its list, or
+ * a list right after it (adjacent bullet lists merge on save, all are written `-`). Walks up while
+ * the item ends its list and the list ends an item. Unknown structure counts as followed.
+ */
+function itemFollowed(item: JSONContent): boolean {
+  for (let cur = item; ; ) {
+    const list = parents.get(cur)
+    const items = list?.content ?? []
+    const at = items.indexOf(cur)
+    if (!list || at < 0 || at < items.length - 1) return true
+    if (listAfter(list)) return true
+    const container = parents.get(list)
+    const sibs = container?.content ?? []
+    if (!container || sibs.indexOf(list) < 0) return true
+    if (sibs.indexOf(list) < sibs.length - 1 || !LIST_ITEMS.has(container.type ?? '')) return false
+    cur = container
+  }
+}
+
 /** Context of a text node inside its block, read from the JSON tree being saved. */
 function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JSONContent | undefined, code: Set<string>): EscapeContext {
   const kids = parent?.content ?? []
@@ -257,11 +286,7 @@ function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JS
     inList: LIST_ITEMS.has(grand?.type ?? ''),
     inBulletItem,
     inOrderedItem,
-    itemFollowed: inBulletItem ? (() => {
-      const items = parents.get(grand!)?.content ?? []
-      const at = items.indexOf(grand!)
-      return at < 0 || at < items.length - 1
-    })() : undefined,
+    itemFollowed: inBulletItem ? itemFollowed(grand!) : undefined,
     // The reference itself comes next, not a mark delimiter (a link's `[`) in front of it.
     nextFootnote:
       nextChar === '[' &&
@@ -477,9 +502,13 @@ function installEscaping(editor: Editor): void {
     const list = parent?.type === 'listItem' && parent.content?.[0] === block ? parents.get(parent) : undefined
     const items = list?.content ?? []
     const at = items.indexOf(parent!)
+    // The last item also gets the first item of a list right after its own (they merge on save).
+    const after = list && at === items.length - 1 ? listAfter(list) : undefined
+    const tail = (): string =>
+      after?.content?.length ? '\n\n' + manager.renderNodeToMarkdown({ ...after, content: after.content.slice(0, 1) }, parents.get(after), 1, 0) : ''
     const render =
       list && at >= 0
-        ? (): string => manager.renderNodeToMarkdown({ ...list, content: items.slice(at, at + 2) }, parents.get(list), 0, 0)
+        ? (): string => manager.renderNodeToMarkdown({ ...list, content: items.slice(at, at + 2) }, parents.get(list), 0, 0) + tail()
         : (): string => manager.renderNodeToMarkdown(block, parent, index, 0)
     // Any failure keeps the escapes: saving must never fail because of this check.
     try {
