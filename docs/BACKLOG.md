@@ -7,7 +7,6 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 
 | # | Item | Status | Branch | Spec / plan |
 |---|---|---|---|---|
-| F3 | Render most standard Markdown: no damage on save (HTML, footnotes, ~x~, [[…]], callouts), KaTeX formulas, paste of AI answers (HTML with KaTeX, Markdown with \( \)), code colors, callouts, footnotes | review | `feature/markdown-rendering` | [spec](superpowers/specs/2026-11-29-markdown-rendering-design.md) |
 
 ## Next (requested by the user)
 
@@ -20,6 +19,7 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 |---|---|---|
 | F1 | Note links | [#2](https://github.com/gampegia/hushmark/pull/2) |
 | F2 | Quick capture / dump lists | [#3](https://github.com/gampegia/hushmark/pull/3) |
+| F3 | Markdown rendering: formulas, AI paste, code colors, callouts, footnotes, no damage on save | [#4](https://github.com/gampegia/hushmark/pull/4) |
 
 ## Later (agreed ideas)
 

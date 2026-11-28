@@ -5,7 +5,7 @@ Read `README.md` (overview, commands) and `SPEC.md` (behavior) before changing a
 
 ## Roles
 
-- **Manager session:** owns `docs/BACKLOG.md`, talks to the user, decides order, writes specs,
+- **Manager session:** follows `docs/MANAGER.md`, owns `docs/BACKLOG.md`, talks to the user, decides order, writes specs,
   dispatches work (subagents or separate sessions), reviews and opens PRs.
 - **Worker sessions / subagents:** work on exactly one backlog item on its own branch.
   Update only that item's status in `docs/BACKLOG.md`. Do not start other items.
