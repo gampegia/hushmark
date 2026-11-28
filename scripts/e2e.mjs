@@ -312,6 +312,34 @@ const codeColors = await win.evaluate(() => {
 check(!!codeColors && codeColors.tokenColors.includes(codeColors.color), 'Python-Codeblock zeigt Syntaxfarben aus den Tokens')
 await win.screenshot({ path: join(shots, '5g-einfuegen.png') })
 
+// ---------- 7f. Callouts: Kasten mit Icon, leerer Titel zeigt den deutschen Standardtitel ----------
+await win.click('#new-note')
+await sleep(300)
+await win.keyboard.type('Hinweise')
+await win.keyboard.press('Enter')
+const calloutMd = '> [!WARNING] Achtung\n> Text\n\n> [!TIP]\n> Leer'
+await win.evaluate((text) => {
+  const dt = new DataTransfer()
+  dt.setData('text/plain', text)
+  const target = document.querySelector('.note-view.active .tiptap')
+  target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+}, calloutMd)
+await sleep(900)
+const callout = await win.evaluate(() => {
+  const box = document.querySelector('.note-view.active .tiptap .callout[data-callout="warning"]')
+  const tip = document.querySelector('.note-view.active .tiptap .callout[data-callout="tip"]')
+  return {
+    icon: !!box?.querySelector('.callout-icon svg'),
+    title: box?.querySelector('.callout-title')?.textContent,
+    border: box ? getComputedStyle(box).borderLeftColor : '',
+    label: tip ? getComputedStyle(tip, '::before').content : ''
+  }
+})
+check(callout.icon && callout.title === 'Achtung' && callout.border !== '', 'Callout als Kasten mit Icon und Titel dargestellt')
+check(callout.label === '"Tipp"', 'Leerer Callout-Titel zeigt "Tipp" an')
+check((readFileSync(findMd('Hinweise.md'), 'utf8')).includes(calloutMd), 'Callouts unverändert gespeichert (ohne Standardtitel)')
+await win.screenshot({ path: join(shots, '5h-callouts.png') })
+
 // ---------- 9. Schnell erfassen ----------
 await win.click('#new-folder')
 await win.keyboard.type('Projekt Ä')

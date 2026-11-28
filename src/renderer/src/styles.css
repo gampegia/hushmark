@@ -30,6 +30,19 @@
   --raw-text: #7a7e86;
   --math-error: #b4475a;
   --math-edit-bg: #f6f7f9;
+  /* Callouts: accent (border, icon, title) and soft background per kind */
+  --callout-note: #3b6fe0;
+  --callout-note-bg: #f1f5fe;
+  --callout-tip: #2f8a5b;
+  --callout-tip-bg: #eff7f2;
+  --callout-important: #7357c9;
+  --callout-important-bg: #f4f1fc;
+  --callout-warning: #a86a12;
+  --callout-warning-bg: #fcf6ea;
+  --callout-caution: #c2414f;
+  --callout-caution-bg: #fcf0f1;
+  --callout-other: #6b6f76;
+  --callout-other-bg: #f4f4f6;
   --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
   --shadow-md: 0 8px 24px rgba(16, 24, 40, 0.12), 0 2px 6px rgba(16, 24, 40, 0.06);
   --radius: 8px;
@@ -265,8 +278,27 @@ kbd {
 .tiptap pre.raw-block code { font-size: 12px; }
 .tiptap .raw-inline { font-family: var(--font-mono); font-size: 0.85em; color: var(--raw-text); background: var(--raw-bg); border-radius: 4px; padding: 1px 3px; }
 .tiptap blockquote { margin-left: 0; padding-left: 14px; border-left: 3px solid var(--border-strong); color: var(--text-muted); }
-.tiptap .callout { margin: 0.8em 0; padding: 8px 14px; border-left: 3px solid var(--accent); background: var(--bg-subtle); border-radius: var(--radius-sm); }
-.tiptap .callout-title { font-weight: 600; }
+/* Callout: icon column + body (title first). Empty title shows the default label from
+   data-default-title as an overlay in the title line (display only, never saved). */
+.tiptap .callout {
+  --c: var(--callout-other); --c-bg: var(--callout-other-bg);
+  position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 10px;
+  margin: 0.8em 0; padding: 10px 14px 10px 12px; border-left: 3px solid var(--c); background: var(--c-bg); border-radius: var(--radius-sm);
+}
+.tiptap .callout[data-callout='note'] { --c: var(--callout-note); --c-bg: var(--callout-note-bg); }
+.tiptap .callout[data-callout='tip'] { --c: var(--callout-tip); --c-bg: var(--callout-tip-bg); }
+.tiptap .callout[data-callout='important'] { --c: var(--callout-important); --c-bg: var(--callout-important-bg); }
+.tiptap .callout[data-callout='warning'] { --c: var(--callout-warning); --c-bg: var(--callout-warning-bg); }
+.tiptap .callout[data-callout='caution'] { --c: var(--callout-caution); --c-bg: var(--callout-caution-bg); }
+.tiptap .callout-icon { grid-column: 1; grid-row: 1; display: flex; align-items: center; height: 1.65em; color: var(--c); user-select: none; pointer-events: none; }
+.tiptap .callout-body { grid-column: 2; grid-row: 1; min-width: 0; }
+.tiptap .callout-body > * + * { margin-top: 0.4em; }
+.tiptap .callout-title { font-weight: 600; color: var(--c); }
+.tiptap .callout[data-default-title]::before {
+  content: attr(data-default-title); position: absolute; grid-column: 2; grid-row: 1; top: 0; left: 0;
+  font-weight: 600; color: var(--c); opacity: 0.55; pointer-events: none; user-select: none;
+}
+.tiptap .callout .callout { margin: 0.4em 0; }
 .tiptap hr { border: none; border-top: 1px solid var(--border); margin: 1.5em 0; }
 .tiptap ul, .tiptap ol { padding-left: 1.5em; margin: 0.4em 0; }
 .tiptap li > p { margin: 0; }

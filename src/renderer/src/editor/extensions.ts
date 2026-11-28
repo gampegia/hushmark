@@ -17,7 +17,7 @@ import type { LinkKind } from '../../../shared/links'
 import { dumpListMove } from './dump-move'
 import { aiPaste } from './nodes/ai-paste'
 import { markdownSafety } from './nodes/markdown-safety'
-import { Callout, CalloutTitle, QuoteBlockquote } from './nodes/callout'
+import { Callout, CalloutKeys, CalloutTitle, QuoteBlockquote } from './nodes/callout'
 import { createCodeBlock } from './nodes/code-highlight'
 import { FootnoteDef, FootnoteGroup, FootnoteLiteral, FootnoteRef } from './nodes/footnotes'
 import { KeptEscape, MathBlock, MathInline, TexSource } from './nodes/math'
@@ -210,6 +210,7 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     QuoteBlockquote,
     Callout,
     CalloutTitle,
+    CalloutKeys,
     PlainUrlLink,
     TaskList,
     TaskItem.configure({ nested: true }),

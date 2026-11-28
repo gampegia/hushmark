@@ -1,8 +1,11 @@
 // Callouts: a blockquote whose first line is a marker `[!TYPE]` (optional fold sign `+`/`-`
-// and title). Saved back exactly as written. The box styling and node view come later; this
-// renders a plain div with the callout kind.
-import { Node, type MarkdownToken } from '@tiptap/core'
+// and title). Saved back exactly as written. In the editor a node view shows a box with an
+// icon; an empty title shows a German default label (display only, never saved).
+import { Extension, Node, type MarkdownToken } from '@tiptap/core'
 import Blockquote from '@tiptap/extension-blockquote'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { icon, type IconName } from '../../icons'
 import { calloutKind, parseCalloutMarker } from '../syntax/callout-scan'
 
 type Lexer = { blockTokens: (src: string) => MarkdownToken[]; inlineTokens: (src: string) => MarkdownToken[] }
@@ -38,6 +41,64 @@ function renderBody(kids: JSONNode[], h: RenderHelpers, offset: number): string 
   return kids
     .map((kid, i) => quoteLines(h.renderChild ? h.renderChild(kid, i + offset) : h.renderChildren([kid])))
     .join('\n>\n')
+}
+
+type Kind = ReturnType<typeof calloutKind>
+const KIND_ICON: Record<Kind, IconName> = {
+  note: 'info',
+  tip: 'lightbulb',
+  important: 'messageAlert',
+  warning: 'alertTriangle',
+  caution: 'octagonAlert',
+  other: 'info'
+}
+const KIND_LABEL: Partial<Record<Kind, string>> = {
+  note: 'Hinweis',
+  tip: 'Tipp',
+  important: 'Wichtig',
+  warning: 'Warnung',
+  caution: 'Vorsicht'
+}
+
+/** Box with a non-editable icon and the title + body as content. Updates only its attributes. */
+function calloutView({ node }: { node: PMNode }) {
+  const dom = document.createElement('div')
+  dom.className = 'callout'
+  const iconEl = document.createElement('span')
+  iconEl.className = 'callout-icon'
+  iconEl.contentEditable = 'false'
+  const body = document.createElement('div')
+  body.className = 'callout-body'
+  dom.append(iconEl, body)
+  let kind: Kind | null = null
+
+  const sync = (n: PMNode): void => {
+    const type = String(n.attrs.type)
+    const k = calloutKind(type)
+    if (k !== kind) {
+      kind = k
+      dom.setAttribute('data-callout', k)
+      iconEl.innerHTML = icon(KIND_ICON[k])
+    }
+    dom.setAttribute('data-callout-type', type)
+    if (n.attrs.fold) dom.setAttribute('data-fold', String(n.attrs.fold))
+    else dom.removeAttribute('data-fold')
+    if (n.firstChild && n.firstChild.content.size > 0) dom.removeAttribute('data-default-title')
+    else dom.setAttribute('data-default-title', KIND_LABEL[k] ?? type)
+  }
+  sync(node)
+
+  return {
+    dom,
+    contentDOM: body,
+    update: (n: PMNode) => {
+      if (n.type !== node.type) return false
+      sync(n)
+      return true
+    },
+    // Our own attribute and icon changes are outside the content.
+    ignoreMutation: (m: MutationRecord | { type: 'selection'; target: globalThis.Node }) => m.type !== 'selection' && !body.contains(m.target)
+  }
 }
 
 export const CalloutTitle = Node.create({
@@ -89,6 +150,10 @@ export const Callout = Node.create({
 
   parseHTML() {
     return [{ tag: 'div.callout' }]
+  },
+
+  addNodeView() {
+    return calloutView
   },
 
   renderHTML({ node, HTMLAttributes }) {
@@ -171,5 +236,98 @@ export const QuoteBlockquote = Blockquote.extend({
     const out = renderBody(kids, h, 0)
     if (kids[0]?.type !== 'paragraph' || !parseCalloutMarker(out.slice(2))) return out
     return '> \\' + out.slice(2)
+  }
+})
+
+/** Callout titles holding a hard break within the changed ranges, as positions, last first. */
+function titlesWithBreak(trs: readonly Transaction[], doc: PMNode): number[] {
+  let ranges: [number, number][] = []
+  for (const tr of trs)
+    for (const map of tr.mapping.maps) {
+      ranges = ranges.map(([a, b]) => [map.map(a, -1), map.map(b, 1)])
+      map.forEach((_a, _b, from, to) => ranges.push([from, to]))
+    }
+  const found = new Set<number>()
+  for (const [a, b] of ranges)
+    doc.nodesBetween(Math.max(0, a - 1), Math.min(doc.content.size, b + 1), (node, pos) => {
+      if (node.type.name !== 'calloutTitle') return !node.isTextblock
+      node.forEach((child) => {
+        if (child.type.name === 'hardBreak') found.add(pos)
+      })
+      return false
+    })
+  return [...found].sort((x, y) => y - x)
+}
+
+/** Splits each title at its first hard break: the rest becomes the first body paragraph. */
+function keepTitlesOneLine(state: EditorState, titles: number[]): Transaction {
+  const tr = state.tr
+  for (const pos of titles) {
+    let at = -1
+    tr.doc.nodeAt(pos)!.forEach((child, offset) => {
+      if (at < 0 && child.type.name === 'hardBreak') at = pos + 1 + offset
+    })
+    tr.delete(at, at + 1).split(at, 1, [{ type: state.schema.nodes.paragraph }])
+  }
+  return tr
+}
+
+/**
+ * Keeps a callout title on one line (Shift+Enter moves on like Enter; a hard break pasted or
+ * joined into a title moves into the body) and makes Backspace never break a callout apart.
+ * Priority 1000: runs before the stock keymaps (hard break, joinBackward).
+ */
+export const CalloutKeys = Extension.create({
+  name: 'calloutKeys',
+  priority: 1000,
+
+  addKeyboardShortcuts() {
+    const nextLine = (): boolean => {
+      const { $from, $to } = this.editor.state.selection
+      return $from.parent.type.name === 'calloutTitle' && $to.parent === $from.parent && this.editor.commands.splitBlock()
+    }
+    return {
+      'Shift-Enter': nextLine,
+      'Mod-Enter': nextLine,
+      Backspace: () => {
+        const { state, view } = this.editor
+        const sel = state.selection
+        const $c = sel.$from
+        if (!sel.empty || $c.parentOffset !== 0) return false
+        if ($c.parent.type.name === 'calloutTitle') {
+          const callout = $c.node(-1)
+          const body = callout.childCount === 2 ? callout.child(1) : null
+          const emptyBody = callout.childCount === 1 || (body?.type.name === 'paragraph' && body.content.size === 0)
+          // An empty callout becomes an empty paragraph; otherwise the start of the title is a wall.
+          if ($c.parent.content.size === 0 && emptyBody) {
+            const pos = $c.before(-1)
+            const tr = state.tr.replaceWith(pos, pos + callout.nodeSize, state.schema.nodes.paragraph.create())
+            view.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos + 1)).scrollIntoView())
+          }
+          return true
+        }
+        // Empty first body paragraph: remove it, cursor back to the end of the title.
+        if ($c.depth >= 2 && $c.node(-1).type.name === 'callout' && $c.index(-1) === 1 && $c.parent.content.size === 0) {
+          const tr = state.tr.delete($c.before(), $c.after())
+          view.dispatch(tr.setSelection(TextSelection.create(tr.doc, $c.before() - 1)).scrollIntoView())
+          return true
+        }
+        return false
+      }
+    }
+  },
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('calloutTitleOneLine'),
+        // Looks only at the changed ranges: a keystroke costs a few node visits.
+        appendTransaction: (trs, _old, state) => {
+          if (!trs.some((tr) => tr.docChanged)) return null
+          const titles = titlesWithBreak(trs, state.doc)
+          return titles.length ? keepTitlesOneLine(state, titles) : null
+        }
+      })
+    ]
   }
 })
