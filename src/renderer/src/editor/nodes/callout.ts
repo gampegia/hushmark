@@ -39,7 +39,8 @@ function quoteLines(text: string): string {
 /** Renders block children one by one, joined with a `>` line (stock blockquote layout). */
 function renderBody(kids: JSONNode[], h: RenderHelpers, offset: number): string {
   return kids
-    .map((kid, i) => quoteLines(h.renderChild ? h.renderChild(kid, i + offset) : h.renderChildren([kid])))
+    // A table renders with a newline before and after: no blank `>` lines from that.
+    .map((kid, i) => quoteLines((h.renderChild ? h.renderChild(kid, i + offset) : h.renderChildren([kid])).replace(/^\n+|\n+$/g, '')))
     .join('\n>\n')
 }
 

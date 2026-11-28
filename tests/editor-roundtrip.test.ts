@@ -211,7 +211,10 @@ const CASES: Record<string, string> = {
   calloutMarkerTrailingSpace: '> [!NOTE] \n> x',
   calloutTitleTrailingSpaces: '> [!NOTE] Titel  \n> x',
   calloutFoldTrailingTab: '> [!tip]-\t\n> x',
-  calloutMarkerInBody: '> [!NOTE]\n> Text\n> [!TIP] bleibt Text',
+  calloutTable: '> [!NOTE] T\n> | a   | b   |\n> | --- | --- |\n> | 1   | 2   |',
+  calloutTableThenText: '> [!NOTE]\n> x\n>\n> | a   |\n> | --- |\n> | 1   |\n>\n> y',
+  quoteTable: '> | a   |\n> | --- |\n> | 1   |',
+  calloutMarkerInBody:'> [!NOTE]\n> Text\n> [!TIP] bleibt Text',
   calloutFootnote: '> [!NOTE]\n> Text[^1]\n\n[^1]: Notiz.',
   // A plain quote whose marker sits later in the text stays a plain quote.
   quoteMarkerMidText: '> Text\n> [!NOTE] nur Text',
@@ -338,6 +341,8 @@ const NORMALISED: Record<string, [string, string]> = {
   calloutLazyLine: ['> [!NOTE]\n> a\nlazy', '> [!NOTE]\n> a\n> lazy'],
   calloutUnderParagraph: ['Text\n> [!NOTE]\n> x', 'Text\n\n> [!NOTE]\n> x'],
   calloutNoSpace: ['>[!NOTE]\n>x', '> [!NOTE]\n> x'],
+  // A table in a callout gets the usual table padding, nothing else.
+  calloutTablePadding: ['> [!NOTE] T\n> | a | b |\n> | - | - |\n> | 1 | 2 |', '> [!NOTE] T\n> | a   | b   |\n> | --- | --- |\n> | 1   | 2   |'],
   // Same as stock list items and quotes (`- a\n\n  > q`): the blank line before a block formula
   // inside a list item is dropped, a tight one inside a quote gets a `>` line.
   mathBlockLooseInItem: ['- a\n\n  $$\n  x\n  $$', '- a\n  $$\n  x\n  $$'],
