@@ -345,6 +345,13 @@ function leadingMathItems(node: JSONContent, render: (blocks: JSONContent[]) => 
     } else if (second.type === 'horizontalRule') {
       // `- ---` reads as one thematic break (the item would be lost); `- ***` stays an item.
       raw = '***'
+    } else if (second.type === 'heading') {
+      // A heading that starts an item (`- ## H`, see list-item.ts); an empty one keeps its marker
+      // (`- #`). Item text right under it stays right under it, escaped as a paragraph of its own.
+      const head = second.content?.length ? render([second]) : '#'.repeat(Number(second.attrs?.level ?? 1))
+      const text = out[2]?.type === 'paragraph' && out[2].content?.length ? render([out[2]]) : undefined
+      raw = pad(text === undefined ? [head] : [head, ...text.split('\n')])
+      used = text === undefined ? 2 : 3
     } else {
       // Any other block: its own Markdown, continuation lines indented by the marker width.
       // Blank lines stay blank (no whitespace-only line inside a raw HTML block).
@@ -356,6 +363,14 @@ function leadingMathItems(node: JSONContent, render: (blocks: JSONContent[]) => 
       raw = pad((used === 3 ? both : alone).split('\n'))
     }
     out = [{ type: 'paragraph', content: [{ type: 'text', text: raw, marks: [{ type: 'rawHtmlInline' }] }] }, ...out.slice(used)]
+  }
+  // The stock item writes its blocks tight, so a rule right under item text (`- a` / `  ---`)
+  // would read back as a setext underline (the rule is lost). Written as a paragraph, it gets
+  // the blank line the item puts before paragraphs (`- a` / `` / `  ---`).
+  const ruleAfterText = (k: JSONContent, i: number, all: JSONContent[]): boolean =>
+    k.type === 'horizontalRule' && all[i - 1]?.type === 'paragraph' && !!all[i - 1].content?.length
+  if (node.type === 'listItem' && out.some(ruleAfterText)) {
+    out = out.map((k, i, all) => (ruleAfterText(k, i, all) ? { type: 'paragraph', content: [{ type: 'text', text: '---', marks: [{ type: 'rawHtmlInline' }] }] } : k))
   }
   return out.every((k, i) => k === kids[i]) && out.length === kids.length ? node : { ...node, content: out }
 }

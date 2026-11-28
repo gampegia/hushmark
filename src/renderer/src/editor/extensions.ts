@@ -21,6 +21,7 @@ import { Callout, CalloutKeys, CalloutTitle, QuoteBlockquote } from './nodes/cal
 import { createCodeBlock } from './nodes/code-highlight'
 import { FootnoteDef, FootnoteGroup, FootnoteLiteral, FootnoteRef, FootnoteView } from './nodes/footnotes'
 import { KeptEscape, MathBlock, MathInline, TexSource } from './nodes/math'
+import { HeadingListItem } from './nodes/list-item'
 import { NumericOrderedList } from './nodes/ordered-list'
 import { RawBlock, RawHtmlInline, TightDocument } from './nodes/raw-html'
 import { RESCAN_DELAY, createTypingTracker } from './typing'
@@ -191,11 +192,13 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
       document: false, // TightDocument
       blockquote: false, // QuoteBlockquote
       orderedList: false, // NumericOrderedList
+      listItem: false, // HeadingListItem
       codeBlock: false // createCodeBlock (syntax colors)
     }),
     TightDocument,
     createCodeBlock(),
     NumericOrderedList,
+    HeadingListItem,
     QuoteBlockquote,
     Callout,
     CalloutTitle,
