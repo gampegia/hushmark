@@ -2,6 +2,9 @@
 
 Status: manager call 2026-11-28 (the user delegated all decisions) · Branch: `fix/f3-followups` · Backlog: "Follow-ups from F3"
 
+Built on this branch: decisions 1 to 3, plus the heading line join from decision 8 (save side only).
+Not built (weekly budget): 4 to 7 and the paste side of 8; they stay in the backlog.
+
 ## Intent
 
 F3 left a list of save quirks in `docs/BACKLOG.md`. The user pastes ChatGPT and Claude answers,
