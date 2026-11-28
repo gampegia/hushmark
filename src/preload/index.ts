@@ -29,6 +29,7 @@ const api: NotesApi = {
   findById: invoke('findById') as NotesApi['findById'],
   reveal: invoke('reveal') as NotesApi['reveal'],
   openExternal: invoke('openExternal') as NotesApi['openExternal'],
+  openCapture: invoke('openCapture') as NotesApi['openCapture'],
   getAutostart: invoke('getAutostart') as NotesApi['getAutostart'],
   setAutostart: invoke('setAutostart') as NotesApi['setAutostart'],
   loadState: invoke('loadState') as NotesApi['loadState'],

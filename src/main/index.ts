@@ -300,6 +300,7 @@ function registerIpc(): void {
     if (r.created) dumpIndex.update([r.path])
     return r
   })
+  h('openCapture', () => capture?.open())
   h('renameFolder', (p: string, name: string) => vault.renameFolder(p, name))
   h('move', (p: string, target: string) => vault.move(p, target))
   h('trash', (p: string) => vault.trash(p))

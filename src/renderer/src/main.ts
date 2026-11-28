@@ -1,9 +1,12 @@
 // Einstiegspunkt der Oberfläche: verbindet Explorer, Tabs, Ribbon, Links, Suche und Speicher-Ereignisse.
 import './styles.css'
 import 'katex/dist/katex.min.css'
+import { COMMANDS, type CommandContext } from './commands'
 import { Explorer } from './explorer'
 import { icon } from './icons'
 import { LinkController } from './link-controller'
+import { openPalette } from './palette'
+import { pushRecent, sanitizeRecent } from './recent-commands'
 import { Ribbon } from './ribbon'
 import { openSearch } from './search'
 import { Tabs } from './tabs'
@@ -17,6 +20,10 @@ const explorer = new Explorer($('tree'), tabs)
 const links = new LinkController(tabs, explorer)
 const sidebar = $('sidebar')
 let switchingVault = false
+/** Command palette: recently used command ids, most recent first */
+let recentCommands: string[] = []
+/** Cached so the palette opens synchronously; null = unsupported (dev mode) */
+let autostart: boolean | null = null
 
 // ---------- UI-Zustand merken (offene Tabs, aufgeklappte Ordner, Breite) ----------
 
@@ -29,7 +36,8 @@ function saveState(): void {
       tabs: tabs.openPaths,
       active: tabs.active?.path ?? null,
       expanded: [...explorer.expanded],
-      sidebarWidth: sidebar.offsetWidth
+      sidebarWidth: sidebar.offsetWidth,
+      recent: recentCommands
     })
   }, 300)
 }
@@ -101,10 +109,35 @@ $('new-note-menu').onclick = (e) => {
 $('new-folder').innerHTML = icon('folderPlus', 17)
 $('new-folder').onclick = () => void explorer.newFolder()
 
+// ---------- App-Aktionen (Vault-Menü, Tastenkürzel, Befehlspalette) ----------
+
+function saveAll(): void {
+  void tabs.flushAll().then(() => toast('Alles gespeichert', 'info', 1500))
+}
+
+async function chooseVault(): Promise<void> {
+  await tabs.flushAll()
+  const p = await api.chooseVault()
+  if (p) {
+    switchingVault = true
+    location.reload()
+  }
+}
+
+function toggleAutostart(): void {
+  if (autostart === null) return
+  const was = autostart
+  void api.setAutostart(!was).then(() => {
+    autostart = !was
+    toast(was ? 'Autostart aus' : 'Autostart an – App startet unsichtbar im Tray', 'info', 2500)
+  })
+}
+
 const vaultBtn = $('vault-btn')
 vaultBtn.onclick = async () => {
   const r = vaultBtn.getBoundingClientRect()
-  const auto = await api.getAutostart()
+  autostart = await api.getAutostart()
+  const auto = autostart
   showMenu(r.left, r.top, [
     { label: 'Notizordner im Explorer öffnen', icon: 'folder', action: () => void api.reveal('') },
     ...(auto === null
@@ -114,21 +147,51 @@ vaultBtn.onclick = async () => {
             label: 'Mit Windows starten',
             icon: auto ? ('check' as const) : undefined,
             hint: auto ? 'an' : 'aus',
-            action: () => void api.setAutostart(!auto).then(() => toast(auto ? 'Autostart aus' : 'Autostart an – App startet unsichtbar im Tray', 'info', 2500))
+            action: toggleAutostart
           }
         ]),
-    {
-      label: 'Anderen Notizordner wählen …',
-      action: async () => {
-        await tabs.flushAll()
-        const p = await api.chooseVault()
-        if (p) {
-          switchingVault = true
-          location.reload()
-        }
-      }
-    }
+    { label: 'Anderen Notizordner wählen …', action: () => void chooseVault() }
   ])
+}
+
+/** Snapshot for the command palette, taken when it opens */
+function paletteContext(): CommandContext {
+  const history = tabs.active?.history
+  return {
+    tab: tabs.active,
+    activeNote: explorer.activeNote?.path ?? null,
+    tabCount: tabs.tabs.length,
+    canBack: !!history?.canBack,
+    canForward: !!history?.canForward,
+    autostart,
+    app: {
+      newNote: () => void explorer.newNote(),
+      newFolder: () => void explorer.newFolder(),
+      templates: () => api.listTemplates(),
+      newNoteFromTemplate: (t) => void explorer.newNote(explorer.targetFolder, t),
+      newTemplate: () => void explorer.newTemplate(),
+      renameNote: () => void explorer.renameActiveNote(),
+      deleteNote: () => void explorer.deleteActiveNote(),
+      reveal: (p) => void api.reveal(p),
+      createDumpList: (f) => void explorer.createDumpList(f),
+      saveAll,
+      openSearch: (mode) => openSearch(explorer, tabs, mode),
+      back: () => {
+        closeMenu()
+        void tabs.back()
+      },
+      forward: () => {
+        closeMenu()
+        void tabs.forward()
+      },
+      cycleTab: (dir) => tabs.cycle(dir),
+      closeTab: () => tabs.active && void tabs.close(tabs.active),
+      openCapture: () => void api.openCapture(),
+      chooseVault: () => void chooseVault(),
+      toggleAutostart,
+      editLink: (e) => tabs.active && void links.edit(e, tabs.active.path)
+    }
+  }
 }
 
 document.addEventListener('mousedown', (e) => explorer.trackMouse(e), true)
@@ -168,14 +231,25 @@ document.addEventListener('keydown', (e) => {
   if (!ctrl) return
   const k = e.key.toLowerCase()
   let handled = true
-  if (k === 'n' && !e.shiftKey && !e.altKey) void explorer.newNote()
+  if (k === 'p' && e.shiftKey && !e.altKey) {
+    // Ein offenes Kontextmenü ist kein Overlay: schliessen, damit es nicht über der Palette schwebt
+    closeMenu()
+    openPalette({
+      commands: COMMANDS,
+      ctx: paletteContext(),
+      recent: recentCommands,
+      onRun: (id) => {
+        recentCommands = pushRecent(recentCommands, id)
+        saveState()
+      }
+    })
+  } else if (k === 'n' && !e.shiftKey && !e.altKey) void explorer.newNote()
   else if (k === 'p' && !e.shiftKey) openSearch(explorer, tabs, 'title')
   else if (k === 'f' && e.shiftKey) openSearch(explorer, tabs, 'text')
   else if (k === 'w') tabs.active && void tabs.close(tabs.active)
   else if (k === 'tab' || k === 'pagedown' || k === 'pageup') tabs.cycle(e.shiftKey || k === 'pageup' ? -1 : 1)
-  else if (k === 's') {
-    void tabs.flushAll().then(() => toast('Alles gespeichert', 'info', 1500))
-  } else handled = ribbon.handleKey(e)
+  else if (k === 's') saveAll()
+  else handled = ribbon.handleKey(e)
   if (handled) {
     e.preventDefault()
     e.stopPropagation()
@@ -197,6 +271,8 @@ async function start(): Promise<void> {
   const vault = await api.getVault()
   vaultBtn.innerHTML = `${icon('folder', 14)}<span>${vault.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>`
   const state = await api.loadState()
+  recentCommands = sanitizeRecent(state.recent, new Set(COMMANDS.map((c) => c.id)))
+  autostart = await api.getAutostart()
   explorer.expanded = new Set(state.expanded)
   if (state.sidebarWidth) sidebar.style.width = `${state.sidebarWidth}px`
   await explorer.refresh()

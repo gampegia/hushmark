@@ -135,6 +135,8 @@ export interface NotesApi {
   findById(id: string): Promise<string | null>
   reveal(path: string): Promise<void>
   openExternal(url: string): Promise<void>
+  /** Shows the capture window (like Ctrl+Alt+N) */
+  openCapture(): Promise<void>
   /** null = nicht verfügbar (Entwicklungsmodus) */
   getAutostart(): Promise<boolean | null>
   setAutostart(on: boolean): Promise<void>

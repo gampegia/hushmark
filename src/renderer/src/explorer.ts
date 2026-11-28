@@ -72,6 +72,24 @@ export class Explorer {
     this.root.querySelector('.tree-row.active')?.scrollIntoView({ block: 'nearest' })
   }
 
+  /** Node of the active tab's note; null for templates, folders or no active tab */
+  get activeNote(): TreeNode | null {
+    if (this.activePath === null) return null
+    const node = this.findNode(this.activePath)
+    return node?.type === 'note' ? node : null
+  }
+
+  async renameActiveNote(): Promise<void> {
+    const node = this.activeNote
+    if (node) await this.renameNote(node)
+  }
+
+  /** Moves the active note to the recycle bin after the usual confirmation */
+  async deleteActiveNote(): Promise<void> {
+    const node = this.activeNote
+    if (node) await this.remove(node)
+  }
+
   findNode(path: string, node: TreeNode = this.tree): TreeNode | null {
     if (node.path === path) return node
     for (const c of node.children ?? []) {
