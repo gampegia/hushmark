@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Editor } from '@tiptap/core'
+import { closeHistory } from '@tiptap/pm/history'
 import { TextSelection } from '@tiptap/pm/state'
 import { describe, expect, it, vi } from 'vitest'
 import { mountEditor, roundTrip } from './helpers/round-trip'
@@ -171,5 +172,86 @@ describe('Einfügen von KI-Antworten', () => {
     expect(md).toContain('Nachher')
     expectStable(md)
     ed.destroy()
+  })
+
+  it('ChatGPT selection with code header and copy button saves a clean python block', () => {
+    const ed = mountEditor('')
+    pasteHTML(ed, read('chatgpt-selection-ui.html'), 'x')
+    const md = ed.getMarkdown()
+    expect(md).toContain('```python\ndef f(x):\n    return x * 2\n```')
+    expect(md).not.toContain('Code kopieren')
+    expect(md).toContain('$x$')
+    expect(md).toContain('$$\nf(x) = x^2\n$$')
+    expect(md).toContain('**O(1)**')
+    expect(md).toMatch(/\| x\s*\| f\(x\)\s*\|/)
+    expect(count(ed, 'codeBlock')).toBe(1)
+    expectStable(md)
+    ed.destroy()
+  })
+
+  it('Claude selection with code header outside the pre has no stray label', () => {
+    const ed = mountEditor('')
+    pasteHTML(ed, read('claude-selection-ui.html'), 'x')
+    const md = ed.getMarkdown()
+    expect(md).toContain('```python\nimport math\nprint(math.hypot(3, 4))  # 5.0\n```')
+    expect(md).not.toMatch(/^python$/m)
+    expect(md).toContain('$c$')
+    expect(md).toContain('$$\nc = \\sqrt{a^2 + b^2}\n$$')
+    expect(md).toContain('2. Wurzel *ziehen*')
+    expectStable(md)
+    ed.destroy()
+  })
+
+  it('Markdown formula followed by a digit still becomes a formula', () => {
+    const ed = mountEditor('')
+    pasteText(ed, '## Wert\n\nEs gilt \\(x\\)2 mal')
+    expect(count(ed, 'inlineMath')).toBe(1)
+    const md = ed.getMarkdown()
+    expect(md).toContain('$$x$$2 mal')
+    expectStable(md)
+    ed.destroy()
+  })
+
+  it('paste inside inline code is verbatim plain text', () => {
+    const ed = mountEditor('Text `ab` hier')
+    ed.commands.setTextSelection(7) // between a and b
+    pasteText(ed, '## \\(x\\) **y**')
+    expect(ed.getMarkdown()).toBe('Text `a## \\(x\\) **y**b` hier')
+    expect(count(ed, 'inlineMath')).toBe(0)
+    ed.destroy()
+  })
+
+  it('HTML paste inside inline code is verbatim plain text', () => {
+    const ed = mountEditor('Text `ab` hier')
+    ed.commands.setTextSelection(7)
+    dispatchPaste(ed, { 'text/html': read('chatgpt-selection.html'), 'text/plain': 'E = mc^2\nzwei' })
+    expect(ed.getMarkdown()).toBe('Text `aE = mc^2 zweib` hier')
+    ed.destroy()
+  })
+
+  it('paste inside inline raw HTML is verbatim plain text', () => {
+    const ed = mountEditor('Text <kbd>ab</kbd> hier')
+    ed.commands.setTextSelection(10) // inside the raw tag text
+    pasteText(ed, '\\(x\\)')
+    expect(count(ed, 'inlineMath')).toBe(0)
+    expect(ed.getMarkdown()).toContain('\\(x\\)')
+    ed.destroy()
+  })
+
+  it('a paste is one undo step', () => {
+    for (const paste of [
+      (ed: Editor) => pasteText(ed, read('claude-copy.md')),
+      (ed: Editor) => pasteHTML(ed, read('chatgpt-selection-ui.html'), 'x')
+    ]) {
+      const ed = mountEditor('Vorher')
+      const before = ed.state.doc
+      ed.view.dispatch(closeHistory(ed.state.tr))
+      ed.commands.setTextSelection(ed.state.doc.content.size - 1)
+      paste(ed)
+      expect(ed.state.doc.eq(before)).toBe(false)
+      ed.commands.undo()
+      expect(ed.state.doc.eq(before)).toBe(true)
+      ed.destroy()
+    }
   })
 })

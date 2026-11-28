@@ -6,9 +6,9 @@ import { describe, expect, it } from 'vitest'
 import {
   choosePasteSource,
   looksLikeMarkdown,
+  cleanPastedHtml,
   mathFromHtml,
-  normalizeMathDelimiters,
-  trimCodeEnd
+  normalizeMathDelimiters
 } from '../src/renderer/src/editor/paste/paste-transform'
 
 const read = (name: string): string => readFileSync(join(__dirname, 'fixtures', 'paste', name), 'utf8').replace(/\r\n/g, '\n')
@@ -30,6 +30,12 @@ describe('normalizeMathDelimiters', () => {
   })
   it('own-line \\[ \\] keeps the indentation and drops blank lines inside', () => {
     expect(normalizeMathDelimiters('- a\n  \\[\n  x\n\n  y\n  \\]')).toBe('- a\n  $$\n  x\n  y\n  $$')
+  })
+  it('a formula followed by a digit or holding a $ uses $$, else stays as written', () => {
+    expect(normalizeMathDelimiters('a \\(x\\)2')).toBe('a $$x$$2')
+    expect(normalizeMathDelimiters('a \\(\\$x\\) b')).toBe('a $\\$x$ b')
+    expect(normalizeMathDelimiters('a \\(x$y\\) b')).toBe('a \\(x$y\\) b')
+    expect(normalizeMathDelimiters('a \\[x$y\\] b')).toBe('a \\[x$y\\] b')
   })
   it('empty or escaped delimiters stay', () => {
     expect(normalizeMathDelimiters('leer \\( \\) und \\\\(x\\\\)')).toBe('leer \\( \\) und \\\\(x\\\\)')
@@ -116,8 +122,48 @@ describe('mathFromHtml', () => {
   })
 })
 
-describe('trimCodeEnd', () => {
-  it('drops the newline before the end of a code block only', () => {
-    expect(trimCodeEnd('<pre><code>a\n\n</code></pre><p>x\n</p>')).toBe('<pre><code>a\n</code></pre><p>x\n</p>')
+describe('cleanPastedHtml', () => {
+  const codeOf = (html: string): { lang: string | null; text: string; pres: number } => {
+    const doc = new DOMParser().parseFromString(cleanPastedHtml(html), 'text/html')
+    const code = doc.querySelector('pre > code')
+    return { lang: code?.getAttribute('class') ?? null, text: code?.textContent ?? '', pres: doc.querySelectorAll('pre').length }
+  }
+  it('ChatGPT code block: header and copy button dropped, language kept', () => {
+    const out = cleanPastedHtml(read('chatgpt-selection-ui.html'))
+    expect(out).toContain('<pre><code class="language-python">def f(x):\n    return x * 2</code></pre>')
+    expect(out).not.toContain('Code kopieren')
+    expect(out).not.toContain('button')
+    expect(out).toContain('data-type="inline-math" data-latex="x"')
+    expect(out).toContain('data-type="block-math" data-latex="f(x) = x^2"')
+  })
+  it('Claude code block: header outside the pre and icon button dropped', () => {
+    const out = cleanPastedHtml(read('claude-selection-ui.html'))
+    expect(out).toContain('<pre><code class="language-python">import math\nprint(math.hypot(3, 4))  # 5.0</code></pre>')
+    expect(out).not.toMatch(/>\s*python\s*</)
+    expect(out).toContain('<table')
+    expect(out).toContain('Seiten messen')
+  })
+  it('language from the header label when the code has no class', () => {
+    expect(codeOf('<pre><div><div>bash</div><button>Copy</button><code>ls -la\n</code></div></pre>')).toEqual({ lang: 'language-bash', text: 'ls -la', pres: 1 })
+  })
+  it('a label that is not the language stays text', () => {
+    const out = cleanPastedHtml('<div>Beispiel<pre><code class="language-js">x\n</code></pre></div>')
+    expect(out).toBe('<div>Beispiel<pre><code class="language-js">x</code></pre></div>')
+  })
+  it('a code block inside a list item keeps the item text', () => {
+    const out = cleanPastedHtml('<ul><li>Schritt<pre><code>a</code></pre></li></ul>')
+    expect(out).toBe('<ul><li>Schritt<pre><code>a</code></pre></li></ul>')
+  })
+  it('plain pre without code and HTML without code or TeX stay as they are', () => {
+    expect(cleanPastedHtml('<pre>a\n</pre>')).toBe('<pre>a\n</pre>')
+    expect(cleanPastedHtml('<p>Kostet $5</p>')).toBe('<p>Kostet $5</p>')
+  })
+  it('code text is set as text, never as markup', () => {
+    const out = cleanPastedHtml('<pre><code>&lt;img src=x onerror=alert(1)&gt;</code></pre>')
+    expect(out).toBe('<pre><code>&lt;img src=x onerror=alert(1)&gt;</code></pre>')
+  })
+  it('the chat fixtures still choose the HTML path', () => {
+    expect(choosePasteSource({ html: read('chatgpt-selection-ui.html'), text: 'x' })).toBe('html')
+    expect(choosePasteSource({ html: read('claude-selection-ui.html'), text: '1. Seiten messen' })).toBe('html')
   })
 })
