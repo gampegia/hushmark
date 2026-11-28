@@ -56,4 +56,12 @@ describe('ConfigStore', () => {
     writeConfig('new', { vaultPath: 'v', capture })
     expect(new ConfigStore(join(dir, 'new'), 'D:/vault').data.capture).toEqual(expected)
   })
+
+  it('ui.recent defaults to [] and keeps only strings', () => {
+    expect(new ConfigStore(join(dir, 'new'), 'D:/v').data.ui.recent).toEqual([])
+    writeConfig('a', { ui: { tabs: [], active: null, expanded: [], sidebarWidth: 260, recent: ['format.bold', 7, 'nav.open'] } })
+    expect(new ConfigStore(join(dir, 'a'), 'D:/v').data.ui.recent).toEqual(['format.bold', 'nav.open'])
+    writeConfig('b', { ui: { recent: 'kaputt' } })
+    expect(new ConfigStore(join(dir, 'b'), 'D:/v').data.ui.recent).toEqual([])
+  })
 })

@@ -33,7 +33,12 @@ export interface Config {
   capture: CaptureConfig
 }
 
-export const DEFAULT_UI: UiState = { tabs: [], active: null, expanded: [], sidebarWidth: 260 }
+export const DEFAULT_UI: UiState = { tabs: [], active: null, expanded: [], sidebarWidth: 260, recent: [] }
+
+/** Only string entries survive, so a broken file cannot crash the load. */
+function strings(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.filter((r): r is string => typeof r === 'string') : []
+}
 
 /** Hand-edited or broken values must not break capture: keep only well-typed fields. */
 function normalizeCapture(raw: unknown): CaptureConfig {
@@ -73,7 +78,7 @@ export class ConfigStore {
     this.data = {
       ...defaults,
       ...loaded,
-      ui: { ...DEFAULT_UI, ...(loaded.ui ?? {}) },
+      ui: { ...DEFAULT_UI, ...(loaded.ui ?? {}), recent: strings(loaded.ui?.recent) },
       capture: normalizeCapture(loaded.capture)
     }
   }

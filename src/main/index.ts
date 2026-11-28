@@ -275,7 +275,7 @@ function registerIpc(): void {
     })
     if (r.canceled || !r.filePaths[0]) return null
     config.data.vaultPath = r.filePaths[0]
-    config.data.ui = { ...DEFAULT_UI }
+    config.data.ui = { ...DEFAULT_UI, recent: config.data.ui.recent ?? [] }
     config.save()
     openVault(r.filePaths[0])
     return vault.root

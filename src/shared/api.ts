@@ -100,6 +100,8 @@ export interface UiState {
   active: string | null
   expanded: string[]
   sidebarWidth: number
+  /** Command palette: command ids, most recent first */
+  recent?: string[]
 }
 
 export interface LinkUpdateResult {
