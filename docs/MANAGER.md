@@ -29,7 +29,7 @@ and `docs/BACKLOG.md`, then continues. Nothing else from older sessions is neede
    - Workspace: `bash <skill>/scripts/sdd-workspace PLAN` gives `.superpowers/sdd/<plan>/` (gitignored). It holds the ledger `progress.md`, `global-constraints.md`, `implementer-rules.md`, `reviewer-rules.md`, `rereview-rules.md`, briefs, reports and review packages. Copy the rule files from the previous plan's structure if useful.
    - Preflight conflict scan before Task 1; rulings into the ledger.
    - Per task: `task-brief PLAN N`, implementer (opus for judgement work, sonnet for docs/e2e/small fixes), `review-package PLAN BASE HEAD`, task reviewer (opus for parser/serializer work, sonnet for small or CSS diffs), fix loop by resuming the same implementer with a `task-N-findings-rR.md` file, scoped re-review.
-   - Ledger lines: `Task N: dispatched / DONE… / review → … / fix round R/5 … / complete …`, `Ruling: <what> — <why> — <cost>`, `Task N: minor (deferred…)`, `note for FINAL REVIEW`.
+   - Ledger lines: `Task N: dispatched / DONE… / review → … / fix round R/5 … / complete …`, `Ruling: <what> - <why> - <cost>`, `Task N: minor (deferred…)`, `note for FINAL REVIEW`.
    - UI work: one design pass (impeccable, emil-design-eng, unslop-ui --surface) after the feature tasks, before the docs task.
    - Final whole-branch review on opus with the ledger's deferred items to triage, one fix wave, one scoped re-review.
    - Back up the ledger to the scratchpad, collect all `Ruling:` lines for the user, delete the workspace.
