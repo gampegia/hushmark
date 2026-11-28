@@ -323,6 +323,28 @@ function markedAtoms(node: JSONContent): JSONContent {
   return out.every((k, i) => k === kids[i]) ? node : { ...node, content: out }
 }
 
+const NESTED_DELIMS: Record<string, string> = { italic: '*', bold: '**' }
+
+/**
+ * `*a *b* c*` (also `Lehrer*innen und *kursiv* und Schüler*innen`, where the Gendersternchen pair)
+ * loads as text that carries the same emphasis twice. The serializer writes a mark once, so the
+ * inner delimiters would get lost. They are written as source text around the inner text instead.
+ */
+function nestedEmphasis(node: JSONContent): JSONContent {
+  const kids = node.content
+  if (!kids) return node
+  const out = kids.flatMap((kid): JSONContent[] => {
+    const marks = (kid.marks ?? []) as MarkJSON[]
+    const twice = kid.type === 'text' ? Object.keys(NESTED_DELIMS).filter((t) => marks.filter((m) => m.type === t).length > 1) : []
+    if (!twice.length) return [nestedEmphasis(kid)]
+    const once = marks.filter((m, i) => marks.findIndex((n) => n.type === m.type) === i)
+    const delim = twice.map((t) => NESTED_DELIMS[t]).join('')
+    const source = (text: string): JSONContent => ({ type: 'text', text, marks: [...once, { type: 'rawHtmlInline' }] })
+    return [source(delim), { ...kid, marks: once }, source([...delim].reverse().join(''))]
+  })
+  return out.length === kids.length && out.every((k, i) => k === kids[i]) ? node : { ...node, content: out }
+}
+
 const installed = new WeakSet<object>()
 
 /** Replaces the editor's text escaping (and HTML entity encoding) with escapeMarkdownText. */
@@ -387,7 +409,7 @@ function installEscaping(editor: Editor): void {
   const serialize = manager.serialize.bind(manager)
   manager.serialize = (input) => {
     const render = (blocks: JSONContent[]): string => manager.serialize({ type: 'doc', content: blocks }).replace(/^\n+|\n+$/g, '')
-    const doc = input && typeof input === 'object' ? markedAtoms(leadingMathItems(input, render)) : input
+    const doc = input && typeof input === 'object' ? nestedEmphasis(markedAtoms(leadingMathItems(input, render))) : input
     const walk = (n: JSONContent): void => {
       for (const kid of n.content ?? []) {
         parents.set(kid, n)

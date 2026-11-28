@@ -169,6 +169,11 @@ const CASES: Record<string, string> = {
   genderStarBeforeBold: 'Mitarbeiter*innen und **fett**',
   genderStarAfterBold: '**fett** und Mitarbeiter*innen',
   genderStarBeforeItalic: 'Mitarbeiter*innen *kursiv*',
+  // Two Gendersternchen pair as one italic around the user's own italic: both stay as written.
+  genderStarsAroundItalic: 'Die Lehrer*innen und *kursiv* und Schüler*innen',
+  nestedItalic: '*a *b* c*',
+  nestedBold: '**a **b** c**',
+  nestedItalicEscapes: '*a *b\\*c* d*',
   starAfterItalic: '*a* b*c',
   starInsideBold: '**x b*c**',
   // ... but stays escaped where it would pair.
