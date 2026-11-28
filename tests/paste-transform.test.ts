@@ -167,3 +167,24 @@ describe('cleanPastedHtml', () => {
     expect(choosePasteSource({ html: read('claude-selection-ui.html'), text: '1. Seiten messen' })).toBe('html')
   })
 })
+
+describe('PR-4-Review', () => {
+  it('% comments are dropped before multi-line TeX is joined (Markdown and HTML)', () => {
+    expect(normalizeMathDelimiters('\\( a + b % sum\n + c \\)')).toBe('$a + b + c$')
+    expect(normalizeMathDelimiters('\\( a \\% b\n + c \\)')).toBe('$a \\% b + c$')
+    expect(normalizeMathDelimiters('\\( a \\\\% b\n + c \\)')).toBe('$a \\\\ + c$')
+    const html = '<p><span class="katex"><annotation encoding="application/x-tex">a + b % sum\n + c</annotation></span></p>'
+    expect(mathFromHtml(html)).toBe('<p><span data-type="inline-math" data-latex="a + b + c"></span></p>')
+  })
+  it('inline TeX that would not read back as a formula stays text', () => {
+    const tex = (t: string, after = ''): string => `<p>A <span class="katex"><annotation encoding="application/x-tex">${t}</annotation></span>${after}</p>`
+    expect(mathFromHtml(tex('a$b'))).toBe('<p>A a$b</p>')
+    expect(mathFromHtml(tex('\\$', '5'))).toBe('<p>A \\$5</p>')
+    expect(mathFromHtml(tex('\\text{a} \\$5', ' B'))).toBe('<p>A <span data-type="inline-math" data-latex="\\text{a} \\$5"></span> B</p>')
+  })
+  it('a pre with several code elements keeps all of them', () => {
+    expect(cleanPastedHtml('<pre><code>l1</code>\n<code>l2</code></pre>')).toBe('<pre><code>l1\nl2</code></pre>')
+    const lang = cleanPastedHtml('<pre><div>js</div><code class="language-js">a</code>\n<code>b\n</code></pre>')
+    expect(lang).toBe('<pre><code class="language-js">a\nb</code></pre>')
+  })
+})

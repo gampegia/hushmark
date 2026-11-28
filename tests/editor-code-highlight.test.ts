@@ -36,6 +36,18 @@ describe('Code colors', () => {
     ed.destroy()
   })
 
+  it('the language tag is matched case-insensitively, the tag itself is kept', () => {
+    const ed = mountEditor('```Python\ndef f(): pass\n```')
+    expect(ed.view.dom.querySelector('pre code .hljs-keyword')?.textContent).toBe('def')
+    expect(ed.getMarkdown().trim()).toBe('```Python\ndef f(): pass\n```')
+    // Also the lookup itself, not only highlight.js's own lower-casing.
+    const registered = vi.spyOn(lowlight, 'registered')
+    ed.commands.setTextSelection(codeStart(ed, 0))
+    ed.commands.insertContentAt(codeStart(ed, 0), 'x = 1\n')
+    expect(registered).toHaveBeenCalledWith('python')
+    ed.destroy()
+  })
+
   it('missing or unknown language stays plain, without auto detection (m14)', () => {
     const auto = vi.spyOn(lowlight, 'highlightAuto')
     const ed = mountEditor('```\nconst a = 1\n```\n\n```mermaid\ngraph TD; A-->B\n```\n\n```plaintext\nif x\n```')

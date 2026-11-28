@@ -291,6 +291,18 @@ await win.press('.note-view.active .tiptap input.math-source', 'Enter')
 await waitForFile(mathFile, (t) => t.includes('$y^3$'))
 check(readFileSync(mathFile, 'utf8').includes('Fläche $y^3$ fertig'), 'Bearbeitete Formel gespeichert')
 check((await win.locator('.note-view.active .tiptap input.math-source').count()) === 0, 'Enter schliesst den Quelltext')
+// A formula with an escaped dollar saves, and opening it again then Enter closes it unchanged.
+await win.click('.note-view.active .tiptap .math-inline')
+await win.waitForSelector('.note-view.active .tiptap input.math-source')
+await win.fill('.note-view.active .tiptap input.math-source', '\\$5')
+await win.press('.note-view.active .tiptap input.math-source', 'Enter')
+await waitForFile(mathFile, (t) => t.includes('$\\$5$'))
+check(readFileSync(mathFile, 'utf8').includes('Fläche $\\$5$ fertig'), 'Formel mit \\$ gespeichert')
+await win.click('.note-view.active .tiptap .math-inline')
+await win.waitForSelector('.note-view.active .tiptap input.math-source')
+await win.press('.note-view.active .tiptap input.math-source', 'Enter')
+check((await win.locator('.note-view.active .tiptap input.math-source').count()) === 0, 'Unveränderte Formel mit \\$ schliesst mit Enter')
+check(readFileSync(mathFile, 'utf8').includes('Fläche $\\$5$ fertig'), 'Unveränderte Formel mit \\$ bleibt in der Datei gleich')
 
 // ---------- 7e. KI-Antwort einfügen (Auswahl aus ChatGPT mit KaTeX) ----------
 await win.click('#new-note')

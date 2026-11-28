@@ -48,8 +48,10 @@ interface HastNode {
 
 /** Inline decorations for one block; none when the language is missing or not registered (m14). */
 function blockDecorations(node: PMNode, pos: number): Decoration[] {
-  const language: unknown = node.attrs.language
-  if (typeof language !== 'string' || !language || !lowlight.registered(language)) return []
+  const tag: unknown = node.attrs.language
+  // ```Python colors like ```python; the saved tag stays as written.
+  const language = typeof tag === 'string' ? tag.toLowerCase() : ''
+  if (!language || !lowlight.registered(language)) return []
   const decos: Decoration[] = []
   let from = pos + 1
   const walk = (nodes: HastNode[], classes: string[]): void => {

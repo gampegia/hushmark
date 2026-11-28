@@ -254,4 +254,18 @@ describe('Einfügen von KI-Antworten', () => {
       ed.destroy()
     }
   })
+
+  it('HTML inline TeX with an escaped or a bare $ saves and reloads the same', () => {
+    const ann = (t: string): string => `<span class="katex"><annotation encoding="application/x-tex">${t}</annotation></span>`
+    const ed = mountEditor('')
+    pasteHTML(ed, `<p>Preis ${ann('\\text{a} \\$5')} und ${ann('a$b')} und ${ann('\\$')}5 Ende</p>`, 'x')
+    expect(count(ed, 'inlineMath')).toBe(1)
+    const md = ed.getMarkdown()
+    expect(md).toContain('$\\text{a} \\$5$')
+    const again = mountEditor(md)
+    expect(again.getJSON()).toEqual(ed.getJSON())
+    again.destroy()
+    expectStable(md)
+    ed.destroy()
+  })
 })

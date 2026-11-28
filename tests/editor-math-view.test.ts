@@ -358,3 +358,57 @@ describe('Formelansicht: Review-Runde 1', () => {
     ed.destroy()
   })
 })
+
+describe('Formelansicht: PR-4-Review', () => {
+  const field = (ed: Editor) => ed.view.dom.querySelector<HTMLInputElement>('input.math-source')
+
+  it('an unchanged formula with an escaped dollar closes on Enter, file unchanged', () => {
+    const ed = mountEditor('Kosten $\\$5$')
+    const input = openInline(ed)
+    expect(input.value).toBe('\\$5')
+    key(input, 'Enter')
+    expect(field(ed)).toBeNull()
+    expect(input.classList.contains('math-invalid')).toBe(false)
+    expect(ed.getMarkdown()).toBe('Kosten $\\$5$')
+    ed.destroy()
+  })
+
+  it('an edit to an escaped dollar saves and reloads as math', () => {
+    const ed = mountEditor('Kosten $\\$5$')
+    const input = openInline(ed)
+    input.value = '\\$6'
+    key(input, 'Enter')
+    expect(field(ed)).toBeNull()
+    const md = ed.getMarkdown()
+    expect(md).toBe('Kosten $\\$6$')
+    const again = mountEditor(md)
+    expect(again.state.doc.nodeAt(posOf(again, 'inlineMath'))!.attrs.latex).toBe('\\$6')
+    again.destroy()
+    ed.destroy()
+  })
+
+  it('an unescaped $ is still refused', () => {
+    const ed = mountEditor('Kosten $\\$5$')
+    const input = openInline(ed)
+    input.value = '\\$5 $'
+    key(input, 'Enter')
+    expect(field(ed)).toBe(input)
+    expect(input.classList.contains('math-invalid')).toBe(true)
+    expect(ed.getMarkdown()).toBe('Kosten $\\$5$')
+    ed.destroy()
+  })
+
+  it('a multi-line paste into the inline field drops % comments before joining', () => {
+    const ed = mountEditor('A $x$ B')
+    const input = openInline(ed)
+    input.value = ''
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', { value: { getData: (t: string) => (t === 'text/plain' ? 'a + b % sum\n + c' : '') } })
+    input.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(input.value).toBe('a + b + c')
+    key(input, 'Enter')
+    expect(ed.getMarkdown()).toBe('A $a + b + c$ B')
+    ed.destroy()
+  })
+})

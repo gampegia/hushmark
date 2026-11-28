@@ -50,4 +50,20 @@ describe('flushSync', () => {
     expect(fakeApi.saveNoteSync.mock.calls[0][0].body).toContain('$y^2$')
     expect(tab.dirty).toBe(false)
   })
+
+  it('keeps an invalid typed source as text after the formula', async () => {
+    const tab = (await tabs.open('P/F.md'))!
+    let pos = -1
+    tab.editor.state.doc.descendants((n, p) => {
+      if (pos < 0 && n.type.name === 'inlineMath') pos = p
+    })
+    tab.editor.commands.setNodeSelection(pos)
+    const field = tab.editor.view.dom.querySelector<HTMLInputElement>('input.math-source')!
+    field.value = 'a$b'
+    field.dispatchEvent(new Event('input'))
+    tabs.flushSync()
+    expect(fakeApi.saveNoteSync).toHaveBeenCalledTimes(1)
+    expect(fakeApi.saveNoteSync.mock.calls[0][0].body).toMatch(/^A \$x\$ a\\?\$b B$/)
+    expect(tab.editor.view.dom.querySelector('input.math-source')).toBeNull()
+  })
 })

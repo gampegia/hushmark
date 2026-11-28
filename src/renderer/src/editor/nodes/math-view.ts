@@ -3,14 +3,22 @@
 // never per keystroke elsewhere in the document.
 import type { NodeViewRenderer } from '@tiptap/core'
 import { isHistoryTransaction } from '@tiptap/pm/history'
+import { Mark } from '@tiptap/pm/model'
 import { Plugin, PluginKey, Selection, type Transaction } from '@tiptap/pm/state'
 import type { Decoration } from '@tiptap/pm/view'
 import katex from 'katex'
+import { inlineMathReadsBack, joinTexLines } from '../syntax/math-scan'
 
 /** Spec key of the node decoration that shows an inline `$$x$$` alone in its paragraph as a block. */
 export const MATH_DISPLAY = 'mathDisplay'
 
-const INVALID_DOLLAR = 'Ein $ ist in einer Formel nicht erlaubt.'
+const INVALID_DOLLAR = 'Ein $ braucht in einer Formel ein \\ davor.'
+const INVALID_HERE = 'So lässt sich die Formel an dieser Stelle nicht speichern.'
+// A `$` with an even number of backslashes before it.
+const UNESCAPED_DOLLAR = /(^|[^\\])(\\\\)*\$/
+
+/** Event a caller dispatches on an open formula field to save it now (window close). */
+export const MATH_FLUSH = 'math-flush'
 const INVALID_BLOCK = 'Leere Zeilen und Zeilen nur mit $$ sind in einer Formel nicht erlaubt.'
 
 // Keys a field handles itself with Ctrl/Cmd; any other Ctrl/Cmd shortcut is meant for the app.
@@ -32,11 +40,15 @@ export function mathHistoryPlugin(): Plugin<boolean> {
 const isDisplay = (decorations: readonly Decoration[]): boolean =>
   decorations.some((d) => (d.spec as Record<string, unknown>)[MATH_DISPLAY] === true)
 
-/** Source as it will be saved, or an error message when it would not load back as a formula. */
-function prepare(raw: string, block: boolean): { latex: string } | { error: string } {
+/**
+ * Source as it will be saved, or an error message when it would not load back as a formula.
+ * Inline: `delim` is the formula's own delimiter, `next` the character after it in the document.
+ */
+function prepare(raw: string, block: boolean, delim: '$' | '$$', next: string): { latex: string } | { error: string } {
   if (!block) {
-    const latex = raw.replace(/\s*[\r\n]+\s*/g, ' ').trim()
-    return latex.includes('$') ? { error: INVALID_DOLLAR } : { latex }
+    const latex = joinTexLines(raw)
+    if (latex === '' || inlineMathReadsBack(latex, next, delim)) return { latex }
+    return { error: UNESCAPED_DOLLAR.test(latex) ? INVALID_DOLLAR : INVALID_HERE }
   }
   const lines = raw.replace(/\r\n?/g, '\n').split('\n')
   while (lines.length && lines[0].trim() === '') lines.shift()
@@ -93,18 +105,47 @@ export function createMathView(display: boolean): NodeViewRenderer {
       editor.view.focus()
     }
 
-    /** Saves the field's source. Refused sources keep the field open, marked invalid. */
-    function commit(side: -1 | 1 | 0): void {
+    /** Output character right after this inline formula, as far as it is known here. */
+    function nextChar(pos: number | undefined): string {
+      if (pos === undefined) return ''
+      const after = editor.state.doc.resolve(pos + current.nodeSize).nodeAfter
+      // Text with other marks: a closing delimiter sits in between.
+      return after?.isText && Mark.sameSet(after.marks, current.marks) ? (after.text ?? '')[0] ?? '' : ''
+    }
+
+    /** Puts a refused source into the document as text right after the formula, then closes. */
+    function keepAsText(el: HTMLInputElement | HTMLTextAreaElement, pos: number | undefined): void {
+      source = null
+      el.remove()
+      dom.classList.remove('math-editing')
+      if (pos === undefined) return
+      const { state } = editor.view
+      const at = pos + current.nodeSize
+      if (!display) return editor.view.dispatch(state.tr.insertText(` ${el.value.trim()}`, at))
+      const { paragraph } = state.schema.nodes
+      const lines = el.value.split(/\r?\n/).filter((l) => l.trim() !== '')
+      editor.view.dispatch(state.tr.insert(at, lines.map((l) => paragraph.create(null, state.schema.text(l)))))
+    }
+
+    /**
+     * Saves the field's source. Refused sources keep the field open, marked invalid; with `keep`
+     * (window close) they go into the document as text instead, so nothing typed is lost.
+     */
+    function commit(side: -1 | 1 | 0, keep = false): void {
       const el = source
       if (!el) return
-      const result = prepare(el.value, display)
+      // An unchanged source always closes, even one that would be refused now.
+      if (el.value === current.attrs.latex) return close(side)
+      const pos = getPos()
+      const delim = current.attrs.delim === '$$' ? '$$' : '$'
+      const result = prepare(el.value, display, delim, display ? '' : nextChar(pos))
       if ('error' in result) {
+        if (keep) return keepAsText(el, pos)
         el.classList.add('math-invalid')
         el.setAttribute('aria-invalid', 'true')
         el.title = result.error
         return
       }
-      const pos = getPos()
       const { latex } = result
       if (pos === undefined || latex === current.attrs.latex) return close(side)
       source = null
@@ -181,6 +222,20 @@ export function createMathView(display: boolean): NodeViewRenderer {
       el.addEventListener('blur', () => {
         if (source === el) commit(0)
       })
+      el.addEventListener(MATH_FLUSH, () => {
+        if (source === el) commit(0, true)
+      })
+      // An input field drops line breaks itself, so a `%` comment would swallow the pasted lines
+      // after it: multi-line text is joined like the paste of a whole formula.
+      if (el instanceof HTMLInputElement) {
+        el.addEventListener('paste', (e) => {
+          const text = (e as ClipboardEvent).clipboardData?.getData('text/plain') ?? ''
+          if (!/[\r\n]/.test(text)) return
+          e.preventDefault()
+          el.setRangeText(joinTexLines(text), el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length, 'end')
+          onInput()
+        })
+      }
       source = el
       onInput()
       dom.classList.add('math-editing')

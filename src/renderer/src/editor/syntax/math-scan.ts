@@ -68,6 +68,33 @@ export function scanBlockMath(src: string): BlockMathMatch | null {
   return null
 }
 
+// A `%` with an even number of backslashes before it starts a TeX comment up to the line end.
+const TEX_COMMENT = /(^|[^\\])((?:\\\\)*)%.*$/
+
+/**
+ * Multi-line TeX as one line: comments on all but the last line dropped (joined, they would
+ * swallow the lines after them), lines trimmed, blank ones dropped, joined by a space.
+ */
+export function joinTexLines(tex: string): string {
+  const lines = tex.split(/\r\n?|\n/)
+  return lines
+    .map((l, i) => (i < lines.length - 1 ? l.replace(TEX_COMMENT, '$1$2') : l).trim())
+    .filter((l) => l !== '')
+    .join(' ')
+}
+
+/**
+ * True when an inline formula with `latex` saves and reads back as itself before `next` (the
+ * character after it, `''` at the end): written with its own `delim`, or for `$` with the `$$`
+ * fallback the serializer uses.
+ */
+export function inlineMathReadsBack(latex: string, next = '', delim: '$' | '$$' = '$'): boolean {
+  return (delim === '$$' ? ['$$'] : ['$', '$$']).some((d) => {
+    const raw = d + latex + d
+    return scanInlineMath(raw + next, '')?.raw === raw
+  })
+}
+
 /** Input rule candidate: a `$…$` run ending at the cursor. scanInlineMath decides (preflight m6). */
 export const INLINE_MATH_INPUT = /\$[^$\n]+\$$/
 

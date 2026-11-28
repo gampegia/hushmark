@@ -2,7 +2,7 @@
 // HTML from a selection carries KaTeX with the TeX source in an <annotation>; Markdown from a
 // copy button writes formulas as `\( \)` and `\[ \]`. Both end up as the math nodes of Task 6.
 
-import { scanInlineMath } from '../syntax/math-scan'
+import { inlineMathReadsBack, joinTexLines, scanInlineMath } from '../syntax/math-scan'
 
 export type PasteSource = 'html' | 'markdown' | 'default'
 
@@ -46,8 +46,8 @@ function outsideCode(md: string, fn: (s: string) => string): string {
   return out.join('\n')
 }
 
-/** One-line TeX: all outer whitespace trimmed, newlines become spaces. */
-const oneLine = (tex: string): string => tex.replace(/\s*\n\s*/g, ' ').trim()
+/** One-line TeX: all outer whitespace trimmed, newlines become spaces, `%` comments before them dropped. */
+const oneLine = joinTexLines
 
 /**
  * `$tex$` (or `$$tex$$` with `wide`) when that reloads as the same formula in front of `after`;
@@ -150,9 +150,18 @@ function mathInDoc(doc: Document): void {
       div.setAttribute('data-latex', latex)
       placeBlock(container, div)
     } else {
+      const latex = oneLine(tex)
+      // Same check as the Markdown path: a formula that would not read back after a save
+      // (a bare `$`, a `\$` before a digit) stays as its TeX source in plain text.
+      const after = container.nextSibling
+      const next = after?.nodeType === 3 ? (after.textContent ?? '')[0] ?? '' : ''
+      if (!inlineMathReadsBack(latex, next)) {
+        container.replaceWith(doc.createTextNode(tex.replace(/\s+/g, ' ').trim()))
+        continue
+      }
       const span = doc.createElement('span')
       span.setAttribute('data-type', 'inline-math')
-      span.setAttribute('data-latex', oneLine(tex))
+      span.setAttribute('data-latex', latex)
       container.replaceWith(span)
     }
   }
@@ -160,19 +169,42 @@ function mathInDoc(doc: Document): void {
 
 const LABEL = /^[A-Za-z][\w+#.-]{0,19}$/
 
-/**
- * Text of `el` outside `code` and outside buttons, read as a code-block header: '' (none), the
- * language label (one word, repeated at most), or null when it is real content.
- */
-function headerLabel(el: Element, code: Element): string | null {
-  const words: string[] = []
+/** Text nodes of `el` in document order. */
+function textNodes(el: Element): Node[] {
+  const out: Node[] = []
   const walker = el.ownerDocument.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */)
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (code.contains(n) || n.parentElement?.closest('button')) continue
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) out.push(n)
+  return out
+}
+
+/**
+ * Text of `el` outside the code body and outside buttons, read as a code-block header: '' (none),
+ * the language label (one word, repeated at most), or null when it is real content.
+ */
+function headerLabel(el: Element, inBody: (n: Node) => boolean): string | null {
+  const words: string[] = []
+  for (const n of textNodes(el)) {
+    if (inBody(n) || n.parentElement?.closest('button')) continue
     words.push(...(n.textContent ?? '').split(/\s+/).filter(Boolean))
   }
   if (!words.length) return ''
   return words.every((w) => w === words[0]) && LABEL.test(words[0]) ? words[0] : null
+}
+
+const FOLLOWING = 4 // Node.DOCUMENT_POSITION_FOLLOWING
+const PRECEDING = 2 // Node.DOCUMENT_POSITION_PRECEDING
+
+/**
+ * Code body of a `<pre>`: its `<code>` elements and, with several, everything between the first
+ * and the last one (the newlines that separate per-line code elements).
+ */
+function codeBody(codes: Element[]): (n: Node) => boolean {
+  const first = codes[0]
+  const last = codes[codes.length - 1]
+  return (n) =>
+    first.contains(n) ||
+    last.contains(n) ||
+    ((first.compareDocumentPosition(n) & FOLLOWING) !== 0 && (last.compareDocumentPosition(n) & PRECEDING) !== 0)
 }
 
 /**
@@ -182,15 +214,16 @@ function headerLabel(el: Element, code: Element): string | null {
  */
 function codeInDoc(doc: Document): void {
   for (const pre of Array.from(doc.querySelectorAll('pre'))) {
-    const code = pre.querySelector('code')
-    if (!code || !pre.isConnected) continue
-    const classLang = /(?:^|\s)language-([\w+#.-]+)/.exec(code.getAttribute('class') ?? '')?.[1]
+    const codes = Array.from(pre.querySelectorAll('code'))
+    if (!codes.length || !pre.isConnected) continue
+    const inBody = codeBody(codes)
+    const classLang = codes.map((c) => /(?:^|\s)language-([\w+#.-]+)/.exec(c.getAttribute('class') ?? '')?.[1]).find(Boolean)
     const fits = (label: string | null): label is string => label !== null && (!label || !classLang || label.toLowerCase() === classLang.toLowerCase())
-    let label = headerLabel(pre, code)
+    let label = headerLabel(pre, inBody)
     if (!fits(label)) label = '' // text inside a pre beside the code: keep the code only
     let wrap: Element = pre
     for (let up = pre.parentElement; up?.tagName === 'DIV' && up.querySelectorAll('pre').length === 1; up = up.parentElement) {
-      const l = headerLabel(up, code)
+      const l = headerLabel(up, inBody)
       if (!fits(l) || (l && label && l !== label)) break
       label ||= l
       wrap = up
@@ -199,7 +232,11 @@ function codeInDoc(doc: Document): void {
     const inner = clean.appendChild(doc.createElement('code'))
     const lang = classLang ?? label
     if (lang) inner.setAttribute('class', `language-${lang}`)
-    inner.textContent = (code.textContent ?? '').replace(/\r?\n$/, '')
+    const text = textNodes(pre)
+      .filter((n) => inBody(n) && (codes.some((c) => c.contains(n)) || !n.parentElement?.closest('button')))
+      .map((n) => n.textContent ?? '')
+      .join('')
+    inner.textContent = text.replace(/\r?\n$/, '')
     wrap.replaceWith(clean)
   }
 }
