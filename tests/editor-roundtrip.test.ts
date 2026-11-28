@@ -284,7 +284,11 @@ const CASES: Record<string, string> = {
   escapedDouble: '\\$\\$x\\$\\$',
   dollarSpaces: 'A $x $ B und $ y$ C',
   dollarDigit: 'Der Wert $x$5 bleibt Text.',
-  dollarEmptyBlock: '$$\n$$'
+  dollarEmptyBlock: '$$\n$$',
+  // Task 9: code blocks are CodeBlockLowlight now; fences and languages stay as written.
+  codeLangs: '```python\ndef f(x):\n    return x * 2\n```\n\n```ts\nconst a: number = 1\n```',
+  codeUnknownLang: '```mermaid\ngraph TD; A-->B\n```',
+  codeNoLang: '```\nplain\n```'
 }
 
 // Erlaubte Normalisierung: <url> wird zur nackten URL.

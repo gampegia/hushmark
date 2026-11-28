@@ -296,6 +296,20 @@ const pasted = pasteFile ? readFileSync(pasteFile, 'utf8') : ''
 check(pasted.includes('$E = mc^2$') && pasted.includes('$$\n\\int_0^1 x\\,dx = \\frac{1}{2}\n$$'), 'Eingefügte Formeln als $ und $$ gespeichert')
 check(pasted.includes('```python') && pasted.includes('**Joule**') && !pasted.includes('katex'), 'Code, Fett und Tabelle ohne KaTeX-Reste gespeichert')
 check((await win.locator('.note-view.active .tiptap .math-render .katex').count()) === 3, 'Eingefügte Formeln mit KaTeX dargestellt')
+const codeColors = await win.evaluate(() => {
+  const kw = document.querySelector('.note-view.active .tiptap pre code [class*="hljs-"]')
+  if (!kw) return null
+  const probe = document.createElement('span')
+  probe.style.color = getComputedStyle(document.documentElement).getPropertyValue('--code-keyword')
+  document.body.append(probe)
+  const tokenColors = ['keyword', 'function', 'type', 'attr', 'string', 'number', 'comment', 'meta'].map((t) => {
+    probe.style.color = `var(--code-${t})`
+    return getComputedStyle(probe).color
+  })
+  probe.remove()
+  return { color: getComputedStyle(kw).color, tokenColors }
+})
+check(!!codeColors && codeColors.tokenColors.includes(codeColors.color), 'Python-Codeblock zeigt Syntaxfarben aus den Tokens')
 await win.screenshot({ path: join(shots, '5g-einfuegen.png') })
 
 // ---------- 9. Schnell erfassen ----------

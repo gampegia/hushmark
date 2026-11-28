@@ -18,6 +18,7 @@ import { dumpListMove } from './dump-move'
 import { aiPaste } from './nodes/ai-paste'
 import { markdownSafety } from './nodes/markdown-safety'
 import { Callout, CalloutTitle, QuoteBlockquote } from './nodes/callout'
+import { createCodeBlock } from './nodes/code-highlight'
 import { FootnoteDef, FootnoteGroup, FootnoteLiteral, FootnoteRef } from './nodes/footnotes'
 import { KeptEscape, MathBlock, MathInline, TexSource } from './nodes/math'
 import { NumericOrderedList } from './nodes/ordered-list'
@@ -200,9 +201,11 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
       strike: false, // markdownSafety: strike only on ~~
       document: false, // TightDocument
       blockquote: false, // QuoteBlockquote
-      orderedList: false // NumericOrderedList
+      orderedList: false, // NumericOrderedList
+      codeBlock: false // createCodeBlock (syntax colors)
     }),
     TightDocument,
+    createCodeBlock(),
     NumericOrderedList,
     QuoteBlockquote,
     Callout,

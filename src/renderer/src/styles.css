@@ -17,6 +17,15 @@
   --danger-hover: #b8364d;
   --highlight: #fff3a3;
   --code-bg: #f3f4f6;
+  /* Code colors: calm, blue family next to --accent, all >= 4.5:1 on --code-bg */
+  --code-keyword: #3559a8;
+  --code-function: #2e4c8a;
+  --code-type: #2f6680;
+  --code-attr: #4d5f99;
+  --code-string: #42705c;
+  --code-number: #8a5a2b;
+  --code-comment: #6b6f76;
+  --code-meta: #6e6a86;
   --raw-bg: #f6f6f8;
   --raw-text: #7a7e86;
   --math-error: #b4475a;
@@ -242,6 +251,15 @@ kbd {
 .tiptap code { font-family: var(--font-mono); font-size: 0.88em; background: var(--code-bg); padding: 2px 5px; border-radius: 4px; }
 .tiptap pre { background: var(--code-bg); border-radius: var(--radius); padding: 12px 16px; overflow-x: auto; }
 .tiptap pre code { background: none; padding: 0; font-size: 13px; line-height: 1.55; }
+/* Syntax colors (lowlight classes); unknown languages stay plain */
+.tiptap pre .hljs-keyword, .tiptap pre .hljs-built_in, .tiptap pre .hljs-tag, .tiptap pre .hljs-name { color: var(--code-keyword); }
+.tiptap pre .hljs-title, .tiptap pre .hljs-title.function_ { color: var(--code-function); }
+.tiptap pre .hljs-type, .tiptap pre .hljs-class, .tiptap pre .hljs-title.class_ { color: var(--code-type); }
+.tiptap pre .hljs-attr, .tiptap pre .hljs-attribute { color: var(--code-attr); }
+.tiptap pre .hljs-string, .tiptap pre .hljs-regexp, .tiptap pre .hljs-addition { color: var(--code-string); }
+.tiptap pre .hljs-number, .tiptap pre .hljs-literal, .tiptap pre .hljs-deletion { color: var(--code-number); }
+.tiptap pre .hljs-comment { color: var(--code-comment); }
+.tiptap pre .hljs-meta { color: var(--code-meta); }
 /* Raw HTML: shown as muted source text, never rendered (final look: design pass) */
 .tiptap pre.raw-block { background: var(--raw-bg); color: var(--raw-text); padding: 8px 12px; white-space: pre-wrap; }
 .tiptap pre.raw-block code { font-size: 12px; }
