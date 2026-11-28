@@ -258,29 +258,41 @@ function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JS
 }
 
 /**
- * A list item that starts with a block formula (`- $$` / `  x` / `  $$`) or a fence loads as an empty
- * paragraph plus the block, which the stock list item would save as `- ` and a blank first
- * line. Such items save the block as the item's first lines again (verbatim, not escaped).
+ * A list item that starts with a block (`- $$` / `  x` / `  $$`, a fence, raw HTML, a callout or
+ * quote, a nested list …) loads as an empty paragraph plus the block, which the stock list item
+ * would save as `- ` and the block on the next line; the next save then reads `- ` as text
+ * (`\- `). Such items save the block as the item's first lines again (verbatim, not escaped).
+ * `render` saves one block on its own as Markdown.
  */
-function leadingMathItems(node: JSONContent, width = 2): JSONContent {
+function leadingMathItems(node: JSONContent, render: (blocks: JSONContent[]) => string, width = 2): JSONContent {
   const kids = node.content
   if (!kids) return node
   // Indent of an item's continuation lines: the marker width (`- ` 2, `1. ` 3, `10. ` 4).
   const start = Number(node.attrs?.start ?? 1)
-  let out = kids.map((kid, i) => leadingMathItems(kid, node.type === 'orderedList' ? String(start + i).length + 2 : 2))
+  let out = kids.map((kid, i) => leadingMathItems(kid, render, node.type === 'orderedList' ? String(start + i).length + 2 : 2))
   const [first, second] = out
-  if (node.type === 'listItem' && first?.type === 'paragraph' && !first.content?.length) {
-    let raw: string | undefined
-    if (second?.type === 'blockMath') raw = `$$\n${String(second.attrs?.latex ?? '')}\n$$`
-    // Same for a fence (`1. ```` / `   x` / `   ````): it must keep the item indent.
-    if (second?.type === 'codeBlock') {
+  if (node.type === 'listItem' && first?.type === 'paragraph' && !first.content?.length && second && second.type !== 'paragraph') {
+    const pad = (lines: string[]): string => lines.map((line, i) => (i && line ? ' '.repeat(width) + line : line)).join('\n')
+    let raw: string
+    let used = 2
+    // Block formula lines stay unindented, as before (like stock item text, see NORMALISED).
+    if (second.type === 'blockMath') raw = `$$\n${String(second.attrs?.latex ?? '')}\n$$`
+    // A fence (`1. ```` / `   x` / `   ````) must keep the item indent.
+    else if (second.type === 'codeBlock') {
       const code = (second.content ?? []).map((c) => c.text ?? '').join('')
       const ticks = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)))
-      const pad = ' '.repeat(width)
-      const body = [...code.split('\n'), ticks].map((line) => (line ? pad + line : line)).join('\n')
-      raw = `${ticks}${String(second.attrs?.language ?? '')}\n${body}`
+      raw = pad([`${ticks}${String(second.attrs?.language ?? '')}`, ...code.split('\n'), ticks])
+    } else {
+      // Any other block: its own Markdown, continuation lines indented by the marker width.
+      // Blank lines stay blank (no whitespace-only line inside a raw HTML block).
+      const alone = render([second])
+      // A paragraph the file had right under a raw HTML block (`- <!-- c -->` / `  text`) stays
+      // right under it: the item would put a blank line before a paragraph.
+      const both = out[2]?.type === 'paragraph' ? render([second, out[2]]) : ''
+      used = both.startsWith(alone + '\n') && !both.startsWith(alone + '\n\n') ? 3 : 2
+      raw = pad((used === 3 ? both : alone).split('\n'))
     }
-    if (raw !== undefined) out = [{ type: 'paragraph', content: [{ type: 'text', text: raw, marks: [{ type: 'rawHtmlInline' }] }] }, ...out.slice(2)]
+    out = [{ type: 'paragraph', content: [{ type: 'text', text: raw, marks: [{ type: 'rawHtmlInline' }] }] }, ...out.slice(used)]
   }
   return out.every((k, i) => k === kids[i]) && out.length === kids.length ? node : { ...node, content: out }
 }
@@ -374,7 +386,8 @@ function installEscaping(editor: Editor): void {
 
   const serialize = manager.serialize.bind(manager)
   manager.serialize = (input) => {
-    const doc = input && typeof input === 'object' ? markedAtoms(leadingMathItems(input)) : input
+    const render = (blocks: JSONContent[]): string => manager.serialize({ type: 'doc', content: blocks }).replace(/^\n+|\n+$/g, '')
+    const doc = input && typeof input === 'object' ? markedAtoms(leadingMathItems(input, render)) : input
     const walk = (n: JSONContent): void => {
       for (const kid of n.content ?? []) {
         parents.set(kid, n)

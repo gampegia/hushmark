@@ -11,9 +11,9 @@ type Tokenizer = { tokenize: (src: string, tokens: MarkdownToken[], lexer: unkno
 
 const NUMERIC_ITEM = /^ {0,3}\d{1,9}[.)][ \t]/
 const ITEM_LINE = /^ *\d{1,9}[.)](?:[ \t]+(.*))?$/
-// Item text that marked would read as a checkbox or a block. `$$` and fences are fine
+// Item text that marked would read as a checkbox or a block. `$$`, fences and raw HTML are fine
 // (see leadingMathItems in markdown-safety.ts).
-const RISKY_START = /^(?:\[[ xX]\](?:[ \t]|$)|#{1,6}(?:[ \t]|$)|([-*_])[ \t]*(?:\1[ \t]*){2,}$|>|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|<)/
+const RISKY_START = /^(?:\[[ xX]\](?:[ \t]|$)|#{1,6}(?:[ \t]|$)|([-*_])[ \t]*(?:\1[ \t]*){2,}$|>|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$))/
 const stock = OrderedList.config.markdownTokenizer as unknown as Tokenizer
 
 /** True when an item of the list at the start of `src` starts with a checkbox or a block. */

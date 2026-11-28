@@ -253,6 +253,19 @@ const CASES: Record<string, string> = {
   olFirstFenceLang: '1. ```js\n   const a = 1\n\n   b()\n   ```\n2. weiter',
   olWideFirstFence: '9. a\n10. ```\n    x\n    ```',
   bulletFirstFence: '- ```\n  x\n  ```',
+  // An item that starts with another block (raw HTML, callout, quote, nested list) keeps it after
+  // the marker, continuation lines indented by the marker width, blank lines blank, on every save.
+  itemFirstDetails: '- <details>\n  <summary>x</summary>\n\n  text\n  </details>\n- b',
+  itemFirstHtmlLine: '- <div>x</div>\n- b',
+  itemFirstComment: '- <!-- c -->\n  text',
+  itemFirstQuoteThenText: '- > q\n\n  text',
+  itemFirstQuoteThenList: '- > q\n  - sub',
+  itemFirstCallout: '- > [!NOTE] T\n  > body',
+  itemFirstQuote: '- > q',
+  itemFirstQuoteThenItem: '- > q\n  > r\n- b',
+  itemFirstNestedList: '- - a\n- b',
+  itemFirstOrderedDetails: '1. <details>\n   <summary>x</summary>\n\n   text\n   </details>\n2. b',
+  itemFirstOrderedHtmlWide: '9. a\n10. <div>x</div>',
   // A mark or link around a formula stays.
   mathBold: 'Fett **$x = 3$** hier',
   mathInBold: '**Formel $x$ gilt**',
@@ -323,6 +336,10 @@ const NORMALISED: Record<string, [string, string]> = {
   // Same as stock list items and quotes (`- a\n\n  > q`): the blank line before a block formula
   // inside a list item is dropped, a tight one inside a quote gets a `>` line.
   mathBlockLooseInItem: ['- a\n\n  $$\n  x\n  $$', '- a\n  $$\n  x\n  $$'],
+  // Same for text after a raw HTML block that starts an item (marked reads the text as item text).
+  itemFirstCommentLooseText: ['- <!-- c -->\n\n  text', '- <!-- c -->\n  text'],
+  // A table that starts an item stays in it (table padding is an accepted normalisation).
+  itemFirstTable: ['- | a |\n  | - |\n  | 1 |', '- | a   |\n  | --- |\n  | 1   |'],
   // Like stock item text (`- a\n  c` → `- a\nc`): the first lines of an item lose their indent.
   mathBlockFirstInItemIndented: ['- $$\n  x\n  $$', '- $$\nx\n$$'],
   // Ordered items behave like bullet items (ruling 5 for loose items), with marker-width indent.
@@ -395,7 +412,7 @@ describe('Markdown Round-Trip', () => {
 
   it('list items with formulas and fences stay the same over three saves', () => {
     const lists = [...Object.entries(CASES), ...Object.entries(NORMALISED).map(([k, [md]]) => [k, md] as const)]
-      .filter(([name]) => /^(ol|mathBlock)/.test(name))
+      .filter(([name]) => /^(ol|mathBlock|itemFirst)/.test(name))
       .map(([, md]) => md)
     expect(lists.length).toBeGreaterThan(8)
     for (const md of lists) {
