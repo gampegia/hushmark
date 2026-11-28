@@ -7,7 +7,6 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 
 | # | Item | Status | Branch | Spec / plan |
 |---|---|---|---|---|
-| L3 | Command palette (`Ctrl+Shift+P`) | review | `feature/command-palette` | [spec](superpowers/specs/2026-11-28-command-palette-design.md) / [plan](superpowers/plans/2026-11-28-command-palette.md) |
 
 ## Next (requested by the user)
 
@@ -21,6 +20,7 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 | F1 | Note links | [#2](https://github.com/gampegia/hushmark/pull/2) |
 | F2 | Quick capture / dump lists | [#3](https://github.com/gampegia/hushmark/pull/3) |
 | F3 | Markdown rendering: formulas, AI paste, code colors, callouts, footnotes, no damage on save | [#4](https://github.com/gampegia/hushmark/pull/4) |
+| L3 | Command palette (`Ctrl+Shift+P`) | [#6](https://github.com/gampegia/hushmark/pull/6) |
 
 ## Later (agreed ideas)
 
