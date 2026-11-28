@@ -43,8 +43,9 @@ normalisation for a lost character.
    - Inside link text brackets stay escaped (as now). Callout markers and `[[…]]` keep the F3 rules.
    - Shortcut and collapsed references (`[a]`, `[a][]`) cannot resolve: saved files hold no link
      definitions that the parser consumes (see 3, definitions are kept as raw text).
-   - Files saved before this fix with `\[1\]` drop the unneeded escapes on the next save (same as
-     `unneededEscapes` today). A safety net re-parses the block once when brackets were left bare
+   - Bracket escapes the file already has (`\[1\]`, one-line `\[b\]`) are kept as written, like
+     `\(` and `\$` today (SPEC: `\[ \]` in a file is kept as written). Only brackets without a
+     backslash in the file are written bare. A safety net re-parses the block once when brackets were left bare
      and falls back to escaping if the inline content differs (same pattern as `settleStars`).
 2. **A list item that starts with a heading keeps it.** `- # H` loads as the heading inside the
    item (empty first paragraph plus heading, like `- $$` today) and saves as `- # H`. A setext

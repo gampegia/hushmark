@@ -324,8 +324,35 @@ const CASES: Record<string, string> = {
   // Task 9: code blocks are CodeBlockLowlight now; fences and languages stay as written.
   codeLangs: '```python\ndef f(x):\n    return x * 2\n```\n\n```ts\nconst a: number = 1\n```',
   codeUnknownLang: '```mermaid\ngraph TD; A-->B\n```',
-  codeNoLang: '```\nplain\n```'
+  codeNoLang: '```\nplain\n```',
+  // Brackets stay bare unless a link, footnote reference, definition or checkbox could form.
+  bracketsInText: 'Text [1] und a[i] und [Option] hier',
+  bracketsGerman: 'Die Lehrer*innen (siehe [1]) und [Option A] und Schüler*innen',
+  bracketsFootnote: 'Siehe [1] und Notiz[^2]\n\n[^2]: Zwei.',
+  bracketsHeading: '# Kapitel [1]',
+  bracketsCell: '| a     |\n| ----- |\n| [x] y |',
+  bracketsTask: '- [ ] Kauf [Milch]\n- [x] [Option] erledigt',
+  bracketSpaceParen: 'a [b] (c)',
+  bracketsTwo: '[a] [b]',
+  bracketImageLike: '![x] bild',
+  // Bracket escapes the file has are kept as written (keptEscape), needed or not.
+  bracketLinkLike: '[a\\](b)',
+  bracketLinkLikeMid: 'a[b\\](c)',
+  bracketDefinitionLike: '\\[a]: b',
+  bracketTaskLike: '- \\[ ] kein Task',
+  bracketFootnoteLike: 'Text \\[^1] kein Verweis',
+  bracketOldEscapes: '\\[1\\] und a\\[i\\]',
+  bracketOldLinkLike: '\\[a\\](b)',
+  bracketOldLinkLikeMid: 'a\\[b](c)',
+  bracketOldDefinitionLike: '\\[a\\]: b',
+  bracketOldTaskLike: '- \\[ \\] kein Task',
+  bracketOldFootnoteLike: 'Text \\[^1\\] kein Verweis',
+  // A kept escape next to bare text: the bare bracket cannot pair into a link with it.
+  bracketKeptNextToBare: '\\[a](b) und [c\\](d) und \\[e\\][f]'
 }
+
+// Bracket layouts that must also stay exact over three saves.
+const BRACKET_CASES = Object.entries(CASES).filter(([name]) => /^bracket/.test(name))
 
 // Erlaubte Normalisierung: <url> wird zur nackten URL.
 const NORMALISED: Record<string, [string, string]> = {
@@ -334,7 +361,8 @@ const NORMALISED: Record<string, [string, string]> = {
   // before minimal escaping read back as typed.
   damagedArrow: ['A -&gt; B &lt; C &amp; D', 'A -> B < C & D'],
   damagedPath: ['C:\\\\Users und a\\_b\\_c', 'C:\\Users und a_b_c'],
-  unneededEscapes: ['x \\~y\\~ \\[\\[Note\\]\\] 5 \\* 3', 'x ~y~ [[Note]] 5 * 3'],
+  // Bracket escapes are kept as written (like `\$`, `\(`).
+  unneededEscapes: ['x \\~y\\~ \\[\\[Note\\]\\] 5 \\* 3', 'x ~y~ \\[\\[Note\\]\\] 5 * 3'],
   namedEntity: ['R&amp;D &copy;', 'R&D &copy;'],
   // Only the opening `==` needs its escapes to stay text.
   escapedHighlight: ['\\=\\=kein\\=\\= Marker', '\\=\\=kein== Marker'],
@@ -393,7 +421,9 @@ const NORMALISED: Record<string, [string, string]> = {
   olStockPathText: ['1. [ ] a\n   weiter\n2. b', '1. \\[ \\] a\nweiter\n2. b'],
   // Blank lines between ordered items: the list stays one list, numbered on.
   olBlankLines: ['1. a\n2. b\n\n\n1. c', '1. a\n2. b\n3. c'],
-  mathBlockTightInQuote:['> $$\n> x\n> $$\n> weiter', '> $$\n> x\n> $$\n>\n> weiter']
+  mathBlockTightInQuote:['> $$\n> x\n> $$\n> weiter', '> $$\n> x\n> $$\n>\n> weiter'],
+  // An ordered item's checkbox loads as text; it keeps the escapes `olTaskLike` pins (same JSON).
+  bracketsOrderedTask: ['1. [ ] a', '1. \\[ \\] a']
 }
 
 // Inputs with a footnote line inside a list or quote: no character may get lost.
@@ -417,6 +447,72 @@ describe('Markdown Round-Trip', () => {
       expect(roundTrip(expected).trim()).toBe(expected)
     })
   }
+
+  it('bracket cases stay exact over three saves', () => {
+    expect(BRACKET_CASES.length).toBeGreaterThan(10)
+    for (const [name, md] of BRACKET_CASES) {
+      let out = md
+      for (let i = 0; i < 3; i++) out = roundTrip(out).trim()
+      expect(out, name).toBe(md)
+    }
+  })
+
+  it('typed brackets save bare or with the one escape they need, and read back as the same text', () => {
+    const para = (text: string): object => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const item = (list: string, text: string): object => ({ type: list, content: [{ type: 'listItem', content: [para(text)] }] })
+    const cases: [object, string][] = [
+      [para('[1] und a[i] und [Option]'), '[1] und a[i] und [Option]'],
+      [para('[a](b)'), '[a\\](b)'],
+      [para('a[b](c)'), 'a[b\\](c)'],
+      [para('[a][b] und [c][]'), '[a\\][b] und [c\\][]'],
+      [para('[a]: b'), '\\[a]: b'],
+      [para('Text [^1] kein Verweis'), 'Text \\[^1] kein Verweis'],
+      [item('bulletList', '[ ] kein Task'), '- \\[ ] kein Task'],
+      [item('orderedList', '[ ] a'), '1. \\[ \\] a']
+    ]
+    for (const [block, md] of cases) {
+      const doc = { type: 'doc', content: [block] }
+      const ed = new Editor({ extensions: createExtensions() })
+      ed.commands.setContent(doc)
+      const typed = withoutKeptEscapes(ed.getJSON())
+      const saved = ed.getMarkdown().trim()
+      expect(saved).toBe(md)
+      ed.commands.setContent(saved, { contentType: 'markdown' })
+      expect(withoutKeptEscapes(ed.getJSON()), md).toEqual(typed)
+      ed.destroy()
+    }
+  })
+
+  it('bracket layouts never lose a character over three saves', () => {
+    const counts = (s: string): Map<string, number> => {
+      const m = new Map<string, number>()
+      for (const c of s.replace(/[\s\\]/g, '')) m.set(c, (m.get(c) ?? 0) + 1)
+      return m
+    }
+    const layouts = [
+      ...BRACKET_CASES.map(([, md]) => md),
+      // Not '[a]: b\n\nText [a]': definitions are still dropped on load (spec decision 3).
+      'Text [a]\n\nmehr [b] [c]',
+      '- [ ] [ ] a',
+      '- [x] [x] b',
+      '- a\n  - [ ] b [c]',
+      '> [a] und [b](c)',
+      '[a][] und [b][c]',
+      'Text\n[a]: b',
+      '- \\[x] a\n  [b]: c',
+      '**[a]**: b',
+      '\\[*a*]: b',
+      '[`a`](b)',
+      '[a]\\\nb',
+      '1. a [b]\n2. [ ] c'
+    ]
+    for (const md of layouts) {
+      let out = md
+      for (let i = 0; i < 3; i++) out = roundTrip(out)
+      const after = counts(out)
+      for (const [c, n] of counts(md)) expect((after.get(c) ?? 0) >= n, `${JSON.stringify(md)} -> ${JSON.stringify(out)} lost ${c}`).toBe(true)
+    }
+  }, 30_000) // many documents, three saves each
 
   it('ordered lists never lose a character over three saves', () => {
     // Escapes and the numbering may change, `~~~` fences become ````` (stock); every other character stays.
@@ -588,6 +684,10 @@ describe('Text escaping on save', () => {
     '![x](y) [x]: y',
     'Text\n[x]: y',
     '~ ~~ [ ] < & = == > | a|b',
+    '[ ] a',
+    '[x] b [a]: c',
+    '[a] [b] [a][] ![x] [^',
+    '[a]: b\n[c]: d',
     '10) zehn\n10. zehn',
     'a\n> b\n# c\n```\n~~~',
     'Mitarbeiter*innen',
@@ -694,10 +794,40 @@ describe('Text escaping on save', () => {
     ed.destroy()
   })
 
+  it('escapes all brackets of a block when the bare form re-parses differently', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent('Text [1] hier\n\nUnd [2]', { contentType: 'markdown' })
+    const manager = ed.markdown as unknown as { parse: (md: string) => unknown }
+    const parse = manager.parse.bind(manager)
+    let calls = 0
+    // Only the first block's bare render reads back differently (a link appears).
+    manager.parse = (md: string) => {
+      calls++
+      const text = { type: 'text', text: 'x', ...(md.includes('Text [') ? { marks: [{ type: 'link', attrs: { href: 'a' } }] } : {}) }
+      return { type: 'doc', content: [{ type: 'paragraph', content: [text] }] }
+    }
+    expect(ed.getMarkdown().trim()).toBe('Text \\[1\\] hier\n\nUnd [2]')
+    expect(calls).toBe(4)
+    manager.parse = parse
+    ed.destroy()
+  })
+
+  it('keeps all bracket escapes and still saves when the bracket re-parse throws', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent('Text [1] hier', { contentType: 'markdown' })
+    const manager = ed.markdown as unknown as { parse: () => never }
+    manager.parse = () => {
+      throw new Error('parse failed')
+    }
+    expect(ed.getMarkdown().trim()).toBe('Text \\[1\\] hier')
+    ed.destroy()
+  })
+
   it('drops escapes that are not needed, keeps the ones that are', () => {
     expect(roundTrip('\\~\\~x\\~\\~').trim()).toBe('\\~\\~x\\~\\~')
     expect(roundTrip('\\*nicht fett\\*').trim()).toBe('\\*nicht fett\\*')
-    expect(roundTrip('\\[\\[Notiz\\]\\]').trim()).toBe('[[Notiz]]')
+    // Bracket escapes from the file are kept as written (spec decision 1).
+    expect(roundTrip('\\[\\[Notiz\\]\\]').trim()).toBe('\\[\\[Notiz\\]\\]')
   })
 })
 

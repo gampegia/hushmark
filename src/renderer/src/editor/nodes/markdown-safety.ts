@@ -37,15 +37,19 @@ interface ManagerInternals {
   parse: (markdown: string) => JSONContent
 }
 
-/** Inline content of a parsed document as one string: text with its marks, nodes, all with attrs. */
-function inlineSignature(doc: JSONContent): string {
+/** Inline content of a parsed document as one string: text with its marks (except `ignore`), nodes, all with attrs. */
+function inlineSignature(doc: JSONContent, ignore?: ReadonlySet<string>): string {
   const parts: string[] = []
   let last = ''
   const attrs = (a: Record<string, unknown> | undefined): string =>
     JSON.stringify(Object.entries(a ?? {}).sort(([x], [y]) => (x < y ? -1 : 1)))
   const walk = (n: JSONContent): void => {
     if (n.type === 'text') {
-      const marks = ((n.marks ?? []) as MarkJSON[]).map((m) => m.type + attrs(m.attrs)).sort().join(',')
+      const marks = ((n.marks ?? []) as MarkJSON[])
+        .filter((m) => !ignore?.has(m.type))
+        .map((m) => m.type + attrs(m.attrs))
+        .sort()
+        .join(',')
       if (marks === last && parts.length) parts[parts.length - 1] += n.text ?? ''
       else parts.push(`${marks}|${n.text ?? ''}`)
       last = marks
@@ -73,7 +77,8 @@ const DELIMS: Record<string, [string, string, string, string]> = {
 const MATH_SOURCE = 'mathSource'
 const TRANSPARENT = new Set(['footnoteLiteral', 'rawHtmlInline', 'keptEscape', 'texSource', MATH_SOURCE])
 // Characters a keptEscape mark writes with their backslash.
-const KEPT_CHARS = /[$()]/g
+const KEPT_CHARS = /[$()[\]]/g
+const KEPT_ONLY: ReadonlySet<string> = new Set(['keptEscape'])
 // First and last output character of inline nodes.
 const NODE_EDGES: Record<string, [string, string]> = { hardBreak: [' ', '\n'], footnoteRef: ['[', ']'], image: ['!', ')'], inlineMath: ['$', '$'] }
 const EMPHASIS = new Set(['bold', 'italic'])
@@ -125,6 +130,8 @@ function charAfter(kids: JSONContent[], i: number): string | undefined {
   if (!next) return undefined
   const opens = nextTypes.filter((t) => !own.includes(t))
   if (opens.length) return pick(delims(opens, 0, next))
+  // A kept escape is written with its backslash first (`\[`, `\$` …).
+  if (next.type === 'text' && ((next.marks ?? []) as MarkJSON[]).some((m) => m.type === 'keptEscape') && /^[$()[\]]/.test(next.text ?? '')) return '\\'
   if (next.type === 'text') return (next.text ?? '')[0] ?? UNKNOWN
   return NODE_EDGES[next.type ?? '']?.[0] ?? UNKNOWN
 }
@@ -227,9 +234,13 @@ function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JS
   const type = parent?.type
   const block = type === 'paragraph' ? (CELLS.has(grand?.type ?? '') ? 'cell' : 'paragraph') : type === 'heading' ? 'heading' : 'other'
   const inLink = markTypes(node).includes('link')
+  // The paragraph starts a stock list item: its first line could read as a checkbox.
+  const listType = grand?.type === 'listItem' && grand.content?.[0] === parent ? parents.get(grand)?.type : undefined
+  const inBulletItem = block === 'paragraph' && listType === 'bulletList'
+  const inOrderedItem = block === 'paragraph' && listType === 'orderedList'
   // Unknown position: assume the worst (line start, more output after, partners everywhere).
   if (i < 0) {
-    return { block, inLink, inList: true, lineStart: true, firstLine: true, hasNext: true, starBefore: true, starAfter: true, underBefore: true, underAfter: true, highlightAfter: true }
+    return { block, inLink, inList: true, inBulletItem: true, lineStart: true, firstLine: true, hasNext: true, starBefore: true, starAfter: true, underBefore: true, underAfter: true, highlightAfter: true }
   }
   const prevChar = charBefore(kids, i)
   const nextChar = charAfter(kids, i)
@@ -244,6 +255,10 @@ function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JS
     block,
     inLink,
     inList: LIST_ITEMS.has(grand?.type ?? ''),
+    inBulletItem,
+    inOrderedItem,
+    // Kept escapes (`\[`) and code never open a link; other text and unknown nodes might.
+    bracketBefore: before.some((n) => (n.type === 'text' ? !((n.marks ?? []) as MarkJSON[]).some((m) => m.type === 'keptEscape') && plainText(n).includes('[') : !NODE_EDGES[n.type ?? ''])),
     lineStart: prevChar === undefined || prevChar === '\n',
     firstLine: !before.some((n) => n.type === 'hardBreak' || (n.text ?? '').includes('\n')),
     hasNext: nextChar !== undefined,
@@ -432,6 +447,33 @@ function installEscaping(editor: Editor): void {
     }
   }
 
+  // Safety net for bare brackets: a block whose bare render re-parses differently from the
+  // render with every bracket escaped writes every bracket escaped (F3 form). Only blocks with a
+  // bracket in text are checked, two renders and two parses each; this runs on save only.
+  const strict = new WeakSet<JSONContent>()
+  const hasBracket = (n: JSONContent): boolean => n.type === 'text' && !isCode(n) && /[[\]]/.test(n.text ?? '')
+  const settleBrackets = (block: JSONContent): void => {
+    const kids = block.content ?? []
+    if (!kids.some((k) => k.type === 'text')) {
+      for (const kid of kids) settleBrackets(kid)
+      return
+    }
+    if (code.has(block.type ?? '') || !kids.some(hasBracket)) return
+    const parent = parents.get(block)
+    const index = parent?.content?.indexOf(block) ?? 0
+    const render = (): string => manager.renderNodeToMarkdown(block, parent, index, 0)
+    // Any failure keeps the escapes: saving must never fail because of this check.
+    try {
+      const loose = render()
+      strict.add(block)
+      const escaped = render()
+      // `\[` reads back as a kept escape, `[` as plain text: the same text for this check.
+      if (loose === escaped || inlineSignature(manager.parse(loose), KEPT_ONLY) === inlineSignature(manager.parse(escaped), KEPT_ONLY)) strict.delete(block)
+    } catch {
+      strict.add(block)
+    }
+  }
+
   const serialize = manager.serialize.bind(manager)
   manager.serialize = (input) => {
     const render = (blocks: JSONContent[]): string => manager.serialize({ type: 'doc', content: blocks }).replace(/^\n+|\n+$/g, '')
@@ -447,6 +489,7 @@ function installEscaping(editor: Editor): void {
       codeOf.set(doc, code)
       walk(doc)
       settleStars(doc)
+      settleBrackets(doc)
     }
     return serialize(doc)
   }
@@ -457,6 +500,7 @@ function installEscaping(editor: Editor): void {
     return escapeMarkdownText(text, {
       ...contextOf(node, parent, parent ? parents.get(parent) : undefined, code),
       bare: bare.get(node),
+      allBrackets: parent ? strict.has(parent) : false,
       dollars: dollarsOf(node, parent)
     })
   }
