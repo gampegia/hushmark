@@ -15,9 +15,10 @@ and `docs/BACKLOG.md`, then continues. Nothing else from older sessions is neede
 - Writes German. Answer in German, short, action first, numbered steps, one concrete next action at the end ("i-have-adhd" style from the user's global CLAUDE.md). Repo docs stay English.
 - End every message with what is needed from the user, or "Du musst nichts tun, das ist nur zur Info."
 - Wants visible progress: one short status line after each finished task.
-- Max account: subagents are fine. Pick models by job (see below).
+- Pro plan (not Max): check the 5-hour and weekly limits (`get_usage`) before running sessions in parallel. Pick models by job.
 - Copies most formulas and code from ChatGPT/Claude answers (Ctrl+C on a selection, sometimes the copy button). Writes German notes with Gendersternchen (`Lehrer*innen`).
 - Standing approval: "Review die PRs mit reviewern und code review etc und wenn ok / ausgebessert mergen. Danach weiter." So: after the code review is clean or fixed, merge the PR without asking, then continue with the next step.
+- Since 2026-11-28 the user delegates design decisions: decide yourself, mark them as "manager call" in the spec, use worker sessions and subagents, start follow-up sessions without asking.
 - Still ask before: design approval (spec), choice of execution method if unclear, anything destructive, killing the user's processes, publishing outside the repo.
 
 ## Process per backlog item
