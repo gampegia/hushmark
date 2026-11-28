@@ -353,6 +353,11 @@ const CASES: Record<string, string> = {
   bracketCheckboxOnly: '- [x]',
   bracketCheckboxOnlyOpen: '- [ ]',
   bracketCheckboxOnlyLast: '- a\n- [x]',
+  // A nested last item does not merge with the outer list's next item: no escape.
+  bracketCheckboxNestedLast: '- a\n  - [x]\n- b',
+  bracketCheckboxNestedLastOrdered: '1. a\n   - [x]\n2. b',
+  bracketCheckboxNestedLastMore: '- a\n  - [ ]\n- b\n- c',
+  bracketCheckboxNestedDeep: '- a\n  - b\n    - [x]\n- c',
   // A footnote reference after `]` is no link reference (footnote definitions are not link definitions).
   bracketsGermanFootnote: 'Die Lehrer*innen (siehe [1]) und [Option A][^2]\n\n[^2]: Zwei.'
 }
@@ -538,7 +543,9 @@ describe('Markdown Round-Trip', () => {
       content: texts.map((text) => ({ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }))
     })
     const nested = { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a' }] }, list('[x]'), list('c')] }] }
-    for (const content of [[list('[ ]'), list('c')], [list('a', '[x]'), list('c')], [nested]]) {
+    // One empty paragraph between the lists writes nothing (they still merge); two write `&nbsp;`.
+    const empty = { type: 'paragraph' }
+    for (const content of [[list('[ ]'), list('c')], [list('a', '[x]'), list('c')], [nested], [list('[x]'), empty, list('c')], [list('[x]'), empty, empty, list('c')]]) {
       const ed = new Editor({ extensions: createExtensions() })
       ed.commands.setContent({ type: 'doc', content })
       const text = ed.getText().replace(/\s+/g, '')
@@ -580,7 +587,9 @@ describe('Markdown Round-Trip', () => {
       '- a\n  - [x]\n\n  * c',
       '- a\n  - [x]\n\n* c',
       '- [ ]\n\n1. c',
-      '- [x]\n\nText\n\n* c'
+      '- [x]\n\nText\n\n* c',
+      '- a\n  - [x]\n\n- b',
+      '- a\n\n  - [x]\n- b'
     ]
     for (const md of layouts) {
       let out = md

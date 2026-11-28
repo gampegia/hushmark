@@ -229,24 +229,34 @@ function dollarsOf(node: JSONContent, parent: JSONContent | undefined): Readonly
 
 const LISTS = new Set(['bulletList', 'orderedList', 'taskList'])
 
-/** The list right after `list` in its container, if the two sit next to each other. */
+const isEmptyParagraph = (n: JSONContent | undefined): boolean => n?.type === 'paragraph' && !n.content?.length
+
+/**
+ * The list right after `list` in its container, if the two sit next to each other in the output.
+ * One empty paragraph between them writes nothing (two or more write `&nbsp;` and separate them).
+ */
 function listAfter(list: JSONContent): JSONContent | undefined {
   const sibs = parents.get(list)?.content ?? []
-  const next = sibs[sibs.indexOf(list) + 1]
+  let k = sibs.indexOf(list) + 1
+  if (isEmptyParagraph(sibs[k]) && !isEmptyParagraph(sibs[k + 1])) k++
+  const next = sibs[k]
   return next && LISTS.has(next.type ?? '') ? next : undefined
 }
 
 /**
- * Whether another item may follow `item` once the file is read back: a next item in its list, or
- * a list right after it (adjacent bullet lists merge on save, all are written `-`). Walks up while
- * the item ends its list and the list ends an item. Unknown structure counts as followed.
+ * Whether another item may follow `item` once the file is read back: a next item in its own list,
+ * or a list right after it (adjacent bullet lists merge on save, all are written `-`). Walks up
+ * while the item ends its list and the list ends the last item of an outer list; there only an
+ * adjacent list counts (a nested last item does not merge with the outer list's next item).
+ * Unknown structure counts as followed.
  */
 function itemFollowed(item: JSONContent): boolean {
-  for (let cur = item; ; ) {
+  for (let cur = item, own = true; ; own = false) {
     const list = parents.get(cur)
     const items = list?.content ?? []
     const at = items.indexOf(cur)
-    if (!list || at < 0 || at < items.length - 1) return true
+    if (!list || at < 0) return true
+    if (at < items.length - 1) return own
     if (listAfter(list)) return true
     const container = parents.get(list)
     const sibs = container?.content ?? []
