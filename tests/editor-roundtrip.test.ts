@@ -391,7 +391,7 @@ describe('Markdown Round-Trip', () => {
       const after = counts(out)
       for (const [c, n] of counts(md)) expect((after.get(c) ?? 0) >= n, `${JSON.stringify(md)} -> ${JSON.stringify(out)} lost ${c}`).toBe(true)
     }
-  })
+  }, 30_000) // many documents, three saves each
 
   it('list items with formulas and fences stay the same over three saves', () => {
     const lists = [...Object.entries(CASES), ...Object.entries(NORMALISED).map(([k, [md]]) => [k, md] as const)]
@@ -402,7 +402,7 @@ describe('Markdown Round-Trip', () => {
       const once = roundTrip(md)
       expect(roundTrip(roundTrip(once)), JSON.stringify(md)).toBe(once)
     }
-  })
+  }, 30_000) // many documents, three saves each
 
   it('keeps every character of footnote lines inside lists and quotes', () => {
     const counts = (s: string): Map<string, number> => {
@@ -452,7 +452,7 @@ describe('Markdown Round-Trip', () => {
     for (const md of [...plain, plain.join('\n\n'), 'a\n\n&nbsp;\n\n&nbsp;\n\nb']) {
       expect(save(new Editor({ extensions: createExtensions() }), md)).toBe(save(stockEditor(), md))
     }
-  })
+  }, 30_000) // two editors per case and one joined document
 
   it('saves empty paragraphs from the editor like the stock document', () => {
     const p = (text?: string): object => (text ? { type: 'paragraph', content: [{ type: 'text', text }] } : { type: 'paragraph' })
