@@ -80,6 +80,18 @@ describe('footnote numbers', () => {
     ed.destroy()
   })
 
+  it('a definition written as list item text counts and gets its number', () => {
+    const ed = mountEditor('- li[^l]\n- [^l]: def in item')
+    const ref = ed.view.dom.querySelector('.footnote-ref')
+    expect(ref?.classList.contains('footnote-missing')).toBe(false)
+    expect(ref?.getAttribute('data-n')).toBe('1')
+    const items = ed.view.dom.querySelectorAll('li > p')
+    expect(items[1]?.getAttribute('data-n')).toBe('1')
+    expect(items[0]?.hasAttribute('data-n')).toBe(false)
+    expect(md(ed)).toBe('- li[^l]\n- [^l]: def in item')
+    ed.destroy()
+  })
+
   it('definition text stays editable and round-trips', () => {
     const ed = mountEditor('X[^1]\n\n[^1]: Eins.')
     const def = posOf(ed, 'footnoteDef')

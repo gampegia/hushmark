@@ -2,7 +2,7 @@
 // Startet die gebaute App mit einem Test-Notizordner, tippt, beendet hart (wie Absturz) und prüft die Dateien.
 // Aufruf: npm run build && node scripts/e2e.mjs [screenshot-ordner]
 import { _electron as electron } from 'playwright-core'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, mkdirSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -382,6 +382,26 @@ for (const k of ['ArrowLeft', 'ArrowUp']) {
   edge.push(await caretAt())
 }
 check(edge.every((c) => c !== 'icon' && c !== 'box' && c !== 'none'), `Caret am Titelanfang bleibt im Text (${edge.join(', ')})`)
+
+// ---------- 7g. Fussnoten: Nummer an Verweis und Definition, Öffnen speichert nichts ----------
+const fnFile = join(vault, 'Fussnoten.md')
+const fnMd = 'Satz mit Fussnotenverweis[^a].\n\n[^a]: Die Definition.\n'
+writeFileSync(fnFile, fnMd)
+const fnMtime = statSync(fnFile).mtimeMs
+await sleep(500)
+await win.keyboard.press('Control+Shift+F')
+await win.keyboard.type('Fussnotenverweis')
+await sleep(500)
+await win.click('.search-hit')
+await sleep(1200)
+const fn = await win.evaluate(() => ({
+  ref: document.querySelector('.note-view.active .tiptap .footnote-ref')?.getAttribute('data-n'),
+  def: document.querySelector('.note-view.active .tiptap .footnote-def')?.getAttribute('data-n'),
+  shown: getComputedStyle(document.querySelector('.note-view.active .tiptap .footnote-ref'), '::after').content
+}))
+check(fn.ref === '1' && fn.def === '1' && fn.shown === '"1"', `Fussnote zeigt ihre Nummer (${JSON.stringify(fn)})`)
+check(readFileSync(fnFile, 'utf8') === fnMd && statSync(fnFile).mtimeMs === fnMtime, 'Öffnen einer Notiz mit Fussnoten speichert nichts')
+await win.screenshot({ path: join(shots, '5i-fussnoten.png') })
 
 // ---------- 9. Schnell erfassen ----------
 await win.click('#new-folder')

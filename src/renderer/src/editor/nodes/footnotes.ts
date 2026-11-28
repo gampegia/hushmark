@@ -245,28 +245,43 @@ interface NumbersState {
   stale: boolean // true: mapped while typing, a rescan is pending
 }
 
+/** Id of a paragraph that starts with a kept `[^id]:` label (footnoteLiteral), else null. */
+function itemDefinitionId(node: PMNode): string | null {
+  if (node.type.name !== 'paragraph') return null
+  const first = node.firstChild
+  if (!first?.isText || !first.marks.some((m) => m.type.name === 'footnoteLiteral')) return null
+  return /^\[\^([^\]\s^]+)\]:/.exec(node.textContent)?.[1] ?? null
+}
+
 /** Node decorations with the display number (`data-n`) on every ref and definition. */
 function scanNumbers(doc: PMNode): DecorationSet {
-  const refs: { pos: number; node: PMNode }[] = []
-  const defs: { pos: number; node: PMNode }[] = []
+  const refs: { pos: number; node: PMNode; id: string }[] = []
+  const defs: { pos: number; node: PMNode; id: string }[] = []
   const defIds: string[] = []
   doc.descendants((node, pos) => {
     const name = node.type.name
-    if (name === 'footnoteRef') refs.push({ pos, node })
+    if (name === 'footnoteRef') refs.push({ pos, node, id: node.attrs.id as string })
     else if (name === 'footnoteDef') {
-      defs.push({ pos, node })
+      defs.push({ pos, node, id: node.attrs.id as string })
       defIds.push(node.attrs.id as string)
     } else if (name === 'rawBlock') {
       // Multi-paragraph definitions are kept as Markdown raw blocks (preflight m4).
       if (node.attrs.kind === 'markdown') defIds.push(...rawDefinitionIds(node.textContent))
-    } else return true
+    } else {
+      // A definition written as list item text: a paragraph starting with a kept `[^id]` label.
+      const id = itemDefinitionId(node)
+      if (id !== null) {
+        defs.push({ pos, node, id })
+        defIds.push(id)
+      }
+      return true
+    }
     return false
   })
   if (!refs.length && !defs.length) return DecorationSet.empty
-  const numbers = numberFootnotes(refs.map((r) => r.node.attrs.id as string), defIds)
+  const numbers = numberFootnotes(refs.map((r) => r.id), defIds)
   const defined = new Set(defIds)
-  const decos = [...refs, ...defs].map(({ pos, node }) => {
-    const id = node.attrs.id as string
+  const decos = [...refs, ...defs].map(({ pos, node, id }) => {
     const attrs: Record<string, string> = { 'data-n': String(numbers.get(id)) }
     if (node.type.name === 'footnoteRef' && !defined.has(id)) {
       attrs.class = 'footnote-missing'

@@ -312,6 +312,9 @@ const NORMALISED: Record<string, [string, string]> = {
   footnoteInItemBlankSub: ['- [^1]: x\n\n  - sub', '- [^1]: x\n  - sub'],
   footnoteTwoLinesInItem: ['- [^1]: x\n  [^2]: y\n  weiter', '- [^1]: x\n[^2]: y\nweiter'],
   footnoteInItemThenItem: ['- [^1]: x\n- b\n  [^2]: y', '- [^1]: x\n- b\n[^2]: y'],
+  // Leading whitespace of continuation lines is dropped on the first save, then stable.
+  footnoteItemDeepIndent: ['- [^1]: x\n    weiter', '- [^1]: x\nweiter'],
+  footnoteItemTabIndent: ['- [^1]: x\n\tweiter', '- [^1]: x\nweiter'],
   // Callouts save like stock blockquotes in these layouts: a lazy line gets `> `, a quote
   // right under a paragraph gets a blank line, `>x` gets its space.
   calloutLazyLine: ['> [!NOTE]\n> a\nlazy', '> [!NOTE]\n> a\n> lazy'],
