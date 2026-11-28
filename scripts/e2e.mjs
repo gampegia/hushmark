@@ -613,11 +613,12 @@ check((await win.locator('.palette').count()) === 0, 'Ctrl+Shift+P zweimal schli
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
 await win.click('.menu-item:has-text("Löschen")')
-await sleep(200)
+await win.waitForSelector('.dialog')
 check((await win.locator('.dialog').count()) === 1, 'Bestätigungsdialog erscheint')
 await win.screenshot({ path: join(shots, '6-loeschen.png') })
 await win.click('.dialog .btn-danger')
-await sleep(800)
+// Der erste shell.trashItem-Aufruf braucht unter Windows bis ca. 2 s
+for (let i = 0; i < 50 && existsSync(join(vault, 'Meeting Q4.md')); i++) await sleep(100)
 check(!existsSync(join(vault, 'Meeting Q4.md')), 'Notiz gelöscht (Papierkorb)')
 
 check((await focusTaken(app)) === 0, 'Kein Fenster hat den Fokus genommen (Neustart)')
