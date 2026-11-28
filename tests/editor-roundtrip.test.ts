@@ -261,6 +261,7 @@ const CASES: Record<string, string> = {
   olFirstFenceLang: '1. ```js\n   const a = 1\n\n   b()\n   ```\n2. weiter',
   olWideFirstFence: '9. a\n10. ```\n    x\n    ```',
   bulletFirstFence: '- ```\n  x\n  ```',
+  olRomanFence: 'i. a\n   ```\n   x\n   ```\nii. b',
   // An item that starts with another block (raw HTML, callout, quote, nested list) keeps it after
   // the marker, continuation lines indented by the marker width, blank lines blank, on every save.
   itemFirstDetails: '- <details>\n  <summary>x</summary>\n\n  text\n  </details>\n- b',
@@ -341,6 +342,11 @@ const NORMALISED: Record<string, [string, string]> = {
   calloutLazyLine: ['> [!NOTE]\n> a\nlazy', '> [!NOTE]\n> a\n> lazy'],
   calloutUnderParagraph: ['Text\n> [!NOTE]\n> x', 'Text\n\n> [!NOTE]\n> x'],
   calloutNoSpace: ['>[!NOTE]\n>x', '> [!NOTE]\n> x'],
+  // Like plain quotes: a run of blank or whitespace-only `>` lines in a callout becomes one `>`.
+  calloutBlankRun: ['> [!NOTE]\n> x\n>\n>\n> y', '> [!NOTE]\n> x\n>\n> y'],
+  calloutWhitespaceLine: ['> [!NOTE]\n> x\n>   \n> y', '> [!NOTE]\n> x\n>\n> y'],
+  // Stock list item behaviour (like mathBlockLooseInItem): the blank line before the callout goes.
+  calloutLooseInItem: ['- a\n\n  > [!TIP] T', '- a\n  > [!TIP] T'],
   // A table in a callout gets the usual table padding, nothing else.
   calloutTablePadding: ['> [!NOTE] T\n> | a | b |\n> | - | - |\n> | 1 | 2 |', '> [!NOTE] T\n> | a   | b   |\n> | --- | --- |\n> | 1   | 2   |'],
   // Same as stock list items and quotes (`- a\n\n  > q`): the blank line before a block formula
@@ -363,6 +369,13 @@ const NORMALISED: Record<string, [string, string]> = {
   olHeadingFirst: ['1. # H', '1. \\# H'],
   olRuleFirst: ['1. ---', '1. \\---'],
   olQuoteFirst: ['1. > q', '1. \\> q'],
+  // Lists that take the stock path for one such item: code and formulas in the other items keep
+  // their content (the stock tokenizer strips one space too few from continuation lines).
+  olStockPathFence: ['1. [ ] a\n2. b\n   ```js\n   x\n   ```', '1. \\[ \\] a\n2. b\n   ```js\n   x\n   ```'],
+  olStockPathMath: ['1. [ ] a\n2. b\n   $$\n   x\n   $$', '1. \\[ \\] a\n2. b\n   $$\n   x\n   $$'],
+  olStockPathWide: ['9. # H\n10. b\n    ```\n    x\n    ```', '9. \\# H\n10. b\n    ```\n    x\n    ```'],
+  // Item text lines lose their indent like stock item text (mathBlockFirstInItemIndented).
+  olStockPathText: ['1. [ ] a\n   weiter\n2. b', '1. \\[ \\] a\nweiter\n2. b'],
   // Blank lines between ordered items: the list stays one list, numbered on.
   olBlankLines: ['1. a\n2. b\n\n\n1. c', '1. a\n2. b\n3. c'],
   mathBlockTightInQuote:['> $$\n> x\n> $$\n> weiter', '> $$\n> x\n> $$\n>\n> weiter']

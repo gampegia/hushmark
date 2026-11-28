@@ -34,6 +34,34 @@ export function needsStockList(src: string): boolean {
   return false
 }
 
+// Same item line rule as the stock tokenizer (numeric, roman and letter markers).
+const STOCK_ITEM = /^(\s*)(\d+|[ivxlcdmIVXLCDM]+|[a-zA-Z]{1,2})[.)](\s+)/
+
+/**
+ * The stock tokenizer strips `indent + marker + 1` columns from an item's continuation lines, one
+ * short of the real content column (`2. ` is 3 wide, it strips 2), so code in a fence gained a space
+ * on load. The source it sees has that space removed from every continuation line that is indented
+ * past the content column; the token's raw keeps the file's lines (same line count).
+ */
+function stockTokenize(src: string, tokens: MarkdownToken[], lexer: unknown): MarkdownToken | undefined | void {
+  const lines = src.split('\n')
+  let item: { strip: number; extra: number } | undefined
+  const fixed = lines.map((line) => {
+    const m = STOCK_ITEM.exec(line)
+    if (m) {
+      item = { strip: m[1].length + m[2].length + 1, extra: m[3].length }
+      return line
+    }
+    if (!item || !/^\s/.test(line) || line.trim() === '') return line
+    const lead = line.length - line.trimStart().length
+    const cut = Math.min(item.extra, lead - item.strip)
+    return cut > 0 && /^ +$/.test(line.slice(item.strip, item.strip + cut)) ? line.slice(0, item.strip) + line.slice(item.strip + cut) : line
+  })
+  const token = stock.tokenize(fixed.join('\n'), tokens, lexer)
+  if (!token || typeof token.raw !== 'string') return token
+  return { ...token, raw: lines.slice(0, token.raw.split('\n').length).join('\n') }
+}
+
 export const NumericOrderedList = OrderedList.extend({
   markdownTokenizer: {
     name: 'orderedList',
@@ -41,7 +69,7 @@ export const NumericOrderedList = OrderedList.extend({
     start: () => -1,
     // Returning nothing hands numeric lists to marked's built-in list tokenizer.
     tokenize: (src: string, tokens: MarkdownToken[], lexer: unknown) =>
-      NUMERIC_ITEM.test(src) && !needsStockList(src) ? undefined : stock.tokenize(src, tokens, lexer)
+      NUMERIC_ITEM.test(src) && !needsStockList(src) ? undefined : stockTokenize(src, tokens, lexer)
   },
 
   // marked's items go through the list item parser, like bullet lists. The stock items
