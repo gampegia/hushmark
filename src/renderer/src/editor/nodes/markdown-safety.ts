@@ -257,6 +257,16 @@ function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JS
     inList: LIST_ITEMS.has(grand?.type ?? ''),
     inBulletItem,
     inOrderedItem,
+    itemFollowed: inBulletItem ? (() => {
+      const items = parents.get(grand!)?.content ?? []
+      const at = items.indexOf(grand!)
+      return at < 0 || at < items.length - 1
+    })() : undefined,
+    // The reference itself comes next, not a mark delimiter (a link's `[`) in front of it.
+    nextFootnote:
+      nextChar === '[' &&
+      markTypes(kids[i + 1]).join() === markTypes(node).join() &&
+      (kids[i + 1]?.type === 'footnoteRef' || ((kids[i + 1]?.marks ?? []) as MarkJSON[]).some((m) => m.type === 'footnoteLiteral')),
     // Kept escapes (`\[`) and code never open a link; other text and unknown nodes might.
     bracketBefore: before.some((n) => (n.type === 'text' ? !((n.marks ?? []) as MarkJSON[]).some((m) => m.type === 'keptEscape') && plainText(n).includes('[') : !NODE_EDGES[n.type ?? ''])),
     lineStart: prevChar === undefined || prevChar === '\n',
@@ -450,6 +460,7 @@ function installEscaping(editor: Editor): void {
   // Safety net for bare brackets: a block whose bare render re-parses differently from the
   // render with every bracket escaped writes every bracket escaped (F3 form). Only blocks with a
   // bracket in text are checked, two renders and two parses each; this runs on save only.
+  // Limit: other blocks are re-parsed alone, so only an item start sees its container.
   const strict = new WeakSet<JSONContent>()
   const hasBracket = (n: JSONContent): boolean => n.type === 'text' && !isCode(n) && /[[\]]/.test(n.text ?? '')
   const settleBrackets = (block: JSONContent): void => {
@@ -461,7 +472,15 @@ function installEscaping(editor: Editor): void {
     if (code.has(block.type ?? '') || !kids.some(hasBracket)) return
     const parent = parents.get(block)
     const index = parent?.content?.indexOf(block) ?? 0
-    const render = (): string => manager.renderNodeToMarkdown(block, parent, index, 0)
+    // An item's first paragraph is read in its list (a checkbox only forms there): render a list
+    // with this item and the next one (a lone `[x]` reads as a task only when an item follows).
+    const list = parent?.type === 'listItem' && parent.content?.[0] === block ? parents.get(parent) : undefined
+    const items = list?.content ?? []
+    const at = items.indexOf(parent!)
+    const render =
+      list && at >= 0
+        ? (): string => manager.renderNodeToMarkdown({ ...list, content: items.slice(at, at + 2) }, parents.get(list), 0, 0)
+        : (): string => manager.renderNodeToMarkdown(block, parent, index, 0)
     // Any failure keeps the escapes: saving must never fail because of this check.
     try {
       const loose = render()

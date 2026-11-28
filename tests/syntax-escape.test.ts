@@ -17,6 +17,18 @@ describe('escapeMarkdownText', () => {
     expect(escapeMarkdownText('b](c)', { lineStart: false })).toBe('b\\](c)')
     expect(escapeMarkdownText('[b](c)', { bracketBefore: false })).toBe('[b\\](c)')
   })
+  it('] before a footnote reference stays', () => {
+    expect(escapeMarkdownText('[a]', { hasNext: true, nextChar: '[', nextFootnote: true })).toBe('[a]')
+    expect(escapeMarkdownText('[a]', { hasNext: true, nextChar: '[' })).toBe('[a\\]')
+    expect(escapeMarkdownText('[a][^2]')).toBe('[a]\\[^2]')
+  })
+  it('a checkbox before a marked run is escaped (its space moves out of the mark)', () =>
+    expect(escapeMarkdownText('[ ]', { inBulletItem: true, hasNext: true, nextChar: '*' })).toBe('\\[ ]'))
+  it('a lone checkbox is escaped only when another item follows', () => {
+    expect(escapeMarkdownText('[x]', { inBulletItem: true, itemFollowed: false })).toBe('[x]')
+    expect(escapeMarkdownText('[x]', { inBulletItem: true, itemFollowed: true })).toBe('\\[x]')
+    expect(escapeMarkdownText('[x] a', { inBulletItem: true, itemFollowed: false })).toBe('\\[x] a')
+  })
   it('[ before ^ is escaped', () => expect(escapeMarkdownText('[^1]')).toBe('\\[^1]'))
   it('a definition-like line start is escaped', () => {
     expect(escapeMarkdownText('[a]: b')).toBe('\\[a]: b')

@@ -348,7 +348,13 @@ const CASES: Record<string, string> = {
   bracketOldTaskLike: '- \\[ \\] kein Task',
   bracketOldFootnoteLike: 'Text \\[^1\\] kein Verweis',
   // A kept escape next to bare text: the bare bracket cannot pair into a link with it.
-  bracketKeptNextToBare: '\\[a](b) und [c\\](d) und \\[e\\][f]'
+  bracketKeptNextToBare: '\\[a](b) und [c\\](d) und \\[e\\][f]',
+  // A checkbox with nothing after it is a task only when another item follows.
+  bracketCheckboxOnly: '- [x]',
+  bracketCheckboxOnlyOpen: '- [ ]',
+  bracketCheckboxOnlyLast: '- a\n- [x]',
+  // A footnote reference after `]` is no link reference (footnote definitions are not link definitions).
+  bracketsGermanFootnote: 'Die Lehrer*innen (siehe [1]) und [Option A][^2]\n\n[^2]: Zwei.'
 }
 
 // Bracket layouts that must also stay exact over three saves.
@@ -468,7 +474,10 @@ describe('Markdown Round-Trip', () => {
       [para('[a]: b'), '\\[a]: b'],
       [para('Text [^1] kein Verweis'), 'Text \\[^1] kein Verweis'],
       [item('bulletList', '[ ] kein Task'), '- \\[ ] kein Task'],
-      [item('orderedList', '[ ] a'), '1. \\[ \\] a']
+      [item('orderedList', '[ ] a'), '1. \\[ \\] a'],
+      [item('bulletList', '[x]'), '- [x]'],
+      // Followed by another item, a lone checkbox would read as a task.
+      [{ type: 'bulletList', content: [{ type: 'listItem', content: [para('[x]')] }, { type: 'listItem', content: [para('b')] }] }, '- \\[x]\n- b']
     ]
     for (const [block, md] of cases) {
       const doc = { type: 'doc', content: [block] }
@@ -479,6 +488,26 @@ describe('Markdown Round-Trip', () => {
       expect(saved).toBe(md)
       ed.commands.setContent(saved, { contentType: 'markdown' })
       expect(withoutKeptEscapes(ed.getJSON()), md).toEqual(typed)
+      ed.destroy()
+    }
+  })
+
+  it('a checkbox-like item start before a marked run stays a bullet item over three saves', () => {
+    const t = (text: string, mark?: string): object => (mark ? { type: 'text', text, marks: [{ type: mark }] } : { type: 'text', text })
+    for (const kids of [
+      [t('[ ]'), t(' a', 'bold')],
+      [t('[x]'), t(' done', 'italic')],
+      [t('[ ]'), t(' a', 'code')]
+    ]) {
+      const ed = new Editor({ extensions: createExtensions() })
+      ed.commands.setContent({ type: 'doc', content: [{ type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: kids }] }] }] })
+      const text = ed.getText()
+      for (let i = 0; i < 3; i++) {
+        const md = ed.getMarkdown()
+        ed.commands.setContent(md, { contentType: 'markdown' })
+        expect(ed.getJSON().content?.[0]?.type, md).toBe('bulletList')
+        expect(ed.getText(), md).toBe(text)
+      }
       ed.destroy()
     }
   })
@@ -808,6 +837,21 @@ describe('Text escaping on save', () => {
     }
     expect(ed.getMarkdown().trim()).toBe('Text \\[1\\] hier\n\nUnd [2]')
     expect(calls).toBe(4)
+    manager.parse = parse
+    ed.destroy()
+  })
+
+  it('re-parses an item start in its list, so container forms are caught', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent('- Text [1]\n- b', { contentType: 'markdown' })
+    const manager = ed.markdown as unknown as { parse: (md: string) => unknown }
+    const parse = manager.parse.bind(manager)
+    // Only the list render (`- Text [1]`, not the paragraph alone) reads back differently.
+    manager.parse = (md: string) => {
+      const type = md.includes('- Text [1]') ? 'taskList' : 'bulletList'
+      return { type: 'doc', content: [{ type, content: [] }] }
+    }
+    expect(ed.getMarkdown().trim()).toBe('- Text \\[1\\]\n- b')
     manager.parse = parse
     ed.destroy()
   })

@@ -21,6 +21,10 @@ export interface EscapeContext {
   allBrackets?: boolean
   /** A bare `[` that could open a link exists in plain text before the run in the block. Default: assume it does. */
   bracketBefore?: boolean
+  /** The output right after the run is a footnote reference `[^id]`. */
+  nextFootnote?: boolean
+  /** Another item follows this bullet item in its list (a lone `[x]` then reads as a task). Default: assume it does. */
+  itemFollowed?: boolean
   /** The run starts at a line start (block start, after a newline or a hard break). */
   lineStart?: boolean
   /** The run starts on the block's first line. */
@@ -134,6 +138,8 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
         break
       case ']':
         // Without a `[` before it (kept escapes `\[` do not open) no link text can end here.
+        // Before a footnote reference (`[a][^2]`, or `[^` in this text, whose `[` is escaped) no reference link forms.
+        if (next === '[' && (i + 1 < text.length ? text[i + 2] === '^' : ctx.nextFootnote === true) && !always(i)) break
         if (always(i) || (!keep.has(i) && (next === '(' || next === '[' || next === UNKNOWN) && (ctx.bracketBefore !== false || text.lastIndexOf('[', i) >= 0))) esc.add(i)
         break
       case '*':
@@ -197,7 +203,12 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
       if (text[at0] === '[' && !keep.has(at0) && DEFINITION.test(lineAt(text, at0, hasNext ? (after === UNKNOWN ? ' ' : after) : ''))) esc.add(at0)
       // A bullet item's first line that reads as a checkbox would turn the item into a task.
       if (first && block === 'paragraph' && (ctx.inBulletItem || ctx.inOrderedItem) && text[at0] === '[') {
-        if (CHECKBOX.test(lineAt(text, at0, hasNext ? (after === UNKNOWN ? ' ' : after) : ''))) {
+        // Output after the run counts as a space: the serializer moves a mark's leading space out
+        // of it (`[ ]` + bold ` a` is written `[ ] **a**`).
+        const line = lineAt(text, at0, hasNext ? ' ' : '')
+        // A checkbox with nothing after it reads as a task only when another item follows (or in ordered items, as before).
+        const alone = CHECKBOX_ALONE.test(line) && (ctx.inOrderedItem === true || ctx.itemFollowed !== false)
+        if (CHECKBOX.test(line) || alone) {
           esc.add(at0)
           // Ordered items keep the escapes they had (`1. \[ \] a`, pinned by olTaskLike).
           if (!ctx.inBulletItem) esc.add(at0 + 2)
@@ -219,7 +230,8 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
 
 // A link reference definition line start, and a task checkbox at an item start.
 const DEFINITION = /^\[[^\]\n]*\]:/
-const CHECKBOX = /^\[[ xX]\](?:[ \t]|$)/
+const CHECKBOX = /^\[[ xX]\][ \t]/
+const CHECKBOX_ALONE = /^\[[ xX]\]$/
 
 /** The rest of the line from `from`, plus the output after the run when the line reaches the run end. */
 function lineAt(text: string, from: number, tail: string): string {
