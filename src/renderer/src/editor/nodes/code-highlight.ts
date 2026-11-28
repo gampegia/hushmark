@@ -1,11 +1,11 @@
 // Syntax colors for fenced code blocks (display only: decorations never change the document).
-// Replaces the official lowlight plugin, which re-highlights every block whenever the cursor sits in
-// any code block and auto-detects unknown languages (preflight M5, m14).
+// Own plugin instead of CodeBlockLowlight's, which re-highlights every block whenever the cursor sits
+// in any code block and auto-detects unknown languages (preflight M5, m14).
 import type { AnyExtension } from '@tiptap/core'
-import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight'
+import { CodeBlock } from '@tiptap/extension-code-block'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
-import { AttrStep } from '@tiptap/pm/transform'
+import { AttrStep, ReplaceAroundStep } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { createLowlight, type LanguageFn } from 'lowlight'
 // Single grammars only, never the full common bundle.
@@ -82,10 +82,15 @@ function changedRanges(tr: Transaction): [number, number][] {
   tr.steps.forEach((step, i) => {
     const rest = tr.mapping.slice(i + 1)
     if (step instanceof AttrStep) {
-      // Attribute steps have an empty map; the node starts at step.pos.
+      // setNodeAttribute: the step map is empty; the node starts at step.pos.
       const p = tr.mapping.slice(i).map(step.pos, 1)
       ranges.push([p, p + 1])
       return
+    }
+    if (step instanceof ReplaceAroundStep) {
+      // The map covers only the replaced wrapper; the kept gap may now sit in another node type.
+      const here = tr.mapping.slice(i)
+      ranges.push([here.map(step.gapFrom, 1), here.map(step.gapTo, -1)])
     }
     step.getMap().forEach((_oldFrom, _oldTo, newFrom, newTo) => {
       ranges.push([rest.map(newFrom, -1), rest.map(newTo, 1)])
@@ -125,30 +130,28 @@ function codeHighlight(): Plugin<DecorationSet> {
       apply(tr, old) {
         if (!tr.docChanged) return old
         let set = old.map(tr.mapping, tr.doc)
-        const blocks = touchedBlocks(tr.doc, changedRanges(tr))
-        if (!blocks.size) return set
-        const stale: Decoration[] = []
+        const ranges = changedRanges(tr)
+        const blocks = touchedBlocks(tr.doc, ranges)
+        // Drop every span in a changed range (it may no longer be code), then rebuild touched blocks.
+        const stale = ranges.flatMap(([from, to]) => set.find(from, to))
         const fresh: Decoration[] = []
         blocks.forEach((node, pos) => {
           stale.push(...set.find(pos, pos + node.nodeSize))
           fresh.push(...blockDecorations(node, pos))
         })
-        set = set.remove(stale)
-        return set.add(tr.doc, fresh)
+        if (stale.length) set = set.remove(stale)
+        return fresh.length ? set.add(tr.doc, fresh) : set
       }
     },
     props: { decorations: (state) => highlightKey.getState(state) }
   })
 }
 
-/** CodeBlockLowlight (Markdown, options, commands) with the official highlight plugin swapped out. */
+/** StarterKit's CodeBlock (Markdown, options, commands, spec.code unchanged) plus syntax colors. */
 export function createCodeBlock(): AnyExtension {
-  return CodeBlockLowlight.extend({
+  return CodeBlock.extend({
     addProseMirrorPlugins() {
-      const inherited = this.parent?.() ?? []
-      // The official plugin's key is `lowlight$` (PluginKey("lowlight")).
-      const kept = inherited.filter((p) => !(p as unknown as { key: string }).key.startsWith('lowlight$'))
-      return [...kept, codeHighlight()]
+      return [...(this.parent?.() ?? []), codeHighlight()]
     }
-  }).configure({ lowlight, defaultLanguage: null })
+  }).configure({ defaultLanguage: null })
 }

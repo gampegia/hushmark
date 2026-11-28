@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 // Syntax colors in fenced code blocks: display only, and only for the blocks a change touches.
-import type { Editor } from '@tiptap/core'
+import { Editor } from '@tiptap/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { lowlight } from '../src/renderer/src/editor/nodes/code-highlight'
+import { createExtensions } from '../src/renderer/src/editor/extensions'
+import { LANGUAGES, lowlight } from '../src/renderer/src/editor/nodes/code-highlight'
 import { mountEditor } from './helpers/round-trip'
 
 afterEach(() => vi.restoreAllMocks())
@@ -112,5 +113,79 @@ describe('Code colors', () => {
     expect(hl).not.toHaveBeenCalled()
     expect(auto).not.toHaveBeenCalled()
     ed.destroy()
+  })
+
+  it.each([
+    ['paragraph', (ed: Editor) => ed.commands.setParagraph()],
+    ['heading', (ed: Editor) => ed.commands.setHeading({ level: 2 })],
+    ['toggle off', (ed: Editor) => ed.commands.toggleCodeBlock()]
+  ])('a highlighted block turned into a %s keeps no color spans', (_name, run) => {
+    const ed = mountEditor('```js\nconst a = 1\n```\n\nText')
+    ed.commands.setTextSelection(codeStart(ed, 0) + 2)
+    run(ed)
+    expect(ed.state.doc.firstChild?.type.name).not.toBe('codeBlock')
+    expect(ed.view.dom.querySelector('[class*="hljs"]')).toBeNull()
+    ed.destroy()
+  })
+})
+
+/** Code blocks render like in a fresh editor built from the same document, and no color span sits outside code. */
+function expectFresh(ed: Editor): void {
+  const fresh = new Editor({ element: document.createElement('div'), extensions: createExtensions(), content: ed.getJSON() })
+  const pres = (e: Editor): string[] => [...e.view.dom.querySelectorAll('pre')].map((p) => p.outerHTML)
+  expect(pres(ed)).toEqual(pres(fresh)) // placeholder classes elsewhere depend on focus, so compare code only
+  fresh.destroy()
+  for (const el of ed.view.dom.querySelectorAll('[class*="hljs"]')) expect(el.closest('pre')).not.toBeNull()
+}
+
+describe('Code colors follow every kind of change', () => {
+  const TWO = '```js\nconst a = 1\n```\n\n```python\ndef f(): pass\n```\n\nText'
+  const CASES: [string, string, (ed: Editor) => void][] = [
+    ['split a block in two', TWO, (ed) => ed.view.dispatch(ed.state.tr.split(codeStart(ed, 0) + 5))],
+    ['join two blocks', '```js\nconst a = 1\n```\n\n```js\nlet b = 2\n```', (ed) => ed.view.dispatch(ed.state.tr.join(codeStart(ed, 1) - 1))],
+    ['undo and redo typing', TWO, (ed) => {
+      ed.commands.insertContentAt(codeStart(ed, 1), 'class X: pass\n')
+      ed.commands.undo()
+      expectFresh(ed)
+      ed.commands.redo()
+    }],
+    ['delete a block', TWO, (ed) => {
+      const from = codeStart(ed, 0) - 1
+      ed.commands.deleteRange({ from, to: from + ed.state.doc.resolve(from).nodeAfter!.nodeSize })
+    }],
+    ['type in code inside a list item', '- Punkt\n\n  ```js\n  const a = 1\n  ```', (ed) => ed.commands.insertContentAt(codeStart(ed, 0), 'let ')],
+    ['lift code out of a list item', '- ```js\n  const a = 1\n  ```', (ed) => {
+      ed.commands.setTextSelection(codeStart(ed, 0) + 1)
+      ed.commands.liftListItem('listItem')
+    }],
+    ['type in code inside a callout', '> [!NOTE]\n> ```js\n> const a = 1\n> ```', (ed) => ed.commands.insertContentAt(codeStart(ed, 0), 'let ')],
+    ['block becomes a paragraph', TWO, (ed) => {
+      ed.commands.setTextSelection(codeStart(ed, 1) + 1)
+      ed.commands.setParagraph()
+    }],
+    ['reload with setContent', TWO, (ed) => ed.commands.setContent('```css\na { color: red }\n```\n\n```\nplain\n```', { contentType: 'markdown' })]
+  ]
+  it.each(CASES)('%s', (_name, md, run) => {
+    const ed = mountEditor(md)
+    expect(ed.view.dom.querySelector('pre code [class*="hljs"]')).not.toBeNull()
+    run(ed)
+    expectFresh(ed)
+    ed.destroy()
+  })
+})
+
+describe('Registered grammars', () => {
+  const SAMPLES: Record<string, string> = {
+    bash: 'echo "hi"', c: 'int main() { return 0; }', cpp: 'int main() { return 0; }', csharp: 'public class A {}',
+    css: 'a { color: red; }', diff: '+ added', go: 'func main() {}', java: 'public class A {}',
+    javascript: 'const a = 1', json: '{"a": 1}', markdown: '# Titel', php: '<?php echo 1; ?>',
+    powershell: 'Get-ChildItem -Path .', python: 'def f(): pass', rust: 'fn main() {}', sql: 'SELECT 1',
+    typescript: 'const a: number = 1', xml: '<a href="x"></a>', yaml: 'a: 1'
+  }
+  it.each(Object.keys(LANGUAGES))('%s highlights a one-line sample', (lang) => {
+    expect(SAMPLES[lang], `sample for ${lang}`).toBeDefined()
+    const tree = lowlight.highlight(lang, SAMPLES[lang])
+    const hasToken = JSON.stringify(tree).includes('"className"')
+    expect(hasToken).toBe(true)
   })
 })
