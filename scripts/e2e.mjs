@@ -337,8 +337,8 @@ const mdFile = findMd('Formeln Markdown.md')
 const mdSaved = mdFile ? readFileSync(mdFile, 'utf8') : ''
 check(mdSaved.includes('$a+b$'), 'Bearbeitete Formel als $a+b$ gespeichert')
 check(/^\$\$$/m.test(mdSaved), 'Blockformel als $$-Zeilen gespeichert')
-check(mdSaved.includes('```python') && !mdSaved.includes('\\[') &&!mdSaved.includes('katex'), 'Codeblock mit Sprache gespeichert, keine Block-Klammern und keine KaTeX-Reste')
-check(!/\\\(\s*a/.test(mdSaved) && mdSaved.includes('`\\(c\\)`'), 'Formeln außerhalb von Code ohne Klammer-Schreibweise, Code unverändert')
+check(mdSaved.includes('```python') && !mdSaved.includes('\\[') && !mdSaved.includes('katex'), 'Codeblock mit Sprache gespeichert, keine Block-Klammern und keine KaTeX-Reste')
+check(mdSaved.includes('`\\(c\\)`') && !mdSaved.replace('`\\(c\\)`', '').includes('\\('), 'Formeln außerhalb von Code ohne Klammer-Schreibweise, Code unverändert')
 check(mdSaved.includes('kostet $5 und ein Zirkel $10'), 'Preise mit $ bleiben Text')
 await win.screenshot({ path: join(shots, '9-formeln.png') })
 
@@ -358,16 +358,24 @@ await sleep(900)
 const callout = await win.evaluate(() => {
   const box = document.querySelector('.note-view.active .tiptap .callout[data-callout="warning"]')
   const tip = document.querySelector('.note-view.active .tiptap .callout[data-callout="tip"]')
+  const icon = box?.querySelector('.callout-icon svg')
   return {
-    icon: !!box?.querySelector('.callout-icon svg'),
+    icon: !!icon,
     title: box?.querySelector('.callout-title')?.textContent,
     bg: box ? getComputedStyle(box).backgroundColor : '',
-    page: getComputedStyle(document.body).backgroundColor,
-    iconColor: box ? getComputedStyle(box.querySelector('.callout-icon svg') ?? box).color : '',
+    iconColor: icon ? getComputedStyle(icon).color : '',
+    tokens: ['warning', 'warning-bg'].map((t) => {
+      const probe = document.createElement('span')
+      probe.style.color = `var(--callout-${t})`
+      document.body.append(probe)
+      const c = getComputedStyle(probe).color
+      probe.remove()
+      return c
+    }),
     label: tip ? getComputedStyle(tip, '::before').content : ''
   }
 })
-check(callout.icon && callout.title === 'Achtung' && callout.bg !== callout.page && callout.iconColor !== '', 'Callout als Kasten mit Icon und Titel dargestellt')
+check(callout.icon && callout.title === 'Achtung' && callout.iconColor === callout.tokens[0] && callout.bg === callout.tokens[1], 'Callout als Kasten mit Icon und Titel dargestellt')
 check(callout.label === '"Tipp"', 'Leerer Callout-Titel zeigt "Tipp" an')
 check((readFileSync(findMd('Hinweise.md'), 'utf8')).includes(calloutMd), 'Callouts unverändert gespeichert (ohne Standardtitel)')
 await win.screenshot({ path: join(shots, '5h-callouts.png') })

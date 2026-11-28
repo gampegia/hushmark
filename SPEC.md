@@ -54,7 +54,7 @@ schema: 1
 - Code language tags (`python`, `ts`, …) are kept, also for languages without colors.
 - Formulas are saved in the form they were loaded in. `\( \)` and `\[ \]` inside a file are kept as written (escaped text, not converted). On paste they become formulas (`$…$`, `$$…$$`).
 - A single-line `$$x$$` is inline math with `$$` delimiters, shown as a block when it is alone in its paragraph. A formula directly followed by a digit is saved as `$$x$$2`.
-- Price rule: inline math needs a closing `$` on the same line and no space right inside the delimiters. `$5 and $10` stays text.
+- Price rule: inline math needs a closing `$` on the same line and no space right inside the delimiters. A digit right after the closing `$` also makes it text. `$5 and $10` stays text.
 - Known normalisations on save (no characters are lost): blank lines between a list item and a following block (quote, code, formula) are dropped, and continuation indentation in ordered lists is normalised.
 
 ### Folder structure
