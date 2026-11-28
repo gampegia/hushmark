@@ -39,6 +39,15 @@ Uninstall "Notizen" afterwards (Settings → Apps); your notes stay where they a
 | `Alt+←` / `Alt+→` (mouse buttons 4/5) | Back / forward in this tab |
 | `Ctrl+V` | Paste image from clipboard |
 
+Markdown rendering:
+
+- Formulas: `$x^2$` is an inline formula, `$$` on its own lines is a block formula. Click a formula to edit its source, `Enter` closes it (`Ctrl+Enter` in a block formula). Prices like `$5 and $10` stay text.
+- Pasting an AI answer (ChatGPT, Claude): formulas, headings, lists, tables, code and links arrive as clean Markdown. Chat code-block headers and copy buttons are removed. Pasting into code stays verbatim.
+- Code blocks are colored for 19 languages. Unknown languages stay uncolored.
+- Callouts (`> [!NOTE]`, `> [!TIP]`, `> [!WARNING]` and others) are shown as boxes with an icon. An empty title shows a German default title (display only).
+- Footnotes (`[^a]`) show a number. The numbers are display only, the file keeps your labels.
+- Raw HTML in a note is shown as text and saved unchanged. It is never rendered.
+
 Links are standard relative Markdown links (`[Todo](../Work/Todo.md)`). They are updated automatically when notes or folders are renamed or moved. Broken links are shown dashed.
 
 - Dump lists: a note with `dump: true` in its frontmatter is a dump list. One note with `dump: global` is the general list, shown as `Allgemein`. `Ctrl+Alt+N` opens a small capture window: type a thought, press `Enter`, and it is added as `- [ ] <text>` to the chosen list. `Tab` / `Shift+Tab` (or the down / up arrow) switch the list, `Esc` closes without saving. The main window does not open. If no general list exists, the first capture creates `Inbox/Allgemein.md`. To make a project list, right-click a folder → "Dump-Liste hier anlegen". Checking an entry in a dump list moves it to the `## Erledigt` section at the bottom (one undo step); unchecking it there moves it back. If you click away from the capture window, your text and list choice are kept as a draft.
@@ -81,6 +90,9 @@ npm run dist                            # build the installer into dist\
 | `src/renderer/src/tabs.ts` | Tabs + autosave queue |
 | `src/renderer/src/editor/extensions.ts` | Editor features (one list, also used by tests) |
 | `src/renderer/src/ribbon.ts` | Formatting toolbar: add buttons in `GROUPS` |
+| `src/renderer/src/editor/syntax/` | Markdown scanners: formulas, callouts, footnotes, raw HTML, escaping |
+| `src/renderer/src/editor/paste/` | Paste handling: HTML cleanup and TeX recovery, Markdown detection |
+| `src/renderer/src/editor/nodes/` | Editor nodes and views: math, callout, footnote, raw HTML, code highlighting, AI paste |
 | `src/renderer/src/styles.css` | Design tokens at the top in `:root` |
 
 **Rule for changes:** unknown frontmatter fields and Markdown must always survive a save.

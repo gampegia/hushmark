@@ -17,6 +17,34 @@
   --danger-hover: #b8364d;
   --highlight: #fff3a3;
   --code-bg: #f3f4f6;
+  /* Code colors: calm, blue family next to --accent, all >= 4.5:1 on --code-bg */
+  --code-keyword: #3559a8;
+  --code-function: #2e4c8a;
+  --code-type: #2f6680;
+  --code-attr: #4d5f99;
+  --code-string: #42705c;
+  --code-number: #8a5a2b;
+  --code-comment: #6b6f76;
+  --code-meta: #6e6a86;
+  --raw-bg: #f6f6f8;
+  --raw-text: #686c73;
+  --raw-border: #d4d4da;
+  --math-error: #b4475a;
+  --math-edit-bg: #f4f7fd;
+  --math-edit-ring: #c8d6f5;
+  /* Callouts: accent (icon, title) and soft background per kind; accents >= 4.5:1 on their background */
+  --callout-note: #3560cc;
+  --callout-note-bg: #f1f5fe;
+  --callout-tip: #2a7a50;
+  --callout-tip-bg: #eff7f2;
+  --callout-important: #7357c9;
+  --callout-important-bg: #f4f1fc;
+  --callout-warning: #93600f;
+  --callout-warning-bg: #fcf6ea;
+  --callout-caution: #c2414f;
+  --callout-caution-bg: #fcf0f1;
+  --callout-other: #6b6f76;
+  --callout-other-bg: #f4f4f6;
   --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
   --shadow-md: 0 8px 24px rgba(16, 24, 40, 0.12), 0 2px 6px rgba(16, 24, 40, 0.06);
   --radius: 8px;
@@ -236,9 +264,60 @@ kbd {
 .tiptap a:has(.link-broken) { color: var(--text-muted); text-decoration-style: dashed; text-decoration-color: var(--text-faint); }
 .tiptap mark { background: var(--highlight); color: inherit; border-radius: 3px; padding: 0 2px; }
 .tiptap code { font-family: var(--font-mono); font-size: 0.88em; background: var(--code-bg); padding: 2px 5px; border-radius: 4px; }
-.tiptap pre { background: var(--code-bg); border-radius: var(--radius); padding: 12px 16px; overflow-x: auto; }
-.tiptap pre code { background: none; padding: 0; font-size: 13px; line-height: 1.55; }
+.tiptap pre { background: var(--code-bg); border-radius: var(--radius); padding: 12px 16px; overflow-x: auto; font-size: 13px; line-height: 1.55; }
+.tiptap pre code { background: none; padding: 0; font-size: inherit; }
+/* Syntax colors (lowlight classes); unknown languages stay plain */
+.tiptap pre .hljs-keyword, .tiptap pre .hljs-built_in, .tiptap pre .hljs-tag, .tiptap pre .hljs-name { color: var(--code-keyword); }
+.tiptap pre .hljs-title, .tiptap pre .hljs-title.function_ { color: var(--code-function); }
+.tiptap pre .hljs-type, .tiptap pre .hljs-class, .tiptap pre .hljs-title.class_ { color: var(--code-type); }
+.tiptap pre .hljs-attr, .tiptap pre .hljs-attribute, .tiptap pre .hljs-property, .tiptap pre .hljs-variable, .tiptap pre .hljs-template-variable { color: var(--code-attr); }
+.tiptap pre .hljs-string, .tiptap pre .hljs-regexp, .tiptap pre .hljs-addition, .tiptap pre .hljs-link { color: var(--code-string); }
+.tiptap pre .hljs-number, .tiptap pre .hljs-literal, .tiptap pre .hljs-deletion, .tiptap pre .hljs-symbol { color: var(--code-number); }
+.tiptap pre .hljs-comment, .tiptap pre .hljs-quote { color: var(--code-comment); }
+.tiptap pre .hljs-meta, .tiptap pre .hljs-bullet { color: var(--code-meta); }
+.tiptap pre .hljs-section { color: var(--code-keyword); font-weight: 600; }
+/* Interpolations and parameters read as plain code, not as the string or signature around them */
+.tiptap pre .hljs-subst, .tiptap pre .hljs-params { color: var(--text); }
+.tiptap pre .hljs-emphasis { font-style: italic; }
+.tiptap pre .hljs-strong { font-weight: 600; }
+/* Raw HTML: shown as muted source text, never rendered. A dashed outline instead of the code fill
+   marks it as inert, like a broken link. */
+.tiptap pre.raw-block { background: none; border: 1px dashed var(--raw-border); color: var(--raw-text); padding: 8px 12px; font-size: 12px; white-space: pre-wrap; }
+.tiptap .raw-inline { font-family: var(--font-mono); font-size: 0.85em; color: var(--raw-text); background: var(--raw-bg); border-radius: 4px; padding: 1px 3px; }
 .tiptap blockquote { margin-left: 0; padding-left: 14px; border-left: 3px solid var(--border-strong); color: var(--text-muted); }
+/* Callout: icon column + body (title first). Empty title shows the default label from
+   data-default-title as an overlay in the title line (display only, never saved). */
+.tiptap .callout {
+  --c: var(--callout-other); --c-bg: var(--callout-other-bg);
+  position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 10px;
+  margin: 0.8em 0; padding: 12px 16px 12px 14px; background: var(--c-bg); border-radius: var(--radius-sm);
+}
+.tiptap .callout[data-callout='note'] { --c: var(--callout-note); --c-bg: var(--callout-note-bg); }
+.tiptap .callout[data-callout='tip'] { --c: var(--callout-tip); --c-bg: var(--callout-tip-bg); }
+.tiptap .callout[data-callout='important'] { --c: var(--callout-important); --c-bg: var(--callout-important-bg); }
+.tiptap .callout[data-callout='warning'] { --c: var(--callout-warning); --c-bg: var(--callout-warning-bg); }
+.tiptap .callout[data-callout='caution'] { --c: var(--callout-caution); --c-bg: var(--callout-caution-bg); }
+.tiptap .callout-icon { grid-column: 1; grid-row: 1; display: flex; align-items: center; height: 1.65em; color: var(--c); user-select: none; pointer-events: none; }
+.tiptap .callout-body { grid-column: 2; grid-row: 1; min-width: 0; }
+.tiptap .callout-body > * + * { margin-top: 0.4em; }
+.tiptap .callout-title { font-weight: 600; color: var(--c); }
+.tiptap .callout[data-default-title]::before {
+  content: attr(data-default-title); position: absolute; grid-column: 2; grid-row: 1; top: 0; left: 0;
+  font-weight: 500; color: var(--c); pointer-events: none; user-select: none;
+}
+.tiptap .callout .callout { margin: 0.4em 0; }
+/* Footnotes: numbers come from the footnoteNumbers decoration (data-n), display only */
+.tiptap .footnote-ref { font-size: 0.72em; line-height: 0; vertical-align: super; padding: 0 1px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.tiptap .footnote-ref::after { content: attr(data-n); }
+.tiptap .footnote-ref.footnote-missing { color: var(--text-muted); }
+.tiptap .footnote-ref.ProseMirror-selectednode { outline: 1px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
+.tiptap .footnote-group { margin-top: 1.2em; padding-top: 0.6em; border-top: 1px solid var(--border); font-size: 0.88em; line-height: 1.55; color: var(--text-muted); }
+.tiptap .footnote-def { position: relative; padding-left: 1.8em; }
+.tiptap .footnote-def + .footnote-def { margin-top: 0.2em; }
+.tiptap .footnote-def::before {
+  content: attr(data-n); position: absolute; left: 0; width: 1.3em; text-align: right;
+  color: var(--text-muted); font-variant-numeric: tabular-nums; pointer-events: none; user-select: none;
+}
 .tiptap hr { border: none; border-top: 1px solid var(--border); margin: 1.5em 0; }
 .tiptap ul, .tiptap ol { padding-left: 1.5em; margin: 0.4em 0; }
 .tiptap li > p { margin: 0; }
@@ -254,6 +333,34 @@ kbd {
 .tiptap table { border-collapse: collapse; width: 100%; font-size: 14px; }
 .tiptap th, .tiptap td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
 .tiptap th { background: var(--bg-subtle); font-weight: 600; }
+/* Formeln: KaTeX-Ausgabe; ausgewählt wird der LaTeX-Quelltext im Feld bearbeitet (kein Übergang, sofort:
+   öffnet auch per Pfeiltaste, viele Male am Tag) */
+.tiptap .math-inline { display: inline-block; border-radius: 4px; padding: 0 1px; cursor: pointer; }
+.tiptap .math-block, .tiptap .math-inline.math-display { display: block; margin: 0.8em 0; padding: 4px 8px; border-radius: var(--radius-sm); text-align: center; cursor: pointer; }
+.tiptap .math-render .katex-display { margin: 0; }
+@media (hover: hover) and (pointer: fine) {
+  .tiptap .math-inline, .tiptap .math-block { transition: background-color 120ms ease; }
+  .tiptap .math-inline:hover, .tiptap .math-block:hover { background: var(--bg-subtle); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tiptap .math-inline, .tiptap .math-block { transition: none; }
+}
+.tiptap .math-inline.ProseMirror-selectednode, .tiptap .math-block.ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tiptap .math-editing, .tiptap .math-editing.ProseMirror-selectednode { cursor: text; background: var(--math-edit-bg); outline: 1px solid var(--math-edit-ring); outline-offset: 0; }
+.tiptap .math-editing:hover { background: var(--math-edit-bg); }
+.tiptap .math-inline.math-editing { padding: 0 4px; }
+.tiptap .math-block.math-editing, .tiptap .math-inline.math-display.math-editing { padding: 8px 12px; }
+.tiptap .math-editing > .math-render { display: none; }
+.tiptap .math-error > .math-render { font-family: var(--font-mono); font-size: 0.85em; color: var(--math-error); text-decoration: underline wavy var(--math-error); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.tiptap .math-source {
+  font-family: var(--font-mono); font-size: 0.88em; line-height: inherit; color: var(--text);
+  background: transparent; border: none; outline: none; padding: 0; margin: 0;
+}
+/* Width follows the typed source, so the field neither jumps wide nor leaves a gap (size attr is the fallback) */
+.tiptap input.math-source { width: auto; max-width: 100%; field-sizing: content; min-width: 2ch; }
+.tiptap textarea.math-source { display: block; width: 100%; resize: none; text-align: left; font-size: 13px; line-height: 1.55; overflow: hidden; }
+.tiptap .math-source.math-invalid { color: var(--math-error); }
+.tiptap .math-editing:has(.math-invalid) { outline-color: var(--math-error); }
 .tiptap p.is-editor-empty:first-child::before {
   content: attr(data-placeholder); color: var(--text-faint); float: left; height: 0; pointer-events: none;
 }

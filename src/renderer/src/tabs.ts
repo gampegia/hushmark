@@ -15,6 +15,7 @@ import {
 import { appendEntry, type DumpKind } from '../../shared/dump'
 import { planRewrite, rewriteLinks, type RewritePlan } from '../../shared/link-rewrite'
 import { createNoteIndex, type NoteIndex } from '../../shared/links'
+import { MATH_FLUSH } from './editor/nodes/math-view'
 import { createNoteEditor, placeCursorToken, type EditorLinkHost } from './editor/note-editor'
 import { icon } from './icons'
 import { NavHistory } from './nav-history'
@@ -392,6 +393,13 @@ export class Tabs {
 
   /** Blockierendes Speichern aller offenen Änderungen (Beenden, Herunterfahren, Fenster zu). */
   flushSync(): void {
+    // An open formula field is saved synchronously first, so the typed LaTeX reaches the document
+    // (and marks the tab dirty) before saving. A source the field refuses is kept as text.
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active.closest('.math-source')) {
+      active.dispatchEvent(new Event(MATH_FLUSH))
+      if (active.isConnected) active.blur()
+    }
     for (const tab of this.tabs) {
       if (!tab.dirty) continue
       clearTimeout(tab.timer)

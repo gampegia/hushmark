@@ -2,7 +2,7 @@
 // Startet die gebaute App mit einem Test-Notizordner, tippt, beendet hart (wie Absturz) und prüft die Dateien.
 // Aufruf: npm run build && node scripts/e2e.mjs [screenshot-ordner]
 import { _electron as electron } from 'playwright-core'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, mkdirSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -25,6 +25,18 @@ const check = (ok, label) => {
   if (!ok) failed++
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// Wartet auf das Autospeichern: prüft alle 100 ms, bis die Datei existiert und pred(text) gilt, höchstens 5 s.
+// path: Pfad oder Funktion, die den Pfad (oder null) liefert. Gibt den letzten Text zurück ('' ohne Datei).
+async function waitForFile(path, pred = () => true) {
+  let text = ''
+  for (let i = 0; i <= 50; i++) {
+    const p = typeof path === 'function' ? path() : path
+    text = p && existsSync(p) ? readFileSync(p, 'utf8') : ''
+    if (p && existsSync(p) && pred(text)) return text
+    await sleep(100)
+  }
+  return text
+}
 // Sucht eine .md-Datei rekursiv im Notizordner (ohne versteckte Ordner), gibt den absoluten Pfad oder null zurück
 const findMd = (name, dir = vault) => {
   for (const f of readdirSync(dir)) {
@@ -69,6 +81,15 @@ async function launch() {
 const focusTaken = (app) =>
   app.evaluate(({ BrowserWindow }) => globalThis.__focusTaken + BrowserWindow.getAllWindows().filter((w) => w.isFocused()).length)
 
+// ---------- 0. Build: KaTeX-Schriften als lokale Dateien (CSP blockiert data:- und Fremd-Schriften) ----------
+{
+  const dir = join(root, 'out', 'renderer', 'assets')
+  const assets = existsSync(dir) ? readdirSync(dir) : []
+  check(assets.some((f) => /^KaTeX_Main-Regular.*\.woff2$/.test(f)), 'KaTeX-Schriften als Dateien gebaut')
+  const css = assets.filter((f) => f.endsWith('.css')).map((f) => readFileSync(join(dir, f), 'utf8')).join('\n')
+  check(!/url\(\s*['"]?(?:https?:|data:)/.test(css), 'Gebautes CSS ohne http- oder data:-URLs')
+}
+
 // ---------- 1. Start ----------
 let { app, win } = await launch()
 await win.screenshot({ path: join(shots, '1-leer.png') })
@@ -90,7 +111,7 @@ await win.keyboard.type('Wichtig: Deadline ist Freitag. Doku: https://example.co
 // letztes Wort markieren und per Ribbon markieren (Highlight)
 await win.keyboard.press('Shift+Home')
 await win.click('button.rb[title^="Fett"]')
-await sleep(900)
+await waitForFile(join(vault, 'Meeting Q4.md'), (t) => t.includes('**'))
 
 const files = readdirSync(vault).filter((f) => f.endsWith('.md'))
 check(files.includes('Meeting Q4.md'), `Dateiname aus Titel: ${files.join(', ')}`)
@@ -115,7 +136,10 @@ await sleep(200)
 await win.click('.menu-item:has-text("Meeting")')
 await sleep(500)
 await win.keyboard.type('Alice, Bob')
-await sleep(900)
+await waitForFile(() => {
+  const f = readdirSync(join(vault, 'Projekte')).find((n) => n.startsWith('Meeting '))
+  return f ? join(vault, 'Projekte', f) : null
+}, (t) => t.includes('Alice, Bob'))
 const projFiles = readdirSync(join(vault, 'Projekte'))
 check(projFiles.some((f) => f.startsWith('Meeting ')), `Notiz aus Vorlage im ausgewählten Ordner: ${projFiles.join(', ')}`)
 check((await win.locator('.tab').count()) === 2, 'Zwei Tabs offen')
@@ -177,7 +201,7 @@ await sleep(300)
 await win.keyboard.type('Linkziel')
 await win.keyboard.press('Enter')
 await win.keyboard.type('Zieltext')
-await sleep(900)
+await waitForFile(() => findMd('Linkziel.md'), (t) => t.includes('Zieltext'))
 // Ziel-Tab schliessen: sonst würde der Klick nur den offenen Tab aktivieren (ein Tab pro Notiz)
 await win.keyboard.press('Control+W')
 await sleep(300)
@@ -191,7 +215,7 @@ await win.waitForSelector('.lp-search')
 await win.keyboard.type('Linkziel')
 await sleep(300)
 await win.keyboard.press('Enter')
-await sleep(900)
+await waitForFile(() => findMd('Linkquelle.md'), (t) => t.includes('[Linkziel](Linkziel.md)'))
 const srcFile = findMd('Linkquelle.md')
 check(!!srcFile && readFileSync(srcFile, 'utf8').includes('[Linkziel](Linkziel.md)'), 'Link in Standardform gespeichert')
 
@@ -235,10 +259,216 @@ await sleep(200)
 await win.keyboard.press('Control+A')
 await win.keyboard.type('Linkziel Neu')
 await win.keyboard.press('Enter')
-await sleep(900)
+await waitForFile(() => findMd('Linkquelle.md'), (t) => t.includes('[Linkziel Neu]'))
 check(readFileSync(findMd('Linkquelle.md'), 'utf8').includes('[Linkziel Neu](Linkziel%20Neu.md)'), 'Umbenennen aktualisiert Link in anderer Notiz')
 check((await win.locator('.note-view.active .tiptap a').first().innerText()).trim() === 'Linkziel Neu', 'Offener Tab zeigt neuen Linktext')
 await win.screenshot({ path: join(shots, '5c-links.png') })
+
+// ---------- 7d. Formeln: KaTeX-Darstellung, Klick öffnet den Quelltext ----------
+await win.click('#new-note')
+await sleep(300)
+await win.keyboard.type('Formeln')
+await win.keyboard.press('Enter')
+await win.keyboard.type('Fläche $x^2$ fertig')
+await waitForFile(() => findMd('Formeln.md'), (t) => t.includes('Fläche $x^2$ fertig'))
+const mathFile = findMd('Formeln.md')
+check(!!mathFile && readFileSync(mathFile, 'utf8').includes('Fläche $x^2$ fertig'), 'Getippte Formel als $x^2$ gespeichert')
+check((await win.locator('.note-view.active .tiptap .math-inline .math-render .katex').count()) === 1, 'Formel wird mit KaTeX dargestellt')
+check(
+  await win.evaluate(async () => {
+    await document.fonts.ready
+    return document.fonts.check('16px KaTeX_Main')
+  }),
+  'KaTeX-Schrift lokal geladen'
+)
+await win.screenshot({ path: join(shots, '5e-formel.png') })
+await win.click('.note-view.active .tiptap .math-inline')
+await win.waitForSelector('.note-view.active .tiptap input.math-source')
+check((await win.inputValue('.note-view.active .tiptap input.math-source')) === 'x^2', 'Klick öffnet den Quelltext der Formel')
+await win.screenshot({ path: join(shots, '5f-formel-bearbeiten.png') })
+await win.fill('.note-view.active .tiptap input.math-source', 'y^3')
+await win.press('.note-view.active .tiptap input.math-source', 'Enter')
+await waitForFile(mathFile, (t) => t.includes('$y^3$'))
+check(readFileSync(mathFile, 'utf8').includes('Fläche $y^3$ fertig'), 'Bearbeitete Formel gespeichert')
+check((await win.locator('.note-view.active .tiptap input.math-source').count()) === 0, 'Enter schliesst den Quelltext')
+// A formula with an escaped dollar saves, and opening it again then Enter closes it unchanged.
+await win.click('.note-view.active .tiptap .math-inline')
+await win.waitForSelector('.note-view.active .tiptap input.math-source')
+await win.fill('.note-view.active .tiptap input.math-source', '\\$5')
+await win.press('.note-view.active .tiptap input.math-source', 'Enter')
+await waitForFile(mathFile, (t) => t.includes('$\\$5$'))
+check(readFileSync(mathFile, 'utf8').includes('Fläche $\\$5$ fertig'), 'Formel mit \\$ gespeichert')
+await win.click('.note-view.active .tiptap .math-inline')
+await win.waitForSelector('.note-view.active .tiptap input.math-source')
+await win.press('.note-view.active .tiptap input.math-source', 'Enter')
+check((await win.locator('.note-view.active .tiptap input.math-source').count()) === 0, 'Unveränderte Formel mit \\$ schliesst mit Enter')
+check(readFileSync(mathFile, 'utf8').includes('Fläche $\\$5$ fertig'), 'Unveränderte Formel mit \\$ bleibt in der Datei gleich')
+
+// ---------- 7e. KI-Antwort einfügen (Auswahl aus ChatGPT mit KaTeX) ----------
+await win.click('#new-note')
+await sleep(300)
+await win.keyboard.type('Eingefuegt')
+await win.keyboard.press('Enter')
+const aiHtml = readFileSync(join(root, 'tests', 'fixtures', 'paste', 'chatgpt-selection.html'), 'utf8')
+await win.evaluate((html) => {
+  const dt = new DataTransfer()
+  dt.setData('text/html', html)
+  dt.setData('text/plain', 'Energie und Masse')
+  const target = document.querySelector('.note-view.active .tiptap')
+  target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+}, aiHtml)
+await waitForFile(() => findMd('Eingefuegt.md'), (t) => t.includes('$E = mc^2$'))
+const pasteFile = findMd('Eingefuegt.md')
+const pasted = pasteFile ? readFileSync(pasteFile, 'utf8') : ''
+check(pasted.includes('$E = mc^2$') && pasted.includes('$$\n\\int_0^1 x\\,dx = \\frac{1}{2}\n$$'), 'Eingefügte Formeln als $ und $$ gespeichert')
+check(pasted.includes('```python') && pasted.includes('**Joule**') && !pasted.includes('katex'), 'Code, Fett und Tabelle ohne KaTeX-Reste gespeichert')
+check((await win.locator('.note-view.active .tiptap .math-render .katex').count()) === 3, 'Eingefügte Formeln mit KaTeX dargestellt')
+const codeColors = await win.evaluate(() => {
+  const kw = document.querySelector('.note-view.active .tiptap pre code [class*="hljs-"]')
+  if (!kw) return null
+  const probe = document.createElement('span')
+  probe.style.color = getComputedStyle(document.documentElement).getPropertyValue('--code-keyword')
+  document.body.append(probe)
+  const tokenColors = ['keyword', 'function', 'type', 'attr', 'string', 'number', 'comment', 'meta'].map((t) => {
+    probe.style.color = `var(--code-${t})`
+    return getComputedStyle(probe).color
+  })
+  probe.remove()
+  return { color: getComputedStyle(kw).color, tokenColors }
+})
+check(!!codeColors && codeColors.tokenColors.includes(codeColors.color), 'Python-Codeblock zeigt Syntaxfarben aus den Tokens')
+await win.screenshot({ path: join(shots, '5g-einfuegen.png') })
+
+// ---------- 7e2. Markdown aus Claude einfügen, Formel bearbeiten, gespeicherte Datei prüfen ----------
+await win.click('#new-note')
+await sleep(300)
+await win.keyboard.type('Formeln Markdown')
+await win.keyboard.press('Enter')
+const aiMd = readFileSync(join(root, 'tests', 'fixtures', 'paste', 'claude-copy.md'), 'utf8')
+await win.click('.note-view.active .tiptap')
+await win.evaluate((md) => {
+  const dt = new DataTransfer()
+  dt.setData('text/plain', md)
+  const target = document.querySelector('.note-view.active .tiptap')
+  target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+}, aiMd)
+await sleep(600)
+check((await win.locator('.note-view.active .tiptap h1').count()) === 1 && (await win.locator('.note-view.active .tiptap .math-inline').count()) >= 1, 'Eingefügtes Markdown: Überschrift und Formel dargestellt')
+check((await win.locator('.note-view.active .tiptap .math-block .katex').count()) === 1, 'Eingefügte Blockformel dargestellt')
+await win.click('.note-view.active .tiptap .math-inline')
+await win.waitForSelector('.note-view.active .tiptap input.math-source')
+await win.fill('.note-view.active .tiptap input.math-source', 'a+b')
+await win.press('.note-view.active .tiptap input.math-source', 'Enter')
+await waitForFile(() => findMd('Formeln Markdown.md'), (t) => t.includes('$a+b$'))
+const mdFile = findMd('Formeln Markdown.md')
+const mdSaved = mdFile ? readFileSync(mdFile, 'utf8') : ''
+check(mdSaved.includes('$a+b$'), 'Bearbeitete Formel als $a+b$ gespeichert')
+check(/^\$\$$/m.test(mdSaved), 'Blockformel als $$-Zeilen gespeichert')
+check(mdSaved.includes('```python') && !mdSaved.includes('\\[') && !mdSaved.includes('katex'), 'Codeblock mit Sprache gespeichert, keine Block-Klammern und keine KaTeX-Reste')
+check(mdSaved.includes('`\\(c\\)`') && !mdSaved.replace('`\\(c\\)`', '').includes('\\('), 'Formeln außerhalb von Code ohne Klammer-Schreibweise, Code unverändert')
+check(mdSaved.includes('kostet $5 und ein Zirkel $10'), 'Preise mit $ bleiben Text')
+await win.screenshot({ path: join(shots, '9-formeln.png') })
+
+// ---------- 7f. Callouts: Kasten mit Icon, leerer Titel zeigt den deutschen Standardtitel ----------
+await win.click('#new-note')
+await sleep(300)
+await win.keyboard.type('Hinweise')
+await win.keyboard.press('Enter')
+const calloutMd = '> [!WARNING] Achtung\n> Text\n\n> [!TIP]\n> Leer'
+await win.evaluate((text) => {
+  const dt = new DataTransfer()
+  dt.setData('text/plain', text)
+  const target = document.querySelector('.note-view.active .tiptap')
+  target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+}, calloutMd)
+await waitForFile(() => findMd('Hinweise.md'), (t) => t.includes(calloutMd))
+const callout = await win.evaluate(() => {
+  const box = document.querySelector('.note-view.active .tiptap .callout[data-callout="warning"]')
+  const tip = document.querySelector('.note-view.active .tiptap .callout[data-callout="tip"]')
+  const icon = box?.querySelector('.callout-icon svg')
+  return {
+    icon: !!icon,
+    title: box?.querySelector('.callout-title')?.textContent,
+    bg: box ? getComputedStyle(box).backgroundColor : '',
+    iconColor: icon ? getComputedStyle(icon).color : '',
+    tokens: ['warning', 'warning-bg'].map((t) => {
+      const probe = document.createElement('span')
+      probe.style.color = `var(--callout-${t})`
+      document.body.append(probe)
+      const c = getComputedStyle(probe).color
+      probe.remove()
+      return c
+    }),
+    label: tip ? getComputedStyle(tip, '::before').content : ''
+  }
+})
+check(callout.icon && callout.title === 'Achtung' && callout.iconColor === callout.tokens[0] && callout.bg === callout.tokens[1], 'Callout als Kasten mit Icon und Titel dargestellt')
+check(callout.label === '"Tipp"', 'Leerer Callout-Titel zeigt "Tipp" an')
+check((readFileSync(findMd('Hinweise.md'), 'utf8')).includes(calloutMd), 'Callouts unverändert gespeichert (ohne Standardtitel)')
+await win.screenshot({ path: join(shots, '5h-callouts.png') })
+// Caret around the non-editable icon: arrow keys move between title and body text, never into
+// the icon or in front of it.
+const caretAt = () =>
+  win.evaluate(() => {
+    const sel = document.getSelection()
+    const n = sel?.anchorNode
+    const el = n ? (n.nodeType === 1 ? n : n.parentElement) : null
+    if (!el) return 'none'
+    if (el.closest('.callout-icon')) return 'icon'
+    const box = el.closest('.callout')
+    if (box && !el.closest('.callout-body')) return 'box'
+    if (el.closest('.callout-title')) return `title:${box.getAttribute('data-callout')}`
+    const p = el.closest('p')
+    return p ? `p:${p.textContent}:${sel.anchorOffset === 0 ? 'start' : 'end'}` : el.tagName
+  })
+await win.evaluate(() => {
+  const leer = [...document.querySelectorAll('.note-view.active .tiptap .callout p')].find((p) => p.textContent === 'Leer')
+  leer.closest('.tiptap').focus()
+  document.getSelection().collapse(leer.firstChild, 0)
+})
+await sleep(100)
+const caretSteps = [['ArrowLeft', 'title:tip'], ['ArrowLeft', 'p:Text:end'], ['ArrowDown', 'title:tip'], ['ArrowUp', 'p:Text:end'], ['ArrowRight', 'title:tip'], ['ArrowUp', 'p:Text:end']]
+const caretSeen = []
+for (const [k] of caretSteps) {
+  await win.keyboard.press(k)
+  await sleep(80)
+  caretSeen.push(await caretAt())
+}
+const caretWant = caretSteps.map(([, w]) => w)
+check(caretSeen.every((c, i) => c === caretWant[i] || (caretWant[i].startsWith('p:Text') && c.startsWith('p:Text'))), `Pfeiltasten springen am Callout-Icon vorbei (${caretSeen.join(', ')})`)
+// Title start of the first callout: Left and Up stay in the text, never in or before the icon
+await win.evaluate(() => {
+  const title = document.querySelector('.note-view.active .tiptap .callout[data-callout="warning"] .callout-title')
+  document.getSelection().collapse(title.firstChild, 0)
+})
+await sleep(100)
+const edge = []
+for (const k of ['ArrowLeft', 'ArrowUp']) {
+  await win.keyboard.press(k)
+  await sleep(80)
+  edge.push(await caretAt())
+}
+check(edge.every((c) => c !== 'icon' && c !== 'box' && c !== 'none'), `Caret am Titelanfang bleibt im Text (${edge.join(', ')})`)
+
+// ---------- 7g. Fussnoten: Nummer an Verweis und Definition, Öffnen speichert nichts ----------
+const fnFile = join(vault, 'Fussnoten.md')
+const fnMd = 'Satz mit Fussnotenverweis[^a].\n\n[^a]: Die Definition.\n'
+writeFileSync(fnFile, fnMd)
+const fnMtime = statSync(fnFile).mtimeMs
+await sleep(500)
+await win.keyboard.press('Control+Shift+F')
+await win.keyboard.type('Fussnotenverweis')
+await sleep(500)
+await win.click('.search-hit')
+await sleep(1200)
+const fn = await win.evaluate(() => ({
+  ref: document.querySelector('.note-view.active .tiptap .footnote-ref')?.getAttribute('data-n'),
+  def: document.querySelector('.note-view.active .tiptap .footnote-def')?.getAttribute('data-n'),
+  shown: getComputedStyle(document.querySelector('.note-view.active .tiptap .footnote-ref'), '::after').content
+}))
+check(fn.ref === '1' && fn.def === '1' && fn.shown === '"1"', `Fussnote zeigt ihre Nummer (${JSON.stringify(fn)})`)
+check(readFileSync(fnFile, 'utf8') === fnMd && statSync(fnFile).mtimeMs === fnMtime, 'Öffnen einer Notiz mit Fussnoten speichert nichts')
+await win.screenshot({ path: join(shots, '5i-fussnoten.png') })
 
 // ---------- 9. Schnell erfassen ----------
 await win.click('#new-folder')
@@ -289,7 +519,7 @@ await cap.waitForFunction(() => document.activeElement?.id === 'capture-input')
 await cap.keyboard.press('Tab')
 await cap.keyboard.type('Zweite Idee')
 await cap.keyboard.press('Enter')
-await sleep(900)
+await waitForFile(dumpFile, (t) => t.includes('Ungespeichert') && t.includes('- [ ] Zweite Idee'))
 const dumpText = readFileSync(dumpFile, 'utf8')
 check(dumpText.includes('Ungespeichert') && dumpText.includes('- [ ] Zweite Idee'), 'Eintrag in Tab-Liste: ungespeicherte Eingabe bleibt')
 const tabText = await win.locator('.note-view.active .tiptap').innerText()
@@ -318,7 +548,7 @@ check(readConfig().capture?.draft === null, 'Escape verwirft den Entwurf')
 
 // Abhaken verschiebt nach „Erledigt“, ein Undo-Schritt
 await win.click('.note-view.active ul[data-type="taskList"] > li:has-text("Zweite Idee") input[type="checkbox"]')
-await sleep(900)
+await waitForFile(dumpFile, (t) => /## Erledigt[\s\S]*- \[x\] Zweite Idee/.test(t))
 const doneText = readFileSync(dumpFile, 'utf8')
 check(doneText.includes('## Erledigt') && /## Erledigt[\s\S]*- \[x\] Zweite Idee/.test(doneText), 'Abgehakter Eintrag unter „Erledigt“')
 await win.keyboard.press('Control+Z')

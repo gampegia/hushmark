@@ -7,19 +7,19 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 
 | # | Item | Status | Branch | Spec / plan |
 |---|---|---|---|---|
-| F2 | Quick capture / dump lists: capture window on `Ctrl+Alt+N`, lists marked by `dump:` frontmatter, checked entries move to "Erledigt" | review | `feature/quick-capture` | [spec](superpowers/specs/2026-11-28-quick-capture-design.md) |
+| F3 | Render most standard Markdown: no damage on save (HTML, footnotes, ~x~, [[…]], callouts), KaTeX formulas, paste of AI answers (HTML with KaTeX, Markdown with \( \)), code colors, callouts, footnotes | review | `feature/markdown-rendering` | [spec](superpowers/specs/2026-11-29-markdown-rendering-design.md) |
 
 ## Next (requested by the user)
 
 | # | Item | Notes |
 |---|---|---|
-| F3 | Render most standard Markdown | Not every element needs a toolbar button. Candidates: footnotes, code syntax highlighting, math, sub/superscript, callouts; check what is missing today. |
 
 ## Done
 
 | # | Item | PR |
 |---|---|---|
 | F1 | Note links | [#2](https://github.com/gampegia/hushmark/pull/2) |
+| F2 | Quick capture / dump lists | [#3](https://github.com/gampegia/hushmark/pull/3) |
 
 ## Later (agreed ideas)
 
@@ -39,7 +39,25 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 - No "changed outside" toast when typing during an external-change reload.
 - e2e window takes focus; stray OS keystrokes can make it flaky (`showInactive()` in test mode).
 
+## Follow-ups from F3 (not blocking)
+
+No character is lost in any of these; most are stock TipTap list behaviour.
+
+- User check: copy a real ChatGPT and Claude answer (formula + code block) with Ctrl+C and with the copy button, paste, save. Test fixtures were built from memory.
+- List items: `- # H` saves as `- H` (the `#` is lost); `- ---` and `- a\n  ---` lose the rule; `1. a\n\n   ---` becomes a setext heading on the second save; a link definition inside an item is dropped.
+- Ordered lists: `1)` and `a)` save as `1.` / `a.`, `0.` as `1.`, loose lists become tight; `1. > q` saves as `1. \> q`; a list with a checkbox or block-first item uses the stock path.
+- Code pasted into a heading stores a newline (`# Tq\nw`, malformed on reload).
+- Brackets in text (`[1]`, `a[i]`, `[Option]`) gain `\[ \]` on the first save. Escape only where a link could form.
+- Footnotes: a table after a definition line inside a list item becomes text; `- item\n  [^1]: x\n  weiter` gains a blank line; duplicate definition ids are not flagged.
+- Escaper: `` x*`c`* `` and `a <!-- b` are over-escaped; a bare e-mail is autolinked on load; `- #hashtag` plus a hard break ends the item.
+- Callouts: body lexed without the marker line (`> [!NOTE]\n>     x` becomes fenced code); deleting a title with a two-space separator leaves trailing spaces.
+- Paste: a one-word paragraph sharing a `div` with one code block can be read as the code header; bare `<pre>` without `<code>` gains a blank last line.
+- Raw HTML: a non-block tag line under a task item ends the item; block start detection is quadratic on unclosed tags.
+- A refused (invalid) formula source is lost on a shortcut close (the original formula stays).
+
 ## Ideas (not yet agreed)
+
+- Markdown rendering left out of F3: mermaid diagrams, emoji shortcodes, rendered sub-/superscript, definition lists
 
 - Backlinks ("what links here")
 - Dark mode (colors are already CSS variables)

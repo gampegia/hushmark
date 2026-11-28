@@ -1,0 +1,483 @@
+// Markdown safety on load and save: strikethrough only on `~~`, minimal text escaping.
+import type { AnyExtension, Editor, JSONContent, MarkdownToken } from '@tiptap/core'
+import Strike from '@tiptap/extension-strike'
+import { escapeMarkdownText, planDollars, starCandidates, UNKNOWN, type DollarPlan, type DollarUnit, type EscapeContext } from '../syntax/escape'
+import { scanInlineMath } from '../syntax/math-scan'
+
+type MarkdownLexer = { inlineTokens: (src: string) => MarkdownToken[] }
+
+// `~~text~~` with exactly two tildes on each side, no space inside the delimiters and no
+// `~~` in between (single tildes inside are text). Any other tilde run is plain text, so
+// marked's built-in GFM rule never reads `~x~` as strikethrough (preflight M9).
+function tokenizeTilde(src: string, lexer: MarkdownLexer): MarkdownToken | undefined {
+  const run = /^~+/.exec(src)?.[0]
+  if (!run) return undefined
+  if (run.length === 2 && src[2] && !/\s/.test(src[2])) {
+    const close = /(?<!~)~~(?!~)/g
+    close.lastIndex = 3
+    for (let m = close.exec(src); m; m = close.exec(src)) {
+      const inner = src.slice(2, m.index)
+      if (/(?<!~)~~(?!~)/.test(inner)) break
+      if (/\s/.test(inner[inner.length - 1])) continue
+      return { type: 'del', raw: src.slice(0, m.index + 2), text: inner, tokens: lexer.inlineTokens(inner) }
+    }
+  }
+  return { type: 'text', raw: run, text: run }
+}
+
+const LIST_ITEMS = new Set(['listItem', 'taskItem'])
+const CELLS = new Set(['tableCell', 'tableHeader'])
+
+interface ManagerInternals {
+  codeTypes: Set<string>
+  applyMarkToContent: (type: string, content: JSONContent[], attrs?: Record<string, unknown>) => JSONContent[]
+  serialize: (doc: JSONContent) => string
+  encodeTextForMarkdown: (text: string, node: JSONContent, parent?: JSONContent) => string
+  renderNodeToMarkdown: (node: JSONContent, parent?: JSONContent, index?: number, level?: number) => string
+  parse: (markdown: string) => JSONContent
+}
+
+/** Inline content of a parsed document as one string: text with its marks, nodes, all with attrs. */
+function inlineSignature(doc: JSONContent): string {
+  const parts: string[] = []
+  let last = ''
+  const attrs = (a: Record<string, unknown> | undefined): string =>
+    JSON.stringify(Object.entries(a ?? {}).sort(([x], [y]) => (x < y ? -1 : 1)))
+  const walk = (n: JSONContent): void => {
+    if (n.type === 'text') {
+      const marks = ((n.marks ?? []) as MarkJSON[]).map((m) => m.type + attrs(m.attrs)).sort().join(',')
+      if (marks === last && parts.length) parts[parts.length - 1] += n.text ?? ''
+      else parts.push(`${marks}|${n.text ?? ''}`)
+      last = marks
+      return
+    }
+    last = '\u0000'
+    parts.push(`<${n.type}${attrs(n.attrs)}>`)
+    for (const kid of n.content ?? []) walk(kid)
+  }
+  walk(doc)
+  return parts.join('\u0001')
+}
+
+// Output characters of mark delimiters: [opening first, opening last, closing first, closing last].
+const DELIMS: Record<string, [string, string, string, string]> = {
+  bold: ['*', '*', '*', '*'],
+  italic: ['*', '*', '*', '*'],
+  strike: ['~', '~', '~', '~'],
+  highlight: ['=', '=', '=', '='],
+  code: ['`', '`', '`', '`'],
+  link: ['[', '[', ']', ')']
+}
+// Marks that write their text as is, with no delimiters.
+// Internal mark (save only) on the text that stands for a marked formula, see markedAtoms.
+const MATH_SOURCE = 'mathSource'
+const TRANSPARENT = new Set(['footnoteLiteral', 'rawHtmlInline', 'keptEscape', 'texSource', MATH_SOURCE])
+// Characters a keptEscape mark writes with their backslash.
+const KEPT_CHARS = /[$()]/g
+// First and last output character of inline nodes.
+const NODE_EDGES: Record<string, [string, string]> = { hardBreak: [' ', '\n'], footnoteRef: ['[', ']'], image: ['!', ')'], inlineMath: ['$', '$'] }
+const EMPHASIS = new Set(['bold', 'italic'])
+
+type MarkJSON = { type: string; attrs?: Record<string, unknown> }
+const markTypes = (n: JSONContent | undefined): string[] => ((n?.marks ?? []) as MarkJSON[]).map((m) => m.type).filter((t) => !TRANSPARENT.has(t))
+
+/** One character standing for several delimiters written at the same spot. */
+function pick(chars: string[]): string {
+  for (const c of [UNKNOWN, '~', '[', ']']) if (chars.includes(c)) return c
+  return chars[0]
+}
+
+function delims(types: string[], k: 0 | 1 | 2 | 3, node: JSONContent): string[] {
+  return types.map((t) => {
+    // A bare link (text equal to an http URL) is written without brackets.
+    if (t === 'link') {
+      const href = ((node.marks ?? []) as MarkJSON[]).find((m) => m.type === 'link')?.attrs?.href
+      if (href === node.text && /^https?:\/\//i.test(String(href))) return UNKNOWN
+    }
+    return DELIMS[t]?.[k] ?? UNKNOWN
+  })
+}
+
+/** Last output character before kids[i]'s text, or undefined at the block start. */
+function charBefore(kids: JSONContent[], i: number): string | undefined {
+  const node = kids[i]
+  const prev = kids[i - 1]
+  const own = markTypes(node)
+  const prevTypes = markTypes(prev)
+  const opens = own.filter((t) => !prevTypes.includes(t))
+  if (opens.length) return pick(delims(opens, 1, node))
+  if (!prev) return undefined
+  if (prev.type === 'text' && (prev.text ?? '').endsWith('\n')) return '\n'
+  const closes = prevTypes.filter((t) => !own.includes(t))
+  if (closes.length) return pick(delims(closes, 3, prev))
+  if (prev.type === 'text') return (prev.text ?? '').slice(-1) || UNKNOWN
+  return NODE_EDGES[prev.type ?? '']?.[1] ?? UNKNOWN
+}
+
+/** First output character after kids[i]'s text, or undefined at the block end. */
+function charAfter(kids: JSONContent[], i: number): string | undefined {
+  const node = kids[i]
+  const next = kids[i + 1]
+  const own = markTypes(node)
+  const nextTypes = markTypes(next)
+  const closes = own.filter((t) => !nextTypes.includes(t))
+  if (closes.length) return pick(delims(closes, 2, node))
+  if (!next) return undefined
+  const opens = nextTypes.filter((t) => !own.includes(t))
+  if (opens.length) return pick(delims(opens, 0, next))
+  if (next.type === 'text') return (next.text ?? '')[0] ?? UNKNOWN
+  return NODE_EDGES[next.type ?? '']?.[0] ?? UNKNOWN
+}
+
+// Blocks of the document being saved: parent of every node, code types of the editor.
+// Module-level and keyed by JSON objects: every save hands serialize a fresh JSON tree
+// (getJSON), so entries never go stale, and the WeakMaps drop them with the tree.
+const parents = new WeakMap<JSONContent, JSONContent>()
+const codeOf = new WeakMap<JSONContent, Set<string>>()
+const plans = new WeakMap<JSONContent, { plan: DollarPlan; unitOf: Map<JSONContent, number> }>()
+
+const DOLLAR_OPEN: Record<string, string> = { bold: '**', italic: '*', strike: '~~', highlight: '==', code: '`', link: '[' }
+
+const linkHref = (n: JSONContent): unknown => ((n.marks ?? []) as MarkJSON[]).find((m) => m.type === 'link')?.attrs?.href
+const isBareLink = (n: JSONContent): boolean => linkHref(n) === n.text && /^https?:\/\//i.test(String(linkHref(n)))
+
+/** The block's inline output as planDollars units (see escape.ts), with the unit of each child. */
+function dollarUnits(kids: JSONContent[], code: Set<string>): { units: DollarUnit[]; unitOf: Map<JSONContent, number> } {
+  const units: DollarUnit[] = []
+  const unitOf = new Map<JSONContent, number>()
+  let open: string[] = []
+  let openNode: JSONContent | undefined
+  const close = (keep: string[]): void => {
+    for (const t of [...open].reverse()) {
+      if (keep.includes(t) || !openNode || (t === 'link' && isBareLink(openNode))) continue
+      units.push({ kind: 'opaque', text: t === 'link' ? `](${String(linkHref(openNode) ?? '')})` : (DOLLAR_OPEN[t] ?? UNKNOWN) })
+    }
+  }
+  for (const kid of kids) {
+    const types = markTypes(kid)
+    close(types)
+    for (const t of types) if (!open.includes(t) && !(t === 'link' && isBareLink(kid))) units.push({ kind: 'opaque', text: DOLLAR_OPEN[t] ?? UNKNOWN })
+    open = types
+    openNode = kid
+    const marks = ((kid.marks ?? []) as MarkJSON[]).map((m) => m.type)
+    const attrs = (kid.attrs ?? {}) as Record<string, unknown>
+    unitOf.set(kid, units.length)
+    if (kid.type === 'text') {
+      const text = kid.text ?? ''
+      const source = ((kid.marks ?? []) as MarkJSON[]).find((m) => m.type === MATH_SOURCE)
+      if (source) units.push({ kind: 'math', raw: text })
+      else if (marks.includes('keptEscape')) units.push({ kind: 'opaque', text: text.replace(KEPT_CHARS, '\\$&'), neutral: true })
+      else if (marks.some((m) => code.has(m)) || isBareLink(kid)) units.push({ kind: 'opaque', text })
+      else units.push({ kind: 'text', text })
+    } else if (kid.type === 'inlineMath') {
+      const latex = String(attrs.latex ?? '')
+      const d = attrs.delim === '$$' ? '$$' : '$'
+      const double = `$$${latex}$$`
+      units.push({ kind: 'math', raw: d + latex + d, fallback: d === '$' && scanInlineMath(double, '')?.raw === double ? double : undefined })
+    } else if (kid.type === 'hardBreak') units.push({ kind: 'opaque', text: '  \n' })
+    else if (kid.type === 'image') units.push({ kind: 'opaque', text: `![${String(attrs.alt ?? '')}](${String(attrs.src ?? '')})` })
+    else if (kid.type === 'footnoteRef') units.push({ kind: 'opaque', text: `[^${String(attrs.id ?? '')}]` })
+    else units.push({ kind: 'opaque', text: UNKNOWN })
+  }
+  close([])
+  return { units, unitOf }
+}
+
+/** Dollar escapes and formula forms for one block, computed once per save. */
+function planFor(block: JSONContent): { plan: DollarPlan; unitOf: Map<JSONContent, number> } | undefined {
+  const cached = plans.get(block)
+  if (cached) return cached
+  const code = codeOf.get(block)
+  if (!code) return undefined
+  const { units, unitOf } = dollarUnits(block.content ?? [], code)
+  // A task item's first paragraph is read as inline text, never as blocks.
+  const parent = parents.get(block)
+  const inline = parent?.type === 'taskItem' && parent.content?.[0] === block
+  const entry = { plan: planDollars(units, block.type === 'paragraph' && !inline, !inline), unitOf }
+  plans.set(block, entry)
+  return entry
+}
+
+/** Delimiter an inline formula is written with: its own, or `$$` where `$` would not read back (`$x$5`). */
+export function mathDelim(node: JSONContent): '$' | '$$' {
+  const own = node.attrs?.delim === '$$' ? '$$' : '$'
+  const parent = parents.get(node)
+  const entry = parent ? planFor(parent) : undefined
+  const unit = entry?.unitOf.get(node)
+  return unit !== undefined && entry!.plan.fallback.has(unit) ? '$$' : own
+}
+
+/** Indices of `$` in a text node to write as `\$`, or undefined when its block is not known. */
+function dollarsOf(node: JSONContent, parent: JSONContent | undefined): ReadonlySet<number> | undefined {
+  const text = node.text ?? ''
+  if (((node.marks ?? []) as MarkJSON[]).some((m) => m.type === 'keptEscape')) {
+    const all = new Set<number>()
+    for (let i = text.indexOf('$'); i >= 0; i = text.indexOf('$', i + 1)) all.add(i)
+    return all
+  }
+  const entry = parent ? planFor(parent) : undefined
+  const unit = entry?.unitOf.get(node)
+  return unit === undefined ? undefined : entry!.plan.escapes[unit]
+}
+
+/** Context of a text node inside its block, read from the JSON tree being saved. */
+function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JSONContent | undefined, code: Set<string>): EscapeContext {
+  const kids = parent?.content ?? []
+  const i = kids.indexOf(node)
+  const type = parent?.type
+  const block = type === 'paragraph' ? (CELLS.has(grand?.type ?? '') ? 'cell' : 'paragraph') : type === 'heading' ? 'heading' : 'other'
+  const inLink = markTypes(node).includes('link')
+  // Unknown position: assume the worst (line start, more output after, partners everywhere).
+  if (i < 0) {
+    return { block, inLink, inList: true, lineStart: true, firstLine: true, hasNext: true, starBefore: true, starAfter: true, underBefore: true, underAfter: true, highlightAfter: true }
+  }
+  const prevChar = charBefore(kids, i)
+  const nextChar = charAfter(kids, i)
+  // Text whose delimiters can pair with ours: emphasis marks and bare `*` / `_` in other text.
+  const plainText = (n: JSONContent): string =>
+    n.type === 'text' && !((n.marks ?? []) as MarkJSON[]).some((m) => code.has(m.type)) ? (n.text ?? '') : ''
+  const emphasis = (n: JSONContent): boolean => markTypes(n).some((t) => EMPHASIS.has(t))
+  const own = emphasis(node)
+  const before = kids.slice(0, i)
+  const after = kids.slice(i + 1)
+  return {
+    block,
+    inLink,
+    inList: LIST_ITEMS.has(grand?.type ?? ''),
+    lineStart: prevChar === undefined || prevChar === '\n',
+    firstLine: !before.some((n) => n.type === 'hardBreak' || (n.text ?? '').includes('\n')),
+    hasNext: nextChar !== undefined,
+    prevChar,
+    nextChar,
+    starBefore: own || before.some((n) => emphasis(n) || plainText(n).includes('*')),
+    starAfter: own || after.some((n) => emphasis(n) || plainText(n).includes('*')),
+    underBefore: before.some((n) => plainText(n).includes('_')),
+    underAfter: after.some((n) => plainText(n).includes('_')),
+    highlightAfter: after.some((n) => plainText(n).includes('=='))
+  }
+}
+
+/**
+ * A list item that starts with a block (`- $$` / `  x` / `  $$`, a fence, raw HTML, a callout or
+ * quote, a nested list …) loads as an empty paragraph plus the block, which the stock list item
+ * would save as `- ` and the block on the next line; the next save then reads `- ` as text
+ * (`\- `). Such items save the block as the item's first lines again (verbatim, not escaped).
+ * `render` saves one block on its own as Markdown.
+ */
+function leadingMathItems(node: JSONContent, render: (blocks: JSONContent[]) => string, width = 2): JSONContent {
+  const kids = node.content
+  if (!kids) return node
+  // Indent of an item's continuation lines: the marker width (`- ` 2, `1. ` 3, `10. ` 4).
+  const start = Number(node.attrs?.start ?? 1)
+  let out = kids.map((kid, i) => leadingMathItems(kid, render, node.type === 'orderedList' ? String(start + i).length + 2 : 2))
+  const [first, second] = out
+  if (node.type === 'listItem' && first?.type === 'paragraph' && !first.content?.length && second && second.type !== 'paragraph') {
+    const pad = (lines: string[]): string => lines.map((line, i) => (i && line ? ' '.repeat(width) + line : line)).join('\n')
+    let raw: string
+    let used = 2
+    // Block formula lines stay unindented, as before (like stock item text, see NORMALISED).
+    if (second.type === 'blockMath') raw = `$$\n${String(second.attrs?.latex ?? '')}\n$$`
+    // A fence (`1. ```` / `   x` / `   ````) must keep the item indent.
+    else if (second.type === 'codeBlock') {
+      const code = (second.content ?? []).map((c) => c.text ?? '').join('')
+      const ticks = '`'.repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)))
+      raw = pad([`${ticks}${String(second.attrs?.language ?? '')}`, ...code.split('\n'), ticks])
+    } else if (second.type === 'horizontalRule') {
+      // `- ---` reads as one thematic break (the item would be lost); `- ***` stays an item.
+      raw = '***'
+    } else {
+      // Any other block: its own Markdown, continuation lines indented by the marker width.
+      // Blank lines stay blank (no whitespace-only line inside a raw HTML block).
+      const alone = render([second])
+      // A paragraph the file had right under a raw HTML block (`- <!-- c -->` / `  text`) stays
+      // right under it: the item would put a blank line before a paragraph.
+      const both = out[2]?.type === 'paragraph' ? render([second, out[2]]) : ''
+      used = both.startsWith(alone + '\n') && !both.startsWith(alone + '\n\n') ? 3 : 2
+      raw = pad((used === 3 ? both : alone).split('\n'))
+    }
+    out = [{ type: 'paragraph', content: [{ type: 'text', text: raw, marks: [{ type: 'rawHtmlInline' }] }] }, ...out.slice(used)]
+  }
+  return out.every((k, i) => k === kids[i]) && out.length === kids.length ? node : { ...node, content: out }
+}
+
+// Inline atoms that may carry marks (bold, italic, link …) like text does.
+const MARKED_ATOMS = new Set(['inlineMath', 'footnoteRef'])
+
+/**
+ * The stock serializer closes every mark before an inline atom, so `**a $x$ b**` would save as
+ * `**a** $x$ **b**` and a link around a formula would vanish. A marked atom is saved as text
+ * with its marks instead: its Markdown source plus an internal source mark (written as is).
+ */
+function markedAtoms(node: JSONContent): JSONContent {
+  const kids = node.content
+  if (!kids) return node
+  const out = kids.map((kid, i): JSONContent => {
+    if (!MARKED_ATOMS.has(kid.type ?? '') || !kid.marks?.length) return markedAtoms(kid)
+    const attrs = (kid.attrs ?? {}) as Record<string, unknown>
+    if (kid.type === 'footnoteRef') return { type: 'text', text: `[^${String(attrs.id ?? '')}]`, marks: [...kid.marks, { type: 'footnoteLiteral' }] }
+    const latex = String(attrs.latex ?? '')
+    let delim = attrs.delim === '$$' ? '$$' : '$'
+    // Same rule as mathDelim: `$x$5` does not read back, `$$x$$5` does.
+    const next = kids[i + 1]
+    const double = `$$${latex}$$`
+    if (delim === '$' && next?.type === 'text' && /^\d/.test(next.text ?? '') && scanInlineMath(double, '')?.raw === double) delim = '$$'
+    return { type: 'text', text: delim + latex + delim, marks: [...kid.marks, { type: MATH_SOURCE, attrs: { latex, delim } }] }
+  })
+  return out.every((k, i) => k === kids[i]) ? node : { ...node, content: out }
+}
+
+const NESTED_DELIMS: Record<string, string> = { italic: '*', bold: '**' }
+
+/**
+ * `*a *b* c*` (also `Lehrer*innen und *kursiv* und Schüler*innen`, where the Gendersternchen pair)
+ * loads as text that carries the same emphasis twice. The serializer writes a mark once, so the
+ * inner delimiters would get lost. They are written as source text around the inner run instead:
+ * neighbouring inline nodes with the same doubled emphasis form one run (`*b **c** $x$*`), and the
+ * delimiters carry only the outer emphasis plus marks shared with the text around the run, so they
+ * sit outside the run's own marks (bold, strike, code, link …).
+ */
+function nestedEmphasis(node: JSONContent): JSONContent {
+  const kids = node.content
+  if (!kids) return node
+  const marksOf = (n: JSONContent | undefined): MarkJSON[] => (n?.marks ?? []) as MarkJSON[]
+  const key = (m: MarkJSON): string => m.type + JSON.stringify(m.attrs ?? {})
+  const doubled = (n: JSONContent): string =>
+    Object.keys(NESTED_DELIMS)
+      .filter((t) => marksOf(n).filter((m) => m.type === t).length > 1)
+      .join(',')
+  const out: JSONContent[] = []
+  for (let i = 0; i < kids.length; ) {
+    const twice = doubled(kids[i])
+    if (!twice) {
+      out.push(nestedEmphasis(kids[i++]))
+      continue
+    }
+    let end = i + 1
+    while (end < kids.length && doubled(kids[end]) === twice) end++
+    const run = kids.slice(i, end)
+    const types = twice.split(',')
+    // One copy of each doubled emphasis less on every node of the run.
+    const dropOne = (marks: MarkJSON[]): MarkJSON[] => marks.filter((m, j) => !types.includes(m.type) || marks.findIndex((n) => n.type === m.type) !== j)
+    const outer = dropOne(marksOf(run[0])).filter((m) => {
+      if (types.includes(m.type)) return true
+      const has = (n: JSONContent | undefined): boolean => marksOf(n).some((x) => key(x) === key(m))
+      return run.every(has) && (i === 0 || has(kids[i - 1])) && (end === kids.length || has(kids[end])) && (i > 0 || end < kids.length)
+    })
+    const delim = types.map((t) => NESTED_DELIMS[t]).join('')
+    const source = (text: string): JSONContent => ({ type: 'text', text, marks: [...outer, { type: 'rawHtmlInline' }] })
+    out.push(source(delim), ...run.map((n) => ({ ...n, marks: dropOne(marksOf(n)) })), source([...delim].reverse().join('')))
+    i = end
+  }
+  return out.length === kids.length && out.every((k, i) => k === kids[i]) ? node : { ...node, content: out }
+}
+
+const installed = new WeakSet<object>()
+
+/** Replaces the editor's text escaping (and HTML entity encoding) with escapeMarkdownText. */
+function installEscaping(editor: Editor): void {
+  // Private in the .d.ts (see task 1 API facts); an instance override is the supported hook.
+  const manager = editor.markdown as unknown as ManagerInternals | undefined
+  if (!manager || installed.has(manager)) return
+  installed.add(manager)
+  // On load a mark applies to text only; formulas and footnote refs inside it get it too.
+  const applyMark = manager.applyMarkToContent.bind(manager)
+  manager.applyMarkToContent = (type, content, attrs) =>
+    applyMark(type, content, attrs).map((n) =>
+      MARKED_ATOMS.has(n.type ?? '') ? { ...n, marks: [...((n.marks ?? []) as MarkJSON[]), attrs ? { type, attrs } : { type }] } : n
+    )
+  const bare = new WeakMap<JSONContent, Set<number>>()
+  const code = manager.codeTypes
+  const isCode = (n: JSONContent): boolean => ((n.marks ?? []) as MarkJSON[]).some((m) => code.has(m.type))
+
+  // An intraword `*` next to unrelated emphasis (`Mitarbeiter*innen und **fett**`) stays bare
+  // when the block re-parses the same without its escape. Only blocks with such a `*` are
+  // rendered again, once per candidate; this runs on save, never per keystroke.
+  const settleStars = (block: JSONContent): void => {
+    const kids = block.content ?? []
+    if (!kids.some((k) => k.type === 'text')) {
+      for (const kid of kids) settleStars(kid)
+      return
+    }
+    if (code.has(block.type ?? '')) return
+    const candidates: [JSONContent, number][] = []
+    // A bare `*` in other text could be a partner too: then the escapes stay as they are.
+    const starTexts = kids.filter((k) => k.type === 'text' && !isCode(k) && (k.text ?? '').includes('*'))
+    if (starTexts.length !== 1) return
+    for (const kid of kids) {
+      if (kid.type !== 'text' || isCode(kid)) continue
+      const ctx = contextOf(kid, block, parents.get(block), code)
+      if (ctx.starBefore || ctx.starAfter) for (const at of starCandidates(kid.text ?? '')) candidates.push([kid, at])
+    }
+    if (!candidates.length) return
+    const parent = parents.get(block)
+    const index = parent?.content?.indexOf(block) ?? 0
+    const reparse = (): string => inlineSignature(manager.parse(manager.renderNodeToMarkdown(block, parent, index, 0)))
+    // Any failure keeps the escapes: saving must never fail because of this check.
+    let base: string
+    try {
+      base = reparse()
+    } catch {
+      return
+    }
+    for (const [kid, at] of candidates) {
+      const set = bare.get(kid) ?? new Set<number>()
+      bare.set(kid, set.add(at))
+      let same = false
+      try {
+        same = reparse() === base
+      } catch {
+        same = false
+      }
+      if (!same) set.delete(at)
+    }
+  }
+
+  const serialize = manager.serialize.bind(manager)
+  manager.serialize = (input) => {
+    const render = (blocks: JSONContent[]): string => manager.serialize({ type: 'doc', content: blocks }).replace(/^\n+|\n+$/g, '')
+    const doc = input && typeof input === 'object' ? nestedEmphasis(markedAtoms(leadingMathItems(input, render))) : input
+    const walk = (n: JSONContent): void => {
+      for (const kid of n.content ?? []) {
+        parents.set(kid, n)
+        codeOf.set(kid, code)
+        walk(kid)
+      }
+    }
+    if (doc && typeof doc === 'object') {
+      codeOf.set(doc, code)
+      walk(doc)
+      settleStars(doc)
+    }
+    return serialize(doc)
+  }
+  manager.encodeTextForMarkdown = (text, node, parent) => {
+    // Escapes the file had (`\$`, `\(` …) come back as they were.
+    if (((node.marks ?? []) as MarkJSON[]).some((m) => m.type === 'keptEscape') && text.replace(KEPT_CHARS, '') === '') return text.replace(KEPT_CHARS, '\\$&')
+    if ((parent?.type && code.has(parent.type)) || isCode(node) || ((node.marks ?? []) as MarkJSON[]).some((m) => m.type === MATH_SOURCE)) return text
+    return escapeMarkdownText(text, {
+      ...contextOf(node, parent, parent ? parents.get(parent) : undefined, code),
+      bare: bare.get(node),
+      dollars: dollarsOf(node, parent)
+    })
+  }
+}
+
+/** Strike that only reads `~~text~~`, plus the minimal text escaping on save. */
+export function markdownSafety(): AnyExtension {
+  return Strike.extend({
+    markdownTokenizer: {
+      name: 'strike',
+      level: 'inline',
+      start: (src: string) => src.indexOf('~'),
+      tokenize: (src: string, _tokens: MarkdownToken[], lexer: MarkdownLexer) => tokenizeTilde(src, lexer)
+    },
+    // Must run after Markdown's onBeforeCreate (it creates editor.markdown): register this
+    // extension after Markdown. onCreate (async) is only a fallback.
+    onBeforeCreate() {
+      installEscaping(this.editor)
+    },
+    onCreate() {
+      installEscaping(this.editor)
+    }
+  })
+}
