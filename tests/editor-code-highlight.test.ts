@@ -113,7 +113,7 @@ describe('Code colors', () => {
     expect(hl).not.toHaveBeenCalled()
     expect(auto).not.toHaveBeenCalled()
     ed.destroy()
-  })
+  }, 30_000) // 5000 code lines to load and highlight
 
   it.each([
     ['paragraph', (ed: Editor) => ed.commands.setParagraph()],
