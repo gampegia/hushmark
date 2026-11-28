@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execSync } from 'node:child_process'
+import { callTool, runSmoke } from './mcp-smoke.mjs'
 
 // Nach hartem Abschuss liegengebliebene Kindprozesse dieser Electron-Version aufräumen
 const killOrphans = () => { try { execSync(`powershell -NoProfile -Command "Get-Process electron -EA 0 | Where-Object Path -like '*hushmark*' | Stop-Process -Force"`) } catch {} }
@@ -555,6 +556,45 @@ await win.keyboard.press('Control+Z')
 await sleep(300)
 check((await win.locator('.note-view.active .tiptap h2').count()) === 0, 'Ctrl+Z macht das Verschieben in einem Schritt rückgängig')
 await win.screenshot({ path: join(shots, '7b-dump-liste.png') })
+
+// ---------- 10. Claude-Server (MCP) ----------
+{
+  const bundle = join(root, 'out', 'mcp', 'hushmark-mcp.mjs')
+  const nodeEnv = { ...process.env }
+  delete nodeEnv.ELECTRON_RUN_AS_NODE
+  try {
+    const r = await runSmoke({ command: process.execPath, args: [bundle], env: nodeEnv, vault })
+    check(r.tools.length === 6, 'MCP: runs under Node')
+  } catch (err) {
+    check(false, `MCP: runs under Node (${err.message})`)
+  }
+
+  // The dump list tab must be clean: wait until the undo from the step above has been saved (no "Erledigt" section left).
+  await waitForFile(dumpFile, (t) => !t.includes('## Erledigt'))
+  await sleep(500)
+  check((await win.locator('.tab.active .tab-title').innerText()).trim() === 'Dump', 'MCP: dump list is the active tab')
+  const electronExe = join(root, 'node_modules', 'electron', 'dist', 'electron.exe')
+  let res = null
+  try {
+    res = await callTool(
+      { command: electronExe, args: [bundle], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, vault },
+      'append_to_dump_list',
+      { text: 'Von Claude', list: 'Projekte/Projekt Ä/Dump.md' }
+    )
+  } catch (err) {
+    console.log(`MCP call failed: ${err.message}`)
+  }
+  check(res?.toolNames?.length === 6 && !res?.isError, 'MCP: six tools')
+  const mcpText = await waitForFile(dumpFile, (t) => t.includes('Von Claude'))
+  check(mcpText.includes('Von Claude'), 'MCP: entry in file')
+  let shown = false
+  for (let i = 0; i <= 50 && !shown; i++) {
+    shown = (await win.locator('.note-view.active .tiptap').innerText()).includes('Von Claude')
+    if (!shown) await sleep(100)
+  }
+  check(shown, 'MCP: open tab shows the entry')
+  check((await win.locator('.toast', { hasText: 'ausserhalb geändert' }).count()) === 0, 'MCP: no conflict toast')
+}
 
 // ---------- 9b. Befehlspalette ----------
 await win.keyboard.press('Control+Shift+P')

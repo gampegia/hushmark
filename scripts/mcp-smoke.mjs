@@ -44,6 +44,27 @@ export async function runSmoke({ command, args = [], env, vault }) {
   }
 }
 
+/** Starts the server, calls one tool and closes. Returns the tool result (check `isError`) plus `toolNames`. */
+export async function callTool({ command, args = [], env, vault }, name, toolArgs = {}) {
+  const transport = new StdioClientTransport({ command, args: [...args, '--vault', vault], env, stderr: 'pipe' })
+  let stderr = ''
+  transport.stderr?.on('data', (chunk) => (stderr += chunk))
+  const client = new Client({ name: 'hushmark-mcp-call', version: '0.0.0' })
+  try {
+    await client.connect(transport)
+    const { tools } = await client.listTools()
+    const result = await client.callTool({ name, arguments: toolArgs })
+    return { ...result, toolNames: tools.map((t) => t.name).sort() }
+  } catch (err) {
+    if (stderr) err.message += `
+server stderr:
+${stderr}`
+    throw err
+  } finally {
+    await client.close()
+  }
+}
+
 async function main() {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..')
   const bundle = join(root, 'out', 'mcp', 'hushmark-mcp.mjs')
@@ -78,18 +99,21 @@ async function main() {
     if (!ok) failed++
   }
 
-  for (const l of launchers) {
-    try {
-      const { tools, lists } = await runSmoke({ command: l.command, args: [lonely], env: l.env, vault })
-      check(JSON.stringify(tools) === JSON.stringify(EXPECTED_TOOLS), `${l.label}: six tools (${tools.join(', ')})`)
-      check(lists.some((x) => x.path === 'Einkauf.md' && x.kind === 'project'), `${l.label}: list_dump_lists finds Einkauf.md`)
-    } catch (err) {
-      check(false, `${l.label}: ${err.message}`)
+  try {
+    for (const l of launchers) {
+      try {
+        const { tools, lists } = await runSmoke({ command: l.command, args: [lonely], env: l.env, vault })
+        check(JSON.stringify(tools) === JSON.stringify(EXPECTED_TOOLS), `${l.label}: six tools (${tools.join(', ')})`)
+        check(lists.some((x) => x.path === 'Einkauf.md' && x.kind === 'project'), `${l.label}: list_dump_lists finds Einkauf.md`)
+      } catch (err) {
+        check(false, `${l.label}: ${err.message}`)
+      }
     }
-  }
 
-  console.log(failed ? `${failed} check(s) failed` : 'all checks passed')
-  rmSync(testDir, { recursive: true, force: true })
+    console.log(failed ? `${failed} check(s) failed` : 'all checks passed')
+  } finally {
+    rmSync(testDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  }
   process.exit(failed ? 1 : 0)
 }
 
