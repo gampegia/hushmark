@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Tabs: captured entry into an open dump list (clean or dirty), saved through the tab's queue.
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NoteData } from '../src/shared/api'
 import type { DumpKind } from '../src/shared/dump'
 
@@ -30,6 +30,14 @@ beforeEach(() => {
   document.querySelectorAll('.test-area').forEach((e) => e.remove())
   tabs = new Tabs(div(), div(), div())
   note('P/Dump.md', '- [ ] a\n\n## Erledigt\n\n- [x] c', { dump: 'project' })
+})
+// Close every tab without saving. A tab left dirty (e.g. the undo-history test) would otherwise keep
+// its 500 ms autosave timer, which fires during a later test and lands in the shared saveNote mock.
+afterEach(async () => {
+  for (const t of [...tabs.tabs]) {
+    clearTimeout(t.timer)
+    await tabs.close(t, false)
+  }
 })
 
 /** Cursor right after the text "a" of the first entry (F-M2: focus('end') would land in a trailing paragraph). */
@@ -168,8 +176,10 @@ describe('appendToOpen', () => {
     let finish!: () => void
     const running = tabs.runExclusive(() => new Promise<void>((res) => (finish = res)))
     await vi.waitFor(() => expect(finish).toBeDefined())
-    const appending = tabs.appendToOpen('P/Dump.md', 'Neu')
-    await new Promise((r) => setTimeout(r, 10))
+    let settled = false
+    const appending = tabs.appendToOpen('P/Dump.md', 'Neu').finally(() => (settled = true))
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0))
+    expect(settled).toBe(false)
     expect(fakeApi.saveNote).not.toHaveBeenCalled()
     finish()
     await running
