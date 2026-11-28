@@ -571,7 +571,7 @@ await win.screenshot({ path: join(shots, '7b-dump-liste.png') })
 
   // The dump list tab must be clean: wait until the undo from the step above has been saved (no "Erledigt" section left).
   await waitForFile(dumpFile, (t) => !t.includes('## Erledigt'))
-  await sleep(500)
+  await sleep(500) // tabs have no dirty marker in the DOM to poll, so a short settle time stays
   check((await win.locator('.tab.active .tab-title').innerText()).trim() === 'Dump', 'MCP: dump list is the active tab')
   const electronExe = join(root, 'node_modules', 'electron', 'dist', 'electron.exe')
   let res = null
@@ -593,7 +593,13 @@ await win.screenshot({ path: join(shots, '7b-dump-liste.png') })
     if (!shown) await sleep(100)
   }
   check(shown, 'MCP: open tab shows the entry')
-  check((await win.locator('.toast', { hasText: 'ausserhalb geändert' }).count()) === 0, 'MCP: no conflict toast')
+  // Late watcher events must not raise the toast either: poll for about 1 s.
+  let conflictToast = false
+  for (let i = 0; i < 10 && !conflictToast; i++) {
+    conflictToast = (await win.locator('.toast', { hasText: 'ausserhalb geändert' }).count()) > 0
+    await sleep(100)
+  }
+  check(!conflictToast, 'MCP: no conflict toast')
 }
 
 // ---------- 9b. Befehlspalette ----------

@@ -18,24 +18,15 @@ const EXPECTED_TOOLS = [
   'search_notes'
 ]
 
-/** Starts the server, lists its tools, calls list_dump_lists and closes. `vault` is passed as --vault. */
-export async function runSmoke({ command, args = [], env, vault }) {
-  const transport = new StdioClientTransport({
-    command,
-    args: [...args, '--vault', vault],
-    env,
-    stderr: 'pipe'
-  })
+/** Starts the server, runs fn(client) and closes. Server stderr is appended to any error. `vault` is passed as --vault. */
+async function withServer({ command, args = [], env, vault }, fn) {
+  const transport = new StdioClientTransport({ command, args: [...args, '--vault', vault], env, stderr: 'pipe' })
   let stderr = ''
   transport.stderr?.on('data', (chunk) => (stderr += chunk))
   const client = new Client({ name: 'hushmark-mcp-smoke', version: '0.0.0' })
   try {
     await client.connect(transport)
-    const { tools } = await client.listTools()
-    const result = await client.callTool({ name: 'list_dump_lists', arguments: {} })
-    if (result.isError) throw new Error(`list_dump_lists failed: ${JSON.stringify(result.content)}`)
-    const lists = result.structuredContent?.lists ?? []
-    return { tools: tools.map((t) => t.name).sort(), lists }
+    return await fn(client)
   } catch (err) {
     if (stderr) err.message += `\nserver stderr:\n${stderr}`
     throw err
@@ -44,25 +35,25 @@ export async function runSmoke({ command, args = [], env, vault }) {
   }
 }
 
-/** Starts the server, calls one tool and closes. Returns the tool result (check `isError`) plus `toolNames`. */
-export async function callTool({ command, args = [], env, vault }, name, toolArgs = {}) {
-  const transport = new StdioClientTransport({ command, args: [...args, '--vault', vault], env, stderr: 'pipe' })
-  let stderr = ''
-  transport.stderr?.on('data', (chunk) => (stderr += chunk))
-  const client = new Client({ name: 'hushmark-mcp-call', version: '0.0.0' })
-  try {
-    await client.connect(transport)
-    const { tools } = await client.listTools()
+const toolNames = async (client) => (await client.listTools()).tools.map((t) => t.name).sort()
+
+/** Lists the tools and calls list_dump_lists. */
+export function runSmoke(opts) {
+  return withServer(opts, async (client) => {
+    const tools = await toolNames(client)
+    const result = await client.callTool({ name: 'list_dump_lists', arguments: {} })
+    if (result.isError) throw new Error(`list_dump_lists failed: ${JSON.stringify(result.content)}`)
+    return { tools, lists: result.structuredContent?.lists ?? [] }
+  })
+}
+
+/** Calls one tool. Returns the tool result (check `isError`) plus `toolNames`. */
+export function callTool(opts, name, toolArgs = {}) {
+  return withServer(opts, async (client) => {
+    const names = await toolNames(client)
     const result = await client.callTool({ name, arguments: toolArgs })
-    return { ...result, toolNames: tools.map((t) => t.name).sort() }
-  } catch (err) {
-    if (stderr) err.message += `
-server stderr:
-${stderr}`
-    throw err
-  } finally {
-    await client.close()
-  }
+    return { ...result, toolNames: names }
+  })
 }
 
 async function main() {
