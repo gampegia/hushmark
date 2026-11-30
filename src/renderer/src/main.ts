@@ -11,6 +11,7 @@ import { openPalette } from './palette'
 import { pushRecent, sanitizeRecent } from './recent-commands'
 import { Ribbon } from './ribbon'
 import { openSearch } from './search'
+import { SlashMenu } from './slash-menu'
 import { isTemplatePath, Tabs } from './tabs'
 import { api, closeMenu, showMenu, toast } from './ui'
 
@@ -72,6 +73,7 @@ function refreshTreeSoon(): void {
 
 const updateNav = () => ribbon.setNav(!!tabs.active?.history.canBack, !!tabs.active?.history.canForward)
 tabs.onActiveChange = (t) => {
+  slash.close()
   ribbon.setEditor(t?.editor ?? null)
   explorer.setActive(t?.path ?? null)
   updateNav()
@@ -114,6 +116,8 @@ const editorHost: EditorHost = {
     void (range ? links.editAt(e, p, range) : links.edit(e, p))
   }
 }
+const slash = new SlashMenu(() => editorHost)
+tabs.slashHooks = slash.hooks
 ribbon.onLink = (e) => editorHost.editLink(e)
 ribbon.onBack = () => void tabs.back()
 ribbon.onForward = () => void tabs.forward()

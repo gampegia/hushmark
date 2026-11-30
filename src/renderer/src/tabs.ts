@@ -17,6 +17,7 @@ import { planRewrite, rewriteLinks, type RewritePlan } from '../../shared/link-r
 import { createNoteIndex, type NoteIndex } from '../../shared/links'
 import { markdownForSave } from './editor/nodes/math'
 import { MATH_FLUSH } from './editor/nodes/math-view'
+import type { SlashHooks } from './editor/slash'
 import { createNoteEditor, placeCursorToken, type EditorLinkHost } from './editor/note-editor'
 import { icon } from './icons'
 import { NavHistory } from './nav-history'
@@ -78,6 +79,8 @@ export class Tabs {
   /** Aktueller Notiz-Index (setzt main.ts); Grundlage für das Umschreiben von Links in ungespeicherten Tabs */
   noteIndex: () => NoteIndex = () => createNoteIndex([])
   /** Link-Anbindung für neue Editoren (setzt main.ts mit dem LinkController) */
+  /** Slash menu hooks, set by main.ts before any tab opens */
+  slashHooks: SlashHooks | null = null
   linkHost: ((getPath: () => string) => EditorLinkHost) | null = null
   /** Umbenennen/Verschieben/Löschen laufen nacheinander, nie gleichzeitig (siehe exclusive) */
   private exclusiveQueue: Promise<unknown> = Promise.resolve()
@@ -150,7 +153,8 @@ export class Tabs {
       getPath: () => tab.path,
       onChange: () => this.markDirty(tab),
       links: this.linkHost?.(() => tab.path),
-      isDumpList: () => tab.dump !== null
+      isDumpList: () => tab.dump !== null,
+      slash: this.slashHooks ?? undefined
     })
     tab.editor.on('transaction', () => {
       if (tab === this.active) this.onEditorTransaction()

@@ -1,4 +1,5 @@
 // Erzeugt einen Editor für eine Notiz: Markdown laden, Bilder einfügen, Links öffnen (über den Link-Host).
+import type { SlashHooks } from './slash'
 import { Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import type { Transaction } from '@tiptap/pm/state'
@@ -44,6 +45,8 @@ export interface NoteEditorHost {
   links?: EditorLinkHost
   /** True while the note is a dump list (Erledigt move on check-off) */
   isDumpList?(): boolean
+  /** Slash menu hooks of the window's popup */
+  slash?: SlashHooks
 }
 
 export function createNoteEditor(element: HTMLElement, body: string, host: NoteEditorHost): Editor {
@@ -113,7 +116,8 @@ export function createNoteEditor(element: HTMLElement, body: string, host: NoteE
       resolveImage,
       linkKind: links && ((href) => links.kind(href)),
       onLinkTrigger: links && ((range) => links.trigger(editor, range)),
-      isDumpList: () => host.isDumpList?.() ?? false
+      isDumpList: () => host.isDumpList?.() ?? false,
+      slash: host.slash
     }),
     editorProps: {
       attributes: { spellcheck: 'true' },
