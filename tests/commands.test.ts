@@ -11,9 +11,9 @@ function fakeCtx(over: Partial<Ctx> = {}): Ctx {
     newNote: vi.fn(), newFolder: vi.fn(), templates: vi.fn(async () => ['Meeting', 'Projekt']), newNoteFromTemplate: vi.fn(),
     newTemplate: vi.fn(), renameNote: vi.fn(), deleteNote: vi.fn(), reveal: vi.fn(), createDumpList: vi.fn(), saveAll: vi.fn(),
     openSearch: vi.fn(), back: vi.fn(), forward: vi.fn(), cycleTab: vi.fn(), closeTab: vi.fn(), openCapture: vi.fn(),
-    chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn()
+    chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn(), toggleFavorite: vi.fn(), openRecent: vi.fn()
   }
-  return { tab: null, activeNote: null, tabCount: 0, canBack: false, canForward: false, autostart: false, app, ...over }
+  return { tab: null, activeNote: null, tabCount: 0, canBack: false, canForward: false, autostart: false, favorite: false, app, ...over }
 }
 
 const chain = vi.fn()
@@ -25,7 +25,7 @@ describe('command registry', () => {
     const g = COMMANDS.map((c) => GROUP_ORDER.indexOf(c.group))
     expect(g).toEqual([...g].sort((a, b) => a - b))
     expect(g).not.toContain(-1)
-    expect(COMMANDS).toHaveLength(36)
+    expect(COMMANDS).toHaveLength(38)
   })
 
   it('titles and shortcuts as in the spec', () => {
@@ -67,6 +67,30 @@ describe('command registry', () => {
     expect(commandTitle(commandById('app.autostart'), fakeCtx({ autostart: true }))).toBe('Mit Windows starten: an')
     expect(commandTitle(commandById('app.autostart'), fakeCtx({ autostart: false }))).toBe('Mit Windows starten: aus')
     expect(commandTitle(commandById('note.new'), fakeCtx())).toBe('Neue Notiz')
+  })
+
+  it('favorite command: needs a note with an id, title by state', () => {
+    const fav = commandById('note.favorite')
+    expect(fav.available(fakeCtx())).toBe(false)
+    expect(fav.available(fakeCtx({ tab: { ...tab, id: '' } as Tab, activeNote: 'P/A.md' }))).toBe(false)
+    expect(fav.available(fakeCtx({ tab: { ...tab, id: 'X' } as Tab, activeNote: null }))).toBe(false)
+    const ctx = fakeCtx({ tab: { ...tab, id: 'X' } as Tab, activeNote: 'P/A.md' })
+    expect(fav.available(ctx)).toBe(true)
+    expect(commandTitle(fav, ctx)).toBe('Zu Favoriten hinzufügen')
+    expect(commandTitle(fav, { ...ctx, favorite: true })).toBe('Aus Favoriten entfernen')
+    fav.run(ctx)
+    expect(ctx.app.toggleFavorite).toHaveBeenCalled()
+    expect([fav.group, fav.icon]).toEqual(['Notiz', 'star'])
+  })
+
+  it('recent command', () => {
+    const c = commandById('nav.recent')
+    const ctx = fakeCtx()
+    expect([c.title, c.group, c.shortcut]).toEqual(['Zuletzt geöffnet …', 'Navigation', 'Ctrl+P'])
+    expect(c.keywords).toEqual(['recent', 'zuletzt', 'verlauf', 'history', 'favoriten', 'wo war ich'])
+    expect(c.available(ctx)).toBe(true)
+    c.run(ctx)
+    expect(ctx.app.openRecent).toHaveBeenCalled()
   })
 
   it('run calls the app action', () => {

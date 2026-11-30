@@ -656,6 +656,92 @@ await win.keyboard.press('Control+Shift+P')
 await win.waitForSelector('.palette', { state: 'detached' })
 check((await win.locator('.palette').count()) === 0, 'Ctrl+Shift+P zweimal schliesst die Palette wieder')
 
+// ---------- 9c. Zuletzt geöffnet und Favoriten ----------
+for (const [title, body] of [['Verlauf A', 'Text A'], ['Verlauf B', 'Text B']]) {
+  await win.click('#new-note')
+  await sleep(300)
+  await win.keyboard.type(title)
+  await win.keyboard.press('Enter')
+  await win.keyboard.type(body)
+}
+await waitForFile(() => findMd('Verlauf B.md'), (t) => t.includes('Text B'))
+
+// Ctrl+P with empty query: recent notes, the one before the active note focused
+await win.keyboard.press('Control+P')
+await win.waitForSelector('.overlay .search-hit')
+check((await win.locator('.search-section').first().innerText()).trim() === 'Zuletzt geöffnet', 'Ctrl+P leer: erste Gruppe heisst „Zuletzt geöffnet“')
+check((await win.locator('.search-hit.focus .hit-title').innerText()).trim() === 'Verlauf A', 'Ctrl+P leer: fokussiert ist die vorherige Notiz (Verlauf A)')
+await win.screenshot({ path: join(shots, '10-zuletzt.png') })
+await win.keyboard.press('Enter')
+await win.waitForSelector('.tab.active .tab-title:text-is("Verlauf A")')
+check((await win.locator('.tab.active .tab-title').innerText()).trim() === 'Verlauf A', 'Ctrl+P Enter öffnet Verlauf A')
+
+await win.keyboard.press('Control+P')
+await win.waitForSelector('.overlay .search-hit')
+await win.keyboard.press('Enter')
+await win.waitForSelector('.tab.active .tab-title:text-is("Verlauf B")')
+check((await win.locator('.tab.active .tab-title').innerText()).trim() === 'Verlauf B', 'Ctrl+P Enter wechselt zurück zu Verlauf B')
+
+// Favorite via palette; saving nothing in the note (negative check, fixed wait as in 9b)
+const favFile = findMd('Verlauf B.md')
+const favText = readFileSync(favFile, 'utf8')
+const favMtime = statSync(favFile).mtimeMs
+const favId = favText.match(/^id:\s*["']?([A-Za-z0-9_-]+)/m)?.[1]
+await win.keyboard.press('Control+Shift+P')
+await win.waitForSelector('.overlay .palette-input')
+await win.keyboard.type('favorit')
+await win.waitForSelector('.palette-row.focus')
+check((await win.locator('.palette-row.focus .palette-title').innerText()).trim() === 'Zu Favoriten hinzufügen', 'Palette: „favorit“ fokussiert „Zu Favoriten hinzufügen“')
+await win.keyboard.press('Enter')
+await win.waitForSelector('#favorites .fav-row:has-text("Verlauf B")')
+check((await win.locator('#favorites .fav-row:has-text("Verlauf B")').count()) === 1, 'Favoriten-Block zeigt Verlauf B')
+await win.screenshot({ path: join(shots, '10b-favoriten.png') })
+await sleep(900)
+check(readFileSync(favFile, 'utf8') === favText && statSync(favFile).mtimeMs === favMtime, 'Favorit setzen lässt Datei und Änderungszeit unverändert')
+let favCfg
+for (let i = 0; i < 50; i++) {
+  favCfg = readConfig().ui?.favorites?.[0]?.id
+  if (favCfg && favCfg === favId) break
+  await sleep(100)
+}
+check(!!favId && favCfg === favId, `ui.favorites enthält die Notiz-ID (${favCfg})`)
+
+await win.click('.tree-row:has-text("Verlauf B")', { button: 'right' })
+await win.waitForSelector('.menu-item')
+check((await win.locator('.menu-item:has-text("Aus Favoriten entfernen")').count()) === 1, 'Explorer-Menü bietet „Aus Favoriten entfernen“')
+await win.keyboard.press('Escape')
+
+// Rename keeps the favorite, shows the new name
+await win.click('.tree-row:has-text("Verlauf B")', { button: 'right' })
+await win.click('.menu-item:has-text("Umbenennen")')
+await sleep(200)
+await win.keyboard.press('Control+A')
+await win.keyboard.type('Verlauf B2')
+await win.keyboard.press('Enter')
+let favLabel = ''
+for (let i = 0; i < 50; i++) {
+  favLabel = ((await win.locator('#favorites .fav-row .label').first().innerText().catch(() => '')) || '').trim()
+  if (favLabel === 'Verlauf B2') break
+  await sleep(100)
+}
+check(favLabel === 'Verlauf B2', `Favorit zeigt nach Umbenennen den neuen Namen (${favLabel})`)
+
+// Delete hides the block but keeps the id in the config
+await win.click('.tree-row:has-text("Verlauf B2")', { button: 'right' })
+await win.click('.menu-item:has-text("Löschen")')
+await win.waitForSelector('.dialog')
+await win.click('.dialog .btn-danger')
+for (let i = 0; i < 50 && findMd('Verlauf B2.md'); i++) await sleep(100)
+check(!findMd('Verlauf B2.md'), 'Favorisierte Notiz gelöscht (Papierkorb)')
+let favHidden = false
+for (let i = 0; i < 50; i++) {
+  favHidden = await win.locator('#favorites').isHidden()
+  if (favHidden) break
+  await sleep(100)
+}
+check(favHidden, 'Favoriten-Block verschwindet, wenn die Notiz gelöscht ist')
+check((readConfig().ui?.favorites ?? []).some((f) => f.id === favId), 'ui.favorites behält die ID nach dem Löschen')
+
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
 await win.click('.menu-item:has-text("Löschen")')

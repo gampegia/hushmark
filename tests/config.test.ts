@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { ConfigStore } from '../src/main/config'
+import { ConfigStore, DEFAULT_UI, uiForNewVault } from '../src/main/config'
 
 let dir: string
 beforeEach(() => {
@@ -63,5 +63,32 @@ describe('ConfigStore', () => {
     expect(new ConfigStore(join(dir, 'a'), 'D:/v').data.ui.recent).toEqual(['format.bold', 'nav.open'])
     writeConfig('b', { ui: { recent: 'kaputt' } })
     expect(new ConfigStore(join(dir, 'b'), 'D:/v').data.ui.recent).toEqual([])
+  })
+
+  it('ui note lists default to [] and keep only well-formed refs', () => {
+    const ui = new ConfigStore(join(dir, 'new'), 'D:/v').data.ui
+    expect(ui.recentNotes).toEqual([])
+    expect(ui.favorites).toEqual([])
+    writeConfig('a', {
+      ui: {
+        recentNotes: [{ id: 'A', path: 'a.md' }, { id: '', path: 'x.md' }, { id: 'B' }, 'kaputt', null,
+          { id: 7, path: 'y.md' }, { id: 'A', path: 'dup.md' }, { id: 'C', path: 'c.md', extra: 1 }],
+        favorites: 'kaputt'
+      }
+    })
+    const a = new ConfigStore(join(dir, 'a'), 'D:/v').data.ui
+    expect(a.recentNotes).toEqual([{ id: 'A', path: 'a.md' }, { id: 'C', path: 'c.md' }])
+    expect(a.favorites).toEqual([])
+  })
+
+  it('uiForNewVault keeps recent, recentNotes and favorites, resets the rest', () => {
+    const ui = {
+      tabs: ['a.md'], active: 'a.md', expanded: ['P'], sidebarWidth: 300, recent: ['nav.open'],
+      recentNotes: [{ id: 'A', path: 'a.md' }], favorites: [{ id: 'B', path: 'b.md' }]
+    }
+    expect(uiForNewVault(ui)).toEqual({
+      ...DEFAULT_UI, recent: ['nav.open'], recentNotes: [{ id: 'A', path: 'a.md' }], favorites: [{ id: 'B', path: 'b.md' }]
+    })
+    expect(uiForNewVault({ tabs: [], active: null, expanded: [], sidebarWidth: 260 })).toEqual(DEFAULT_UI)
   })
 })

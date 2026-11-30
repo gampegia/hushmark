@@ -32,6 +32,8 @@ export interface AppActions extends EditorHost {
   openCapture(): void
   chooseVault(): void
   toggleAutostart(): void
+  toggleFavorite(): void
+  openRecent(): void
 }
 
 export interface CommandContext {
@@ -44,6 +46,8 @@ export interface CommandContext {
   canForward: boolean
   /** null = unsupported */
   autostart: boolean | null
+  /** active note is a favorite */
+  favorite: boolean
   app: AppActions
 }
 
@@ -124,6 +128,13 @@ export const COMMANDS: readonly Command[] = [
     available: hasNote, run: (ctx) => ctx.activeNote !== null && ctx.app.reveal(ctx.activeNote)
   }),
   cmd({
+    id: 'note.favorite', group: 'Notiz', icon: 'star', keywords: ['favorit', 'favorite', 'star', 'stern', 'pin', 'merken'],
+    title: (ctx) => (ctx.favorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'),
+    // a note without an id cannot be stored
+    available: (ctx) => ctx.activeNote !== null && !!ctx.tab?.id,
+    run: (ctx) => ctx.app.toggleFavorite()
+  }),
+  cmd({
     id: 'note.dumpList', title: 'Dump-Liste im Ordner der Notiz anlegen', group: 'Notiz', icon: 'listChecks', keywords: ['dump', 'inbox', 'erfassen', 'liste'],
     // main refuses the vault root, the folder menu hides it there too
     available: (ctx) => ctx.activeNote !== null && dirOf(ctx.activeNote) !== '',
@@ -133,6 +144,7 @@ export const COMMANDS: readonly Command[] = [
 
   // Navigation
   cmd({ id: 'nav.open', title: 'Notiz öffnen …', group: 'Navigation', shortcut: 'Ctrl+P', icon: 'file', keywords: ['open', 'suchen', 'find', 'quick open'], run: (ctx) => ctx.app.openSearch('title') }),
+  cmd({ id: 'nav.recent', title: 'Zuletzt geöffnet …', group: 'Navigation', shortcut: 'Ctrl+P', keywords: ['recent', 'zuletzt', 'verlauf', 'history', 'favoriten', 'wo war ich'], run: (ctx) => ctx.app.openRecent() }),
   cmd({ id: 'nav.search', title: 'Volltextsuche', group: 'Navigation', shortcut: 'Ctrl+Shift+F', icon: 'search', keywords: ['search', 'find', 'suchen', 'text'], run: (ctx) => ctx.app.openSearch('text') }),
   cmd({ id: 'nav.back', title: 'Zurück', group: 'Navigation', shortcut: 'Alt+←', icon: 'arrowLeft', keywords: ['back', 'verlauf', 'history'], available: (ctx) => ctx.canBack, run: (ctx) => ctx.app.back() }),
   cmd({ id: 'nav.forward', title: 'Vorwärts', group: 'Navigation', shortcut: 'Alt+→', icon: 'arrowRight', keywords: ['forward', 'vor', 'verlauf', 'history'], available: (ctx) => ctx.canForward, run: (ctx) => ctx.app.forward() }),

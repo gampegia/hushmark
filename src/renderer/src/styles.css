@@ -129,7 +129,15 @@ kbd {
 .icon-btn:hover { background: var(--bg-hover); color: var(--text); }
 
 .tree { flex: 1; overflow-y: auto; padding: 2px 6px 12px; outline: none; }
-.tree-row {
+.favorites { padding: 0 6px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
+/* Shown and hidden on every toggle, so no transition; the hairline marks where the tree's own scroll starts */
+.favorites[hidden] { display: none; }
+.fav-head { font-size: 12px; color: var(--text-muted); padding: 2px 8px 4px; cursor: default; }
+.fav-list { max-height: 33vh; overflow-y: auto; }
+/* Star sits on the header's text line, which is also the tree's chevron column */
+.fav-row { padding-left: 8px; }
+.tree-row,
+.fav-row {
   display: flex; align-items: center; gap: 6px;
   height: 28px; padding-right: 8px;
   border-radius: var(--radius-sm);
@@ -137,14 +145,19 @@ kbd {
   color: var(--text);
   white-space: nowrap;
 }
-.tree-row:hover { background: var(--bg-hover); }
+.tree-row:hover,
+.fav-row:hover { background: var(--bg-hover); }
 .tree-row.selected { background: var(--bg-hover); }
-.tree-row.active { background: var(--bg-active); color: var(--accent); font-weight: 500; }
+.tree-row.active,
+.fav-row.active { background: var(--bg-active); color: var(--accent); font-weight: 500; }
 .tree-row.drop-target { background: var(--accent-soft); outline: 1px dashed var(--accent); }
 .tree-row .chev { width: 14px; display: inline-flex; color: var(--text-faint); flex: none; }
-.tree-row .ico { display: inline-flex; color: var(--text-faint); flex: none; }
-.tree-row.active .ico { color: var(--accent); }
-.tree-row .label { overflow: hidden; text-overflow: ellipsis; }
+.tree-row .ico,
+.fav-row .ico { display: inline-flex; color: var(--text-faint); flex: none; }
+.tree-row.active .ico,
+.fav-row.active .ico { color: var(--accent); }
+.tree-row .label,
+.fav-row .label { overflow: hidden; text-overflow: ellipsis; }
 .tree.root-drop { background: var(--accent-soft); }
 .tree-empty { color: var(--text-faint); padding: 16px; text-align: center; font-size: 13px; }
 
@@ -423,15 +436,26 @@ kbd {
 }
 .chip.on { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 500; }
 .search-results { max-height: 50vh; overflow-y: auto; padding: 6px; }
-.search-hit { padding: 8px 10px; border-radius: var(--radius-sm); cursor: pointer; }
-.search-hit.focus, .search-hit:hover { background: var(--bg-hover); }
+.search-hit { padding: 8px 10px; border-radius: var(--radius-sm); cursor: pointer; scroll-margin-block: 6px; }
+/* Same row states as the command palette: keyboard focus is the one strong row, press is instant */
+.search-hit:hover { background: var(--bg-subtle); }
+.search-hit.focus { background: var(--bg-hover); }
+.search-hit:active { background: var(--bg-active); }
 .search-hit .hit-title { font-weight: 500; }
-.search-hit .hit-path { color: var(--text-faint); font-size: 12px; margin-left: 6px; }
+.search-hit .hit-path { color: var(--text-muted); font-size: 12px; margin-left: 6px; }
 .search-hit .hit-snippet { color: var(--text-muted); font-size: 12.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-section { padding: 8px 10px 4px; font-size: 12px; color: var(--text-muted); cursor: default; }
+/* More room above a header than below it, so each header binds to its own rows */
+.search-hit + .search-section { margin-top: 6px; }
+/* The first row of a section scrolls in with its header still visible */
+.search-section + .search-hit { scroll-margin-top: 32px; }
+.search-hit .hit-star { color: var(--text-faint); display: inline-flex; margin-left: 6px; vertical-align: -1px; }
 .search-empty { padding: 18px; text-align: center; color: var(--text-faint); }
 
 /* Command palette (Ctrl+Shift+P): opened many times a day, so no fade */
 .overlay:has(.palette) { animation: none; }
+/* Ctrl+P is a keyboard surface opened many times a day, so no fade either */
+.overlay:has(.search-box) { animation: none; }
 /* Rows share one height with or without kbd; scroll-margin keeps the focused row off the list edge */
 .palette-row {
   display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 10px;

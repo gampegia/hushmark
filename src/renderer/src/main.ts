@@ -3,13 +3,15 @@ import './styles.css'
 import 'katex/dist/katex.min.css'
 import { COMMANDS, type CommandContext } from './commands'
 import { Explorer } from './explorer'
+import { FavoritesPanel } from './favorites-panel'
 import { icon } from './icons'
 import { LinkController } from './link-controller'
+import { NoteMemory } from './note-memory'
 import { openPalette } from './palette'
 import { pushRecent, sanitizeRecent } from './recent-commands'
 import { Ribbon } from './ribbon'
 import { openSearch } from './search'
-import { Tabs } from './tabs'
+import { isTemplatePath, Tabs } from './tabs'
 import { api, closeMenu, showMenu, toast } from './ui'
 
 const $ = (id: string) => document.getElementById(id)!
@@ -19,6 +21,19 @@ const ribbon = new Ribbon($('ribbon'))
 const explorer = new Explorer($('tree'), tabs)
 const links = new LinkController(tabs, explorer)
 const sidebar = $('sidebar')
+const memory = new NoteMemory((refs) => api.resolveNotes(refs))
+const favorites = new FavoritesPanel($('favorites'), {
+  open: (p) => void tabs.open(p),
+  remove: (ref) => memory.removeFavorite(ref.id)
+})
+const treePaths = () => new Set(explorer.allNotes().map((n) => n.path))
+const renderFavorites = () => favorites.render(memory.shownFavorites(treePaths()), tabs.active?.path ?? null)
+memory.onChange = () => {
+  renderFavorites()
+  saveState()
+}
+const search = (mode: 'title' | 'text') =>
+  openSearch(explorer, tabs, mode, { quick: () => memory.quick(tabs.active?.id || null, treePaths()) })
 let switchingVault = false
 /** Command palette: recently used command ids, most recent first */
 let recentCommands: string[] = []
@@ -37,7 +52,9 @@ function saveState(): void {
       active: tabs.active?.path ?? null,
       expanded: [...explorer.expanded],
       sidebarWidth: sidebar.offsetWidth,
-      recent: recentCommands
+      recent: recentCommands,
+      recentNotes: memory.recent,
+      favorites: memory.favorites
     })
   }, 300)
 }
@@ -58,12 +75,15 @@ tabs.onActiveChange = (t) => {
   ribbon.setEditor(t?.editor ?? null)
   explorer.setActive(t?.path ?? null)
   updateNav()
+  memory.record(t)
+  renderFavorites()
 }
 tabs.onEditorTransaction = () => ribbon.update()
 tabs.onStatus = (s) => ribbon.setStatus(s)
 tabs.onPathsChanged = () => {
   updateNav()
   explorer.setActive(tabs.active?.path ?? null)
+  memory.refreshPath(tabs.active)
   refreshTreeSoon()
   saveState()
 }
@@ -72,7 +92,20 @@ explorer.onStateChange = saveState
 // Links: Index nach jedem Baum-Refresh, Editor-Anbindung, Picker, Zurück/Vor
 tabs.linkHost = (getPath) => links.host(getPath)
 tabs.noteIndex = () => links.index
-explorer.onTreeLoaded = () => links.refreshIndex()
+explorer.onTreeLoaded = () => {
+  links.refreshIndex()
+  renderFavorites()
+  void memory.resolveIfChanged(explorer.allNotes().map((n) => n.path).join('\n'))
+}
+explorer.favoriteEntry = async (node) => {
+  const id = tabs.find(node.path)?.id || (await api.noteId(node.path))
+  if (!id) return null
+  return {
+    label: memory.isFavorite(id) ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen',
+    icon: 'star',
+    action: () => memory.toggleFavorite({ id, path: node.path })
+  }
+}
 ribbon.onLink = (e) => tabs.active && void links.edit(e, tabs.active.path)
 ribbon.onBack = () => void tabs.back()
 ribbon.onForward = () => void tabs.forward()
@@ -98,7 +131,7 @@ document.addEventListener('visibilitychange', () => {
 // ---------- Buttons ----------
 
 $('search-btn').innerHTML = icon('search', 17)
-$('search-btn').onclick = () => openSearch(explorer, tabs, 'title')
+$('search-btn').onclick = () => search('title')
 $('new-note').innerHTML = `${icon('plus', 15)} Neue Notiz`
 $('new-note').onclick = () => void explorer.newNote()
 $('new-note-menu').innerHTML = icon('chevronDown', 15)
@@ -171,6 +204,7 @@ function paletteContext(): CommandContext {
     canBack: !!history?.canBack,
     canForward: !!history?.canForward,
     autostart,
+    favorite: !!tabs.active?.id && memory.isFavorite(tabs.active.id),
     app: {
       newNote: () => void explorer.newNote(),
       newFolder: () => void explorer.newFolder(),
@@ -182,7 +216,7 @@ function paletteContext(): CommandContext {
       reveal: (p) => void api.reveal(p),
       createDumpList: (f) => void explorer.createDumpList(f),
       saveAll,
-      openSearch: (mode) => openSearch(explorer, tabs, mode),
+      openSearch: (mode) => search(mode),
       back: () => {
         closeMenu()
         void tabs.back()
@@ -196,6 +230,11 @@ function paletteContext(): CommandContext {
       openCapture: () => void api.openCapture(),
       chooseVault: () => void chooseVault(),
       toggleAutostart,
+      toggleFavorite: () => {
+        const t = tabs.active
+        if (t?.id && !isTemplatePath(t.path)) memory.toggleFavorite({ id: t.id, path: t.path })
+      },
+      openRecent: () => search('title'),
       editLink: (e) => tabs.active && void links.edit(e, tabs.active.path)
     }
   }
@@ -251,8 +290,8 @@ document.addEventListener('keydown', (e) => {
       }
     })
   } else if (k === 'n' && !e.shiftKey && !e.altKey) void explorer.newNote()
-  else if (k === 'p' && !e.shiftKey) openSearch(explorer, tabs, 'title')
-  else if (k === 'f' && e.shiftKey) openSearch(explorer, tabs, 'text')
+  else if (k === 'p' && !e.shiftKey) search('title')
+  else if (k === 'f' && e.shiftKey) search('text')
   else if (k === 'w') tabs.active && void tabs.close(tabs.active)
   else if (k === 'tab' || k === 'pagedown' || k === 'pageup') tabs.cycle(e.shiftKey || k === 'pageup' ? -1 : 1)
   else if (k === 's') saveAll()
@@ -279,6 +318,7 @@ async function start(): Promise<void> {
   vaultBtn.innerHTML = `${icon('folder', 14)}<span>${vault.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>`
   const state = await api.loadState()
   recentCommands = sanitizeRecent(state.recent, new Set(COMMANDS.map((c) => c.id)))
+  memory.load(state)
   autostart = await api.getAutostart()
   explorer.expanded = new Set(state.expanded)
   if (state.sidebarWidth) sidebar.style.width = `${state.sidebarWidth}px`

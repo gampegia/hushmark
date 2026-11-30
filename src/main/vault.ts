@@ -25,6 +25,7 @@ import {
   type CreatedNote,
   type LinkUpdateResult,
   type NoteData,
+  type NoteRef,
   type SaveRequest,
   type SaveResult,
   type SearchHit,
@@ -597,6 +598,78 @@ export class Vault {
       }
     }
     return null
+  }
+
+  private headId(file: string): string | null {
+    let fd: number | null = null
+    try {
+      fd = openSync(file, 'r')
+      const buf = Buffer.alloc(2000)
+      const n = readSync(fd, buf, 0, 2000, 0)
+      // Only the frontmatter block counts: a body line `id: x` is not the note's id
+      const head = /^\uFEFF?---\r?\n([\s\S]*?)(?:\r?\n---|$)/.exec(buf.toString('utf8', 0, n))?.[1] ?? ''
+      return head.match(/^id:[ \t]*["']?([A-Za-z0-9_-]+)["']?[ \t]*\r?$/m)?.[1] ?? null
+    } catch {
+      return null
+    } finally {
+      if (fd !== null) closeSync(fd)
+    }
+  }
+
+  /** The file for a note path if allNotes() could list it (visible, .md, existing file), else null. */
+  private noteFile(rel: string): string | null {
+    let file: string
+    try {
+      file = this.abs(rel)
+    } catch {
+      return null
+    }
+    if (!isMd(file) || this.rel(file).split('/').some(isHidden)) return null
+    try {
+      return statSync(file).isFile() ? file : null
+    } catch {
+      return null
+    }
+  }
+
+  /** Refs whose note exists, input order, current paths; missing ids are left out. Does not touch `known`. */
+  resolveNotes(refs: NoteRef[]): NoteRef[] {
+    const clean = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, '')
+    const found = new Map<string, string>()
+    const open = new Set<string>()
+    for (const ref of refs) {
+      const id = clean(ref.id)
+      if (!id || found.has(id) || open.has(id)) continue
+      const file = this.noteFile(ref.path)
+      if (file && this.headId(file) === id) found.set(id, this.rel(file))
+      else open.add(id)
+    }
+    if (open.size) {
+      for (const file of this.allNotes()) {
+        const id = this.headId(file)
+        if (id && open.has(id)) {
+          found.set(id, this.rel(file))
+          open.delete(id)
+          if (!open.size) break
+        }
+      }
+    }
+    const out: NoteRef[] = []
+    const done = new Set<string>()
+    for (const ref of refs) {
+      const id = clean(ref.id)
+      const path = found.get(id)
+      if (!id || done.has(id) || path === undefined) continue
+      done.add(id)
+      out.push({ id: ref.id, path })
+    }
+    return out
+  }
+
+  /** Id from one note's head; null when none, missing, hidden or outside the folder. */
+  noteId(rel: string): string | null {
+    const file = this.noteFile(rel)
+    return file ? this.headId(file) : null
   }
 
   private templateFiles(): string[] {

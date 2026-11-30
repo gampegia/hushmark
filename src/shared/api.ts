@@ -95,6 +95,12 @@ export interface CreatedNote {
   hasCursor: boolean
 }
 
+/** A note by id; `path` is only the last known path (a hint). */
+export interface NoteRef {
+  id: string
+  path: string
+}
+
 export interface UiState {
   tabs: string[]
   active: string | null
@@ -102,6 +108,10 @@ export interface UiState {
   sidebarWidth: number
   /** Command palette: command ids, most recent first */
   recent?: string[]
+  /** Recently opened notes, most recent first (capped by the renderer) */
+  recentNotes?: NoteRef[]
+  /** Favorite notes in the order added */
+  favorites?: NoteRef[]
 }
 
 export interface LinkUpdateResult {
@@ -133,6 +143,10 @@ export interface NotesApi {
   createTemplate(name: string): Promise<string>
   search(query: string): Promise<SearchHit[]>
   findById(id: string): Promise<string | null>
+  /** Refs whose note exists, input order, current paths; missing ids left out */
+  resolveNotes(refs: NoteRef[]): Promise<NoteRef[]>
+  /** Id from one note's head; null when none, missing, hidden or outside the folder */
+  noteId(path: string): Promise<string | null>
   reveal(path: string): Promise<void>
   openExternal(url: string): Promise<void>
   /** Shows the capture window (like Ctrl+Alt+N) */

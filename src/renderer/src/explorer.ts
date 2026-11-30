@@ -13,6 +13,8 @@ export class Explorer {
   onStateChange: () => void = () => {}
   /** Nach jedem Einlesen des Baums (z. B. Notiz-Index für Links neu bauen) */
   onTreeLoaded: () => void = () => {}
+  /** Set by main.ts; null = no entry (note without id) */
+  favoriteEntry: (node: TreeNode) => Promise<MenuEntry | null> = async () => null
   private activePath: string | null = null
   private dragPath: string | null = null
 
@@ -144,7 +146,10 @@ export class Explorer {
       e.preventDefault()
       this.selected = node.path
       this.render()
-      showMenu(e.clientX, e.clientY, isFolder ? this.folderMenu(node) : this.noteMenu(node))
+      const x = e.clientX
+      const y = e.clientY
+      if (isFolder) showMenu(x, y, this.folderMenu(node))
+      else void this.noteMenu(node).then((entries) => showMenu(x, y, entries))
     })
 
     // Drag & Drop
@@ -202,9 +207,12 @@ export class Explorer {
     return entries
   }
 
-  private noteMenu(node: TreeNode): MenuEntry[] {
+  private async noteMenu(node: TreeNode): Promise<MenuEntry[]> {
+    // A failed id lookup must not lose the whole menu
+    const fav = await this.favoriteEntry(node).catch(() => null)
     return [
       { label: 'Öffnen', icon: 'file', action: () => void this.tabs.open(node.path) },
+      ...(fav ? [fav] : []),
       { label: 'Umbenennen', action: () => void this.renameNote(node) },
       { label: 'Im Explorer zeigen', action: () => void api.reveal(node.path) },
       { separator: true },

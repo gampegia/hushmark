@@ -27,6 +27,8 @@ const api: NotesApi = {
   createTemplate: invoke('createTemplate') as NotesApi['createTemplate'],
   search: invoke('search') as NotesApi['search'],
   findById: invoke('findById') as NotesApi['findById'],
+  resolveNotes: invoke('resolveNotes') as NotesApi['resolveNotes'],
+  noteId: invoke('noteId') as NotesApi['noteId'],
   reveal: invoke('reveal') as NotesApi['reveal'],
   openExternal: invoke('openExternal') as NotesApi['openExternal'],
   openCapture: invoke('openCapture') as NotesApi['openCapture'],

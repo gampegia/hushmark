@@ -202,8 +202,18 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - Caveat: if the target note is open in a tab with unsaved edits, the user's version wins and Claude's version stays in history (toast in the app). A clean tab reloads.
 
 ### Search
-- `Ctrl+P`: open note by title
+- `Ctrl+P`: open note by title. With an empty query it shows recent notes and favorites
 - `Ctrl+Shift+F`: full-text search
+
+### Recently opened and favorites
+- `Ctrl+P` with an empty query lists two sections. "Zuletzt geöffnet": up to 8 notes, most recent first, without the note in the active tab (so `Ctrl+P`, `Enter` goes back to the previous note). "Favoriten": all favorites not already listed above, in the order they were added. Every favorite row shows a star, in both sections. Section headers cannot be focused: `↑` / `↓` and `Enter` work over the note rows only. Each row shows title and folder like a search hit
+- With no recent notes and no favorites the box shows the placeholder "Titel eingeben …". Typing a query gives the normal title search, `Volltext` is unchanged
+- A note counts as opened when it becomes the active tab: tab click, `Ctrl+Tab`, a link in the same tab, back/forward, a new note, the restored active tab at start. Background tabs restored at start do not count. Template tabs and notes without an id never count. Recording the note already at the top changes nothing
+- Sidebar: a "Favoriten" block between the new-note buttons and the tree, only while at least one favorite exists. Rows look like tree note rows with a star. Click opens the note, the active note is highlighted, right-click offers "Öffnen" and "Aus Favoriten entfernen". The block is at most a third of the viewport high and scrolls inside
+- Toggling: explorer note menu ("Zu Favoriten" / "Aus Favoriten entfernen"), command `note.favorite` in the palette (needs an active note). The palette command `nav.recent` ("Zuletzt geöffnet …") opens `Ctrl+P` with an empty query. There is no extra shortcut
+- Storage: `UiState.recentNotes` (most recent first, at most 20) and `UiState.favorites` (order added, no cap) in the app config. Each entry is the note id plus the last known path as a hint. Both lists survive a change of notes folder
+- Renaming or moving a note, in the app or outside it, keeps its entry, because entries follow the id. Deleted notes and notes from another folder are hidden everywhere, not removed from the list, so a note restored from the recycle bin comes back
+- Note files never change: favorites are not frontmatter
 
 ### Command palette
 - `Ctrl+Shift+P` opens it from anywhere in the main window, editor focused or not. It does nothing while another overlay (search, link picker, dialog) is open. Pressing it again closes it
