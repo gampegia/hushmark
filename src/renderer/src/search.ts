@@ -70,7 +70,7 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title',
       row.dataset.path = h.path
       const folder = h.path.includes('/') ? h.path.slice(0, h.path.lastIndexOf('/')) : ''
       row.innerHTML =
-        `<div>${starred.has(i) ? `<span class="hit-star">${icon('star', 12)}</span>` : ''}<span class="hit-title">${escapeHtml(h.title || 'Unbenannt')}</span>` +
+        `<div><span class="hit-title">${escapeHtml(h.title || 'Unbenannt')}</span>${starred.has(i) ? `<span class="hit-star">${icon('star', 12)}</span>` : ''}` +
         `<span class="hit-path">${escapeHtml(folder)}</span></div>` +
         (h.snippet ? `<div class="hit-snippet">${escapeHtml(h.snippet)}</div>` : '')
       row.onclick = () => pick(i)
