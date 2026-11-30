@@ -60,6 +60,11 @@ export class NoteMemory {
   onChange: () => void = () => {}
   private missing = new Set<string>()
   private seq = 0
+  // Dirty: lists changed since the last applied resolve. dirtyVer lets a resolve in flight tell
+  // whether something changed meanwhile (then the flag stays set).
+  private dirty = true
+  private dirtyVer = 0
+  private lastKey: string | null = null
 
   constructor(private resolver: (refs: NoteRef[]) => Promise<NoteRef[]>) {}
 
@@ -67,12 +72,19 @@ export class NoteMemory {
     this.recent = sanitizeRefs(state.recentNotes, RECENT_NOTES_MAX)
     this.favorites = sanitizeRefs(state.favorites)
     this.missing = new Set()
+    this.markDirty()
+  }
+
+  private markDirty(): void {
+    this.dirty = true
+    this.dirtyVer++
   }
 
   record(tab: { id: string; path: string } | null): void {
     if (!recordable(tab) || this.recent[0]?.id === tab.id) return
     this.recent = pushNote(this.recent, { id: tab.id, path: tab.path })
     this.missing.delete(tab.id)
+    this.markDirty()
     this.onChange()
   }
 
@@ -87,7 +99,7 @@ export class NoteMemory {
       })
     this.recent = upd(this.recent)
     this.favorites = upd(this.favorites)
-    if (changed) this.onChange()
+    if (changed) { this.markDirty(); this.onChange() }
   }
 
   isFavorite(id: string): boolean {
@@ -96,6 +108,7 @@ export class NoteMemory {
 
   toggleFavorite(ref: NoteRef): void {
     this.favorites = toggleFavorite(this.favorites, ref)
+    this.markDirty()
     this.onChange()
   }
 
@@ -103,8 +116,19 @@ export class NoteMemory {
     return this.missing.has(id)
   }
 
-  async resolve(): Promise<void> {
+  /**
+   * Resolve only when the tree's path set (treeKey) or the lists changed since the last applied resolve.
+   * Known gap: an external swap of two file names keeps the path set, so a hint can point at the
+   * other note until the next path-set change. Accepted.
+   */
+  async resolveIfChanged(treeKey: string): Promise<void> {
+    if (treeKey === this.lastKey && !this.dirty) return
+    await this.resolve(treeKey)
+  }
+
+  async resolve(treeKey?: string): Promise<void> {
     const my = ++this.seq
+    const ver = this.dirtyVer
     const requested = new Map<string, NoteRef>()
     for (const x of [...this.recent, ...this.favorites]) if (!requested.has(x.id)) requested.set(x.id, x)
     if (requested.size === 0) return
@@ -115,6 +139,8 @@ export class NoteMemory {
       return
     }
     if (my !== this.seq) return
+    if (ver === this.dirtyVer) this.dirty = false
+    this.lastKey = treeKey ?? null
     const found = new Map(result.map((x) => [x.id, x.path]))
     let changed = false
     const upd = (list: NoteRef[]): NoteRef[] =>

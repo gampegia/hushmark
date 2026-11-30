@@ -601,10 +601,16 @@ export class Vault {
   }
 
   private headId(file: string): string | null {
+    let fd: number | null = null
     try {
-      return readFileSync(file, 'utf8').slice(0, 2000).match(/^id:\s*["']?([A-Za-z0-9_-]+)["']?\s*$/m)?.[1] ?? null
+      fd = openSync(file, 'r')
+      const buf = Buffer.alloc(2000)
+      const n = readSync(fd, buf, 0, 2000, 0)
+      return buf.toString('utf8', 0, n).match(/^id:\s*["']?([A-Za-z0-9_-]+)["']?\s*$/m)?.[1] ?? null
     } catch {
       return null
+    } finally {
+      if (fd !== null) closeSync(fd)
     }
   }
 

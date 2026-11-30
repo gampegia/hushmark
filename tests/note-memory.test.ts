@@ -113,3 +113,36 @@ it('rejected resolve keeps state', async () => {
   expect(m.recent).toEqual([r('A')]); expect(m.favorites).toEqual([r('B')]); expect(change).not.toHaveBeenCalled()
   expect(m.isMissing('A')).toBe(false)
 })
+
+it('resolveIfChanged skips an unchanged tree key', async () => {
+  const resolver = vi.fn(async (refs: NoteRef[]) => refs); const m = new NoteMemory(resolver)
+  m.load({ recentNotes: [r('A')], favorites: [] })
+  await m.resolveIfChanged('a.md'); await m.resolveIfChanged('a.md')
+  expect(resolver).toHaveBeenCalledTimes(1)
+})
+it('resolveIfChanged resolves again after record, toggleFavorite or a new key', async () => {
+  const resolver = vi.fn(async (refs: NoteRef[]) => refs); const m = new NoteMemory(resolver)
+  m.load({ recentNotes: [r('A')], favorites: [] })
+  await m.resolveIfChanged('k'); m.record(r('B')); await m.resolveIfChanged('k')
+  expect(resolver).toHaveBeenCalledTimes(2)
+  m.toggleFavorite(r('B')); await m.resolveIfChanged('k'); expect(resolver).toHaveBeenCalledTimes(3)
+  await m.resolveIfChanged('k2'); expect(resolver).toHaveBeenCalledTimes(4)
+  await m.resolveIfChanged('k2'); expect(resolver).toHaveBeenCalledTimes(4)
+})
+it('resolveIfChanged retries after a rejected resolver', async () => {
+  const resolver = vi.fn().mockRejectedValueOnce(new Error('x')).mockImplementation(async (refs: NoteRef[]) => refs)
+  const m = new NoteMemory(resolver); m.load({ recentNotes: [r('A')], favorites: [] })
+  await m.resolveIfChanged('k'); await m.resolveIfChanged('k')
+  expect(resolver).toHaveBeenCalledTimes(2)
+})
+it('resolveIfChanged: a record during an in-flight resolve keeps the memory dirty', async () => {
+  const d = deferred(); const m = new NoteMemory(d.resolver); m.load({ recentNotes: [r('A')], favorites: [] })
+  const p = m.resolveIfChanged('k'); m.record(r('B')); d.calls[0].resolve([r('A')]); await p
+  void m.resolveIfChanged('k'); expect(d.calls.length).toBe(2)
+})
+it('resolveIfChanged retries when its resolve was superseded', async () => {
+  const d = deferred(); const m = new NoteMemory(d.resolver); m.load({ recentNotes: [r('A')], favorites: [] })
+  const p1 = m.resolveIfChanged('k'); const p2 = m.resolve()
+  d.calls[1].resolve([r('A')]); d.calls[0].resolve([r('A')]); await Promise.all([p1, p2])
+  void m.resolveIfChanged('k'); expect(d.calls.length).toBe(3)
+})

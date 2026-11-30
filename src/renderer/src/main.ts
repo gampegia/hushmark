@@ -95,7 +95,7 @@ tabs.noteIndex = () => links.index
 explorer.onTreeLoaded = () => {
   links.refreshIndex()
   renderFavorites()
-  void memory.resolve()
+  void memory.resolveIfChanged(explorer.allNotes().map((n) => n.path).join('\n'))
 }
 explorer.favoriteEntry = async (node) => {
   const id = tabs.find(node.path)?.id || (await api.noteId(node.path))
