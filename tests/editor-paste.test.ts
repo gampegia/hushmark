@@ -268,4 +268,102 @@ describe('Einfügen von KI-Antworten', () => {
     expectStable(md)
     ed.destroy()
   })
+
+  it('pasting text with line breaks into a heading joins lines with spaces', () => {
+    const ed = mountEditor('# ')
+    const before = ed.state.doc.childCount
+    ed.commands.setTextSelection(1)
+    pasteText(ed, 'Tq\nw')
+    expect(ed.state.doc.childCount).toBe(before)
+    expect(ed.state.doc.firstChild!.type.name).toBe('heading')
+    expect(ed.state.doc.firstChild!.textContent).toBe('Tq w')
+    expect(ed.getMarkdown().trim()).toBe('# Tq w')
+    expectStable(ed.getMarkdown())
+    ed.destroy()
+  })
+
+  it('pasting HTML code, multiple paragraphs, or Markdown into a heading keeps one heading line', () => {
+    const ed = mountEditor('# ')
+    const before = ed.state.doc.childCount
+    ed.commands.setTextSelection(1)
+    pasteHTML(ed, '<pre><code>Tq\nw</code></pre>', 'Tq\nw')
+    expect(ed.state.doc.childCount).toBe(before)
+    expect(ed.getMarkdown().trim()).toBe('# Tq w')
+    ed.destroy()
+
+    const ed2 = mountEditor('# Titel')
+    const before2 = ed2.state.doc.childCount
+    ed2.commands.setTextSelection(1 + 'Titel'.length)
+    pasteHTML(ed2, '<p> Eins</p><p>Zwei</p>', ' Eins\nZwei')
+    expect(ed2.state.doc.childCount).toBe(before2)
+    expect(ed2.getMarkdown().trim()).toBe('# Titel Eins Zwei')
+    ed2.destroy()
+
+    const ed3 = mountEditor('# ')
+    const before3 = ed3.state.doc.childCount
+    ed3.commands.setTextSelection(1)
+    pasteText(ed3, '**Fett**\nText')
+    expect(ed3.state.doc.childCount).toBe(before3)
+    expect(ed3.getMarkdown().trim()).toBe('# **Fett** Text')
+    ed3.destroy()
+
+    const ed4 = mountEditor('# ')
+    const before4 = ed4.state.doc.childCount
+    ed4.commands.setTextSelection(1)
+    pasteText(ed4, '1. a\n2. b')
+    expect(ed4.state.doc.childCount).toBe(before4)
+    expect(ed4.state.doc.firstChild!.type.name).toBe('heading')
+    expect(ed4.getMarkdown().trim()).not.toContain('\n')
+    ed4.destroy()
+  })
+
+  it('pasting block math Markdown or KaTeX display HTML into a heading keeps the formula inline', () => {
+    const ed = mountEditor('# Titel')
+    const before = ed.state.doc.childCount
+    ed.commands.setTextSelection(1 + 'Titel'.length)
+    pasteText(ed, '$$\nx^2\n$$')
+    expect(ed.state.doc.childCount).toBe(before)
+    expect(count(ed, 'inlineMath')).toBe(1)
+    expect(count(ed, 'blockMath')).toBe(0)
+    const md = ed.getMarkdown().trim()
+    expect(md).toContain('# Titel')
+    expect(md).toContain('$x^2$')
+    expect(md).not.toContain('\n')
+    expectStable(ed.getMarkdown())
+    ed.destroy()
+
+    const ed2 = mountEditor('# Titel')
+    const before2 = ed2.state.doc.childCount
+    ed2.commands.setTextSelection(1 + 'Titel'.length)
+    pasteHTML(ed2, '<div class="katex-display"><math><annotation encoding="application/x-tex">a^2 + b^2</annotation></math></div>', 'a^2 + b^2')
+    expect(ed2.state.doc.childCount).toBe(before2)
+    expect(count(ed2, 'inlineMath')).toBe(1)
+    expect(count(ed2, 'blockMath')).toBe(0)
+    const md2 = ed2.getMarkdown().trim()
+    expect(md2).toContain('$a^2 + b^2$')
+    expect(md2).not.toContain('\n')
+    expectStable(ed2.getMarkdown())
+    ed2.destroy()
+  })
+
+  it('pasting HTML code across a selection from a heading into a paragraph leaves no raw newline in the heading', () => {
+    const ed = mountEditor('# Head\n\nPara')
+    // Select from middle of "# Head" ("He|ad") into middle of "Para" ("Pa|ra").
+    ed.commands.setTextSelection({ from: 3, to: 9 })
+    pasteHTML(ed, '<pre><code>Tq\nw</code></pre>', 'Tq\nw')
+    expect(ed.state.doc.firstChild!.type.name).toBe('heading')
+    expect(ed.state.doc.firstChild!.textContent).not.toContain('\n')
+    expect(ed.getMarkdown().trim()).toBe('# HeTq wra')
+    expectStable(ed.getMarkdown())
+    ed.destroy()
+
+    const ed2 = mountEditor('# Head\n\nPara')
+    ed2.commands.setTextSelection({ from: 3, to: 9 })
+    pasteHTML(ed2, '<pre><code>Tq\nw</code></pre><p>Next</p>', 'Tq\nw\nNext')
+    expect(ed2.state.doc.firstChild!.type.name).toBe('heading')
+    expect(ed2.state.doc.firstChild!.textContent).not.toContain('\n')
+    expect(ed2.getMarkdown().trim()).toBe('# HeTq w\n\nNextra')
+    expectStable(ed2.getMarkdown())
+    ed2.destroy()
+  })
 })

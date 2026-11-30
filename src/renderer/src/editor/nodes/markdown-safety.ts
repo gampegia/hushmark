@@ -93,13 +93,32 @@ function pick(chars: string[]): string {
   return chars[0]
 }
 
+// Matches marked's GFM `url` and `_backpedal` rules (case-sensitive `www.`, balanced parens).
+const BARE_URL = /^(?:https?:\/\/|www\.)(?:[A-Za-z0-9-]+\.?)+[^\s<]*$/
+const BARE_HTTP = /^https?:\/\/(?:[A-Za-z0-9-]+\.?)+[^\s<]*$/i
+const BARE_BACKPEDAL = /(?:[^?!.,:;*_'"~()&]+|\([^)]*\)|&(?![a-zA-Z0-9]+;$)|[?!.,:;*_'"~)]+(?!$))+/
+const BARE_EMAIL = /^[A-Za-z0-9._+-]+@[A-Za-z0-9-_]+(?:\.[A-Za-z0-9-_]*[A-Za-z0-9])+$/
+
+/** True when `text` matches marked's GFM autolink rule for `href` (standalone, without neighbours). */
+export function bareLinkText(text: string, href: string): boolean {
+  if (!text || !href) return false
+  if (href === `mailto:${text}` && BARE_EMAIL.test(text)) return true
+  if (href === text && BARE_HTTP.test(text)) return BARE_BACKPEDAL.exec(text)?.[0] === text
+  if (href === `http://${text}` && text.startsWith('www.') && BARE_URL.test(text)) {
+    return BARE_BACKPEDAL.exec(text)?.[0] === text
+  }
+  return false
+}
+
+const linkMark = (n: JSONContent): MarkJSON | undefined => ((n.marks ?? []) as MarkJSON[]).find((m) => m.type === 'link')
+const linkHref = (n: JSONContent): unknown => linkMark(n)?.attrs?.href
+/** True only for links approved as bare by settleBareLinks during save. */
+const isBareLink = (n: JSONContent): boolean => linkMark(n)?.attrs?.bare === true
+
 function delims(types: string[], k: 0 | 1 | 2 | 3, node: JSONContent): string[] {
   return types.map((t) => {
-    // A bare link (text equal to an http URL) is written without brackets.
-    if (t === 'link') {
-      const href = ((node.marks ?? []) as MarkJSON[]).find((m) => m.type === 'link')?.attrs?.href
-      if (href === node.text && /^https?:\/\//i.test(String(href))) return UNKNOWN
-    }
+    // A bare link (URL, e-mail, or www. address) is written without brackets.
+    if (t === 'link' && isBareLink(node)) return UNKNOWN
     return DELIMS[t]?.[k] ?? UNKNOWN
   })
 }
@@ -145,9 +164,6 @@ const codeOf = new WeakMap<JSONContent, Set<string>>()
 const plans = new WeakMap<JSONContent, { plan: DollarPlan; unitOf: Map<JSONContent, number> }>()
 
 const DOLLAR_OPEN: Record<string, string> = { bold: '**', italic: '*', strike: '~~', highlight: '==', code: '`', link: '[' }
-
-const linkHref = (n: JSONContent): unknown => ((n.marks ?? []) as MarkJSON[]).find((m) => m.type === 'link')?.attrs?.href
-const isBareLink = (n: JSONContent): boolean => linkHref(n) === n.text && /^https?:\/\//i.test(String(linkHref(n)))
 
 /** The block's inline output as planDollars units (see escape.ts), with the unit of each child. */
 function dollarUnits(kids: JSONContent[], code: Set<string>): { units: DollarUnit[]; unitOf: Map<JSONContent, number> } {
@@ -230,6 +246,14 @@ function dollarsOf(node: JSONContent, parent: JSONContent | undefined): Readonly
 
 const LISTS = new Set(['bulletList', 'orderedList', 'taskList'])
 
+// Pre-formatted leading-block paragraphs built by leadingMathItems (their continuation lines
+// already carry the exact indentation they need).
+const preformattedItems = new WeakSet<JSONContent>()
+
+export function isPreformattedItem(node: JSONContent | undefined): boolean {
+  return !!node && preformattedItems.has(node)
+}
+
 const isEmptyParagraph = (n: JSONContent | undefined): boolean => n?.type === 'paragraph' && !n.content?.length
 
 /**
@@ -241,7 +265,8 @@ function oneLineHeadings(node: JSONContent): JSONContent {
   const kids = node.content
   if (!kids) return node
   const out = kids.map((kid): JSONContent => {
-    if (node.type === 'heading' && kid.type === 'text' && kid.text?.includes('\n')) return { ...kid, text: kid.text.replace(/[ \t]*\n[ \t]*/g, ' ') }
+    if (node.type === 'heading' && kid.type === 'text' && kid.text?.includes('\n')) return { ...kid, text: kid.text.replace(/[ \t]*\r?\n+[ \t]*/g, ' ') }
+    if (node.type === 'heading' && kid.type === 'hardBreak') return { type: 'text', text: ' ' }
     return oneLineHeadings(kid)
   })
   return out.every((k, i) => k === kids[i]) ? node : { ...node, content: out }
@@ -249,12 +274,14 @@ function oneLineHeadings(node: JSONContent): JSONContent {
 
 /**
  * The list right after `list` in its container, if the two sit next to each other in the output.
- * One empty paragraph between them writes nothing (two or more write `&nbsp;` and separate them).
+ * Top-level `doc` writes `&nbsp;` for a lone empty paragraph between two lists (TightDocument),
+ * so only nested containers drop it and let the two lists merge.
  */
 function listAfter(list: JSONContent): JSONContent | undefined {
-  const sibs = parents.get(list)?.content ?? []
+  const parent = parents.get(list)
+  const sibs = parent?.content ?? []
   let k = sibs.indexOf(list) + 1
-  if (isEmptyParagraph(sibs[k]) && !isEmptyParagraph(sibs[k + 1])) k++
+  if (parent?.type !== 'doc' && isEmptyParagraph(sibs[k]) && !isEmptyParagraph(sibs[k + 1])) k++
   const next = sibs[k]
   return next && LISTS.has(next.type ?? '') ? next : undefined
 }
@@ -382,7 +409,9 @@ function leadingMathItems(node: JSONContent, render: (blocks: JSONContent[]) => 
       used = both.startsWith(alone + '\n') && !both.startsWith(alone + '\n\n') ? 3 : 2
       raw = pad((used === 3 ? both : alone).split('\n'))
     }
-    out = [{ type: 'paragraph', content: [{ type: 'text', text: raw, marks: [{ type: 'rawHtmlInline' }] }] }, ...out.slice(used)]
+    const para: JSONContent = { type: 'paragraph', content: [{ type: 'text', text: raw, marks: [{ type: 'rawHtmlInline' }] }] }
+    preformattedItems.add(para)
+    out = [para, ...out.slice(used)]
   }
   // The stock item writes its blocks tight, so a rule right under item text (`- a` / `  ---`)
   // would read back as a setext underline (the rule is lost). Written as a paragraph, it gets
@@ -574,10 +603,89 @@ function installEscaping(editor: Editor): void {
     }
   }
 
+  // Bare-link safety: a link whose text matches its href (http/https, mailto, www.) is written
+  // bare only when it is a single non-code text node and re-parsing the block yields the exact
+  // same inline content (catches neighbouring punctuation, formulas, brackets, inner marks, and
+  // marked's GFM backpedal/case rules). Runs on save only, only for blocks with link candidates.
+  const sameLink = (a: JSONContent | undefined, href: string): boolean => {
+    const m = a ? linkMark(a) : undefined
+    return !!m && String(m.attrs?.href ?? '') === href
+  }
+  const setBareFlag = (kid: JSONContent, on: boolean): void => {
+    const marks = (kid.marks ?? []) as MarkJSON[]
+    kid.marks = marks.map((m) => {
+      if (m.type !== 'link') return m
+      const next = { ...(m.attrs ?? {}) }
+      if (on) next.bare = true
+      else delete next.bare
+      return { ...m, attrs: next }
+    })
+  }
+  const settleBareLinks = (block: JSONContent): void => {
+    const kids = block.content ?? []
+    if (!kids.some((k) => k.type === 'text')) {
+      for (const kid of kids) settleBareLinks(kid)
+      return
+    }
+    if (code.has(block.type ?? '')) return
+    const parent = parents.get(block)
+    const inCell = CELLS.has(parent?.type ?? '')
+    const candidates: JSONContent[] = []
+    for (let i = 0; i < kids.length; i++) {
+      const kid = kids[i]
+      if (kid.type !== 'text' || isCode(kid)) continue
+      const marks = (kid.marks ?? []) as MarkJSON[]
+      if (marks.some((m) => TRANSPARENT.has(m.type))) continue
+      const link = linkMark(kid)
+      if (!link || link.attrs?.title) continue
+      const href = String(link.attrs?.href ?? '')
+      const text = kid.text ?? ''
+      if (!bareLinkText(text, href)) continue
+      // Multi-node links (e.g. `[www.**example.com**](...)`) cannot be emitted bare.
+      if (sameLink(kids[i - 1], href) || sameLink(kids[i + 1], href)) continue
+      // Pipes inside a table cell get escaped by the table serializer.
+      if (inCell && text.includes('|')) continue
+      candidates.push(kid)
+    }
+    if (!candidates.length) return
+    const index = parent?.content?.indexOf(block) ?? 0
+    const renderBlock = (): string => manager.renderNodeToMarkdown(block, parent, index, 0)
+    // Parse `base` without `defs`: marked unescapes `\[1\]` inside `[...](...)` before resolving
+    // references, which would corrupt `base` when a `[1]: ...` definition exists in the document.
+    // Candidate bare renders are parsed WITH `defs` (stripping the appended definition blocks) so
+    // any bare link that would interact with a kept definition is still caught.
+    const read = (md: string, withDefs: boolean): string => {
+      const parsed = manager.parse(withDefs && defs ? md + '\n\n' + defs : md)
+      const trimmed = withDefs && defCount && parsed.content ? { ...parsed, content: parsed.content.slice(0, -defCount) } : parsed
+      return inlineSignature(trimmed, KEPT_ONLY)
+    }
+    let base: string
+    try {
+      base = read(renderBlock(), false)
+    } catch {
+      return
+    }
+    for (const kid of candidates) {
+      setBareFlag(kid, true)
+      plans.delete(block)
+      let same = false
+      try {
+        same = read(renderBlock(), true) === base
+      } catch {
+        same = false
+      }
+      if (!same) {
+        setBareFlag(kid, false)
+        plans.delete(block)
+      }
+    }
+  }
+
   // Link definitions the document keeps (raw blocks), read once per top-level save: nested
   // serialize calls (render below) see the whole document's labels.
   let depth = 0
   let defs = ''
+  let defCount = 0
   let labels: ReadonlySet<string> = new Set()
   const collectDefinitions = (input: unknown): void => {
     const texts: string[] = []
@@ -587,6 +695,7 @@ function installEscaping(editor: Editor): void {
     }
     if (input && typeof input === 'object') visit(input as JSONContent)
     defs = texts.join('\n\n')
+    defCount = texts.length
     labels = new Set(texts.flatMap(definitionLabels))
   }
 
@@ -613,6 +722,7 @@ function installEscaping(editor: Editor): void {
     if (doc && typeof doc === 'object') {
       codeOf.set(doc, code)
       walk(doc)
+      settleBareLinks(doc)
       settleStars(doc)
       settleBrackets(doc)
     }
@@ -621,7 +731,8 @@ function installEscaping(editor: Editor): void {
   manager.encodeTextForMarkdown = (text, node, parent) => {
     // Escapes the file had (`\$`, `\(` …) come back as they were.
     if (((node.marks ?? []) as MarkJSON[]).some((m) => m.type === 'keptEscape') && text.replace(KEPT_CHARS, '') === '') return text.replace(KEPT_CHARS, '\\$&')
-    if ((parent?.type && code.has(parent.type)) || isCode(node) || ((node.marks ?? []) as MarkJSON[]).some((m) => m.type === MATH_SOURCE)) return text
+    // Approved bare links (URL, e-mail, www.) are written verbatim so `[1]`, `*`, `_`, `==` inside them are never escaped.
+    if ((parent?.type && code.has(parent.type)) || isCode(node) || isBareLink(node) || ((node.marks ?? []) as MarkJSON[]).some((m) => m.type === MATH_SOURCE)) return text
     return escapeMarkdownText(text, {
       ...contextOf(node, parent, parent ? parents.get(parent) : undefined, code),
       bare: bare.get(node),

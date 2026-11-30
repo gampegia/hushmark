@@ -50,18 +50,7 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 ## Follow-ups from F3 (not blocking)
 
 Spec and rulings: `docs/superpowers/specs/2026-11-28-f3-followups-design.md`.
-Fixed there: bare brackets, headings and rules in list items, link definitions kept.
-Known round-trip bugs (characters lost):
-
-- A lone `&nbsp;` paragraph between two lists is lost on save (empty paragraph writes nothing); the two lists merge. Pre-existing.
-- A link definition directly followed by a line starting with an image (`[r]: u` / `![x](a.png)`) gains a blank line on save (no character lost, but the file changes).
-
-Planned there but not built (weekly budget), plan tasks 4 to 6 in `docs/superpowers/plans/2026-11-28-f3-followups.md`:
-
-- Bare e-mail and `www.` addresses are rewritten on save (`[hans@example.com](mailto:…)`, `[www.x.ch](http://www.x.ch)`).
-- Item text after a line starting with `#` leaves the item on the second save (`- #tag\n  weiter` → `- #tag\n\nweiter`); `- item\n  [^1]: x` plus a table gains a blank line on every save.
-- Ordered lists: `1)` saves as `1.`, `0.` as `1.`.
-- Code pasted into a heading stores a newline (`# Tq\nw`, malformed on reload). Multi-line setext headings are now joined with a space on save; the paste side is still open.
+Fixed across F3 follow-ups: bare brackets, headings and rules in list items, link definitions kept (including before images), bare e-mail and `www.` addresses, item continuation lines after lazy-continuation blockers, footnote-plus-table growth, ordered list `0.` and `)`, one-line heading paste, and lone `&nbsp;` between two lists.
 
 Left on purpose (no character lost):
 
@@ -72,8 +61,8 @@ Left on purpose (no character lost):
 - `- [ ] a\n  ---` saves as `- [ ] a\n\n  ---` (the editor shows a rule; strict CommonMark reads a setext heading); `- # H\n  [r]: x` gains a blank line.
 - With a kept `[r]: u`, typed `[[r]]` saves as `[\[r]]`; labels of definitions inside task items are escaped doc-wide.
 - A paragraph `\> [!r] x` loads as a lone `\` plus a callout (meaning changes, pre-existing).
-- Footnotes: a table after a definition line inside a list item becomes text; `- item\n  [^1]: x\n  weiter` gains a blank line; duplicate definition ids are not flagged.
-- Escaper: `` x*`c`* `` and `a <!-- b` are over-escaped; a bare e-mail is autolinked on load; `- #hashtag` plus a hard break ends the item.
+- Footnotes: a table after a definition line inside a list item becomes text; duplicate definition ids are not flagged.
+- Escaper: `` x*`c`* `` and `a <!-- b` are over-escaped; a bare e-mail is autolinked on load.
 - Callouts: body lexed without the marker line (`> [!NOTE]\n>     x` becomes fenced code); deleting a title with a two-space separator leaves trailing spaces.
 - Paste: a one-word paragraph sharing a `div` with one code block can be read as the code header; bare `<pre>` without `<code>` gains a blank last line.
 - Raw HTML: a non-block tag line under a task item ends the item; block start detection is quadratic on unclosed tags.

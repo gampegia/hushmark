@@ -379,7 +379,56 @@ const CASES: Record<string, string> = {
   linkDefDuplicate: '[r]: https://x.ch\n[R]: https://y.ch',
   linkDefsBlankBetween: '[a]: https://x.ch\n\n[b]: https://y.ch',
   linkDefAfterHeading: '# H\n[r]: https://x.ch',
-  linkDefInQuote: '> [r]: https://x.ch'
+  linkDefInQuote: '> [r]: https://x.ch',
+  // Bare e-mail and www. addresses stay as typed (spec decision 4).
+  bareEmail: 'Mail: hans@example.com bitte',
+  bareEmailUnderscore: 'Mail: hans_meier@example.com bitte',
+  bareEmailFlankUnder: 'hans._a_@example.com',
+  bareWww: 'Siehe www.example.com hier',
+  bareWwwPath: 'Siehe www.example.com/a/b?x=1 hier',
+  bareWwwBracket: 'www.example.com/a[1]',
+  bareWwwStar: 'www.example.com/a*b*c',
+  bareWwwParens: 'www.example.com/(a)',
+  bareUrlBracket: 'https://example.com/a[1]',
+  bareUrlParens: 'https://example.com/(a)',
+  emailLink: '[Hans](mailto:hans@example.com)',
+  wwwHttpsLink: '[www.example.com](https://www.example.com)',
+  upperWwwLink: '[WWW.example.com](http://WWW.example.com)',
+  unmatchedParenWwwLink: '[www.example.com/a(b](<http://www.example.com/a(b>)',
+  emailBeforeDash: '[hans@example.com](mailto:hans@example.com)-',
+  emailBeforeUnder: '[hans@example.com](mailto:hans@example.com)_',
+  emailAfterWord: 'foo[hans@example.com](mailto:hans@example.com)',
+  emailBeforeWord: '[hans@example.com](mailto:hans@example.com)foo',
+  bracketAroundWwwLink: '[[www.example.com](http://www.example.com)]',
+  wwwLinkBeforeMath: '[www.example.com](http://www.example.com)$x$',
+  urlLinkBeforeMath: '[https://example.com](https://example.com)$x$',
+  codeEmailLink: '[`hans@example.com`](mailto:hans@example.com)',
+  codeWwwLink: '[`www.example.com`](http://www.example.com)',
+  boldPartWwwLink: '[www.**example.com**](http://www.example.com)',
+  bareEmailTitleLink: '[hans@example.com](mailto:hans@example.com "Mail")',
+  bareEmailWithMath: 'Mail: hans@example.com $5 und $x$',
+  // Item lines after a line that blocks marked's lazy continuation keep the item indent (spec decision 5).
+  itemHashtagCont: '- #tag\n  weiter',
+  itemHashtagHardBreak: '- #tag  \n  b',
+  olHashtagCont: '1. #tag\n   b',
+  nestedHashtagCont: '- a\n  - #tag\n    weiter',
+  // Ordered lists keep start 0 and the `)` delimiter on both marked and stock paths (spec decision 7).
+  olZero: '0. a\n1. b',
+  olParen: '1) a\n2) b',
+  olParenNested: '1) a\n   1) b',
+  olParenMath: '1) a\n   $$\n   x\n   $$',
+  olZeroParen: '0) a\n1) b',
+  olParenWide: '9) a\n10) b\n    $$\n    x\n    $$',
+  olZeroStockTask: '0. \\[ \\] a\n1. b',
+  olParenStockTask: '1) \\[ \\] a\n2) b',
+  // Link definition tightly followed by an image (or other inline node that cannot start a title).
+  linkDefBeforeImage: '[r]: https://x.ch\n![x](a.png)',
+  linkDefBeforeMath: '[r]: https://x.ch\n$x$',
+  // Lone &nbsp; paragraph between two lists keeps the lists separate.
+  nbspBetweenLists: '- a\n\n&nbsp;\n\n- b',
+  nbspBetweenOrderedLists: '1. a\n\n&nbsp;\n\n1. b',
+  nbspBetweenCheckboxLists: '- [x]\n\n&nbsp;\n\n- b',
+  nbspBetweenOpenCheckboxLists: '- [ ]\n\n&nbsp;\n\n- b'
 }
 
 // Bracket layouts that must also stay exact over three saves.
@@ -470,7 +519,9 @@ const NORMALISED: Record<string, [string, string]> = {
   itemOnlyRule: ['- ---', '---'],
   // A used reference saves inline (accepted reference → inline normalisation), the definition stays.
   linkDefUsed: ['Quelle [1]\n\n[1]: https://x.ch', 'Quelle [1](https://x.ch)\n\n[1]: https://x.ch'],
-  linkDefUsedCollapsed: ['[r][] und [x][R]\n\n[r]: https://x.ch', '[r](https://x.ch) und [x](https://x.ch)\n\n[r]: https://x.ch']
+  linkDefUsedCollapsed: ['[r][] und [x][R]\n\n[r]: https://x.ch', '[r](https://x.ch) und [x](https://x.ch)\n\n[r]: https://x.ch'],
+  // Angle-bracket e-mail normalises to bare e-mail (same as <url>, spec decision 4).
+  angleEmail: ['Mail an <hans@example.com>', 'Mail an hans@example.com']
 }
 
 // Adjacent bullet lists merge on save (all bullets are written `-`); the blank line between them
@@ -798,6 +849,35 @@ describe('Markdown Round-Trip', () => {
     }
   }, 30_000) // many documents, three saves each
 
+  it('item lines after a lazy-continuation blocker and footnote+table items settle without losing characters', () => {
+    const counts = (s: string): Map<string, number> => {
+      const m = new Map<string, number>()
+      for (const c of s.replace(/[\s\\]/g, '')) m.set(c, (m.get(c) ?? 0) + 1)
+      return m
+    }
+    const layouts = [
+      '- #tag\n  weiter',
+      '- #tag  \n  b',
+      '1. #tag\n   b',
+      '- #tag\n  zwei\n  drei',
+      '- ```x\n  b',
+      '- ```a`b\n  b',
+      '- a\n  xx#tag\n  yy',
+      '- item\n  [^1]: x\n  weiter',
+      '- item\n  [^1]: x\n  | a |\n  | - |\n  | 1 |',
+      '- item\n  [^1]: x\n\n  | a |\n  | - |\n  | 1 |',
+      '1. item\n   [^1]: x\n   | a |\n   | - |\n   | 1 |'
+    ]
+    for (const md of layouts) {
+      const s1 = roundTrip(md)
+      const s2 = roundTrip(s1)
+      const s3 = roundTrip(s2)
+      expect(s3, `layout ${JSON.stringify(md)}\ns1=${JSON.stringify(s1)}\ns2=${JSON.stringify(s2)}\ns3=${JSON.stringify(s3)}`).toBe(s2)
+      const after = counts(s3)
+      for (const [c, n] of counts(md)) expect((after.get(c) ?? 0) >= n, `${JSON.stringify(md)} -> ${JSON.stringify(s3)} lost ${c}`).toBe(true)
+    }
+  })
+
   it('keeps every character of footnote lines inside lists and quotes', () => {
     const counts = (s: string): Map<string, number> => {
       const m = new Map<string, number>()
@@ -809,6 +889,118 @@ describe('Markdown Round-Trip', () => {
       const out = counts(roundTrip(md))
       for (const [c, n] of counts(md)) expect((out.get(c) ?? 0) >= n, `${JSON.stringify(md)} lost ${c}`).toBe(true)
     }
+  })
+
+  it('link definitions before inline nodes and &nbsp; between lists stay exact over three saves', () => {
+    for (const md of [
+      '[r]: https://x.ch\n![x](a.png)',
+      '[r]: https://x.ch\n![x](a.png) text',
+      '[r]: https://x.ch\n$x$',
+      '- a\n\n&nbsp;\n\n- b',
+      '1. a\n\n&nbsp;\n\n1. b'
+    ]) {
+      let out = md
+      for (let i = 0; i < 3; i++) out = roundTrip(out).trim()
+      expect(out, md).toBe(md)
+    }
+  })
+
+  it('bare link edge cases stay stable over three saves with exact href and no backslash growth', () => {
+    const firstLink = (ed: Editor): { href?: string; text?: string } | null => {
+      let found: { href?: string; text?: string } | null = null
+      ed.state.doc.descendants((n) => {
+        if (found || !n.isText) return
+        const m = n.marks.find((x) => x.type.name === 'link')
+        if (m) found = { href: m.attrs.href, text: n.text }
+      })
+      return found
+    }
+    const cases: [string, string][] = [
+      ['www.example.com/a[1]', 'http://www.example.com/a[1]'],
+      ['www.example.com/a*b*c', 'http://www.example.com/a*b*c'],
+      ['www.example.com/a==b==c', 'http://www.example.com/a==b==c'],
+      ['hans._a_@example.com', 'mailto:hans._a_@example.com'],
+      ['[WWW.example.com](http://WWW.example.com)', 'http://WWW.example.com'],
+      ['[www.example.com/a(b](<http://www.example.com/a(b>)', 'http://www.example.com/a(b'],
+      ['www.example.com/(a)', 'http://www.example.com/(a)'],
+      ['[hans@example.com](mailto:hans@example.com)-', 'mailto:hans@example.com'],
+      ['[hans@example.com](mailto:hans@example.com)_', 'mailto:hans@example.com'],
+      ['foo[hans@example.com](mailto:hans@example.com)', 'mailto:hans@example.com'],
+      ['[hans@example.com](mailto:hans@example.com)foo', 'mailto:hans@example.com'],
+      ['[[www.example.com](http://www.example.com)]', 'http://www.example.com'],
+      ['[www.example.com](http://www.example.com)$x$', 'http://www.example.com'],
+      ['[https://example.com](https://example.com)$x$', 'https://example.com'],
+      ['[`hans@example.com`](mailto:hans@example.com)', 'mailto:hans@example.com'],
+      ['[`www.example.com`](http://www.example.com)', 'http://www.example.com'],
+      ['[www.**example.com**](http://www.example.com)', 'http://www.example.com'],
+      ['https://example.com/a[1]', 'https://example.com/a[1]'],
+      ['https://example.com/(a)', 'https://example.com/(a)'],
+      ['www.example.com/a[1]\n\n[1]: https://x.ch', 'http://www.example.com/a[1]'],
+      ['https://example.com/a[1]\n\n[1]: https://x.ch', 'https://example.com/a[1]']
+    ]
+    for (const [md, href] of cases) {
+      const s1 = roundTrip(md).trim()
+      const s2 = roundTrip(s1).trim()
+      const s3 = roundTrip(s2).trim()
+      expect(s3, `${md} -> ${s1} -> ${s2} -> ${s3}`).toBe(s2)
+      const ed = mountEditor(s3)
+      expect(firstLink(ed)?.href, `${md} -> ${s3}`).toBe(href)
+      ed.destroy()
+    }
+  })
+
+  it('a list item paragraph starting with 3 leading spaces keeps the next line inside the item', () => {
+    for (const listType of ['bulletList', 'orderedList'] as const) {
+      const ed = new Editor({ extensions: createExtensions() })
+      ed.commands.setContent({
+        type: 'doc',
+        content: [
+          {
+            type: listType,
+            content: [
+              {
+                type: 'listItem',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: '   a' }, { type: 'hardBreak' }, { type: 'text', text: 'b' }] }]
+              }
+            ]
+          }
+        ]
+      })
+      const saved = ed.getMarkdown()
+      ed.commands.setContent(saved, { contentType: 'markdown' })
+      expect(ed.state.doc.firstChild!.type.name, saved).toBe(listType)
+      expect(ed.state.doc.firstChild!.childCount, saved).toBe(1)
+      expect(ed.state.doc.firstChild!.firstChild!.textContent, saved).toContain('b')
+      ed.destroy()
+    }
+  })
+
+  it('a heading JSON with a newline or hard break serialises as one line', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent({ type: 'doc', content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'a\nb' }] }] })
+    expect(ed.getMarkdown().trim()).toBe('# a b')
+    ed.commands.setContent({ type: 'doc', content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'a\r\nb' }] }] })
+    expect(ed.getMarkdown().trim()).toBe('# a b')
+    ed.commands.setContent({
+      type: 'doc',
+      content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'a' }, { type: 'hardBreak' }, { type: 'text', text: 'b' }] }]
+    })
+    expect(ed.getMarkdown().trim()).toBe('## a b')
+    ed.destroy()
+  })
+
+  it('orderedList delimiter renders data-delimiter only for ) and survives HTML round-trip', () => {
+    const paren = mountEditor('0) a\n1) b')
+    const html = paren.getHTML()
+    expect(html).toContain('start="0"')
+    expect(html).toContain('data-delimiter=")"')
+    paren.commands.setContent(html)
+    expect(paren.getMarkdown().trim()).toBe('0) a\n1) b')
+    paren.destroy()
+
+    const dot = mountEditor('1. a\n2. b')
+    expect(dot.getHTML()).not.toContain('data-delimiter')
+    dot.destroy()
   })
 
   it('ist stabil (zweiter Durchlauf ändert nichts mehr)', () => {
@@ -842,8 +1034,10 @@ describe('Markdown Round-Trip', () => {
   it('saves HTML-free, footnote-free documents exactly like the stock StarterKit document', () => {
     // Footnote groups may join tightly after a heading or fence, which the stock document cannot.
     // Block formulas may join tightly with a paragraph or heading, which the stock document cannot either.
-    // Link definitions may join tightly after a heading, which the stock document cannot.
-    const plain = Object.values(CASES).filter((md) => !md.includes('<') && !md.includes('[^') && !/(^|\n)\$\$\n/.test(md) && !/^#.*\n\[/m.test(md))
+    // Link definitions may join tightly with neighbours and &nbsp; between lists stays, which the stock document cannot.
+    const plain = Object.values(CASES).filter(
+      (md) => !md.includes('<') && !md.includes('[^') && !/(^|\n)\$\$\n/.test(md) && !/^#.*\n\[/m.test(md) && !/(^|\n)\[[^\]\n]+\]:.*\n\S/.test(md) && !md.includes('&nbsp;')
+    )
     for (const md of [...plain, plain.join('\n\n'), 'a\n\n&nbsp;\n\n&nbsp;\n\nb']) {
       expect(save(new Editor({ extensions: createExtensions() }), md)).toBe(save(stockEditor(), md))
     }
@@ -969,15 +1163,6 @@ describe('Text escaping on save', () => {
     aroundMath: (s) => [t(s), { type: 'inlineMath', attrs: { latex: 'x', delim: '$' } }, t(s)]
   }
 
-  // Pre-existing (stock list item serializer drops the continuation indent): after a hard break
-  // on a `#…` first line, marked ends the item. Not an escaping issue; listed for final review.
-  const KNOWN_LIST_LIMIT = new Set([
-    'listItem/beforeBreak/#hashtag',
-    'orderedItem/beforeBreak/#hashtag',
-    'listItem/tagSplitByBreak/#hashtag',
-    'orderedItem/tagSplitByBreak/#hashtag'
-  ])
-
   // A formula's delimiter may switch to `$$` where `$` would not read back (`$x$5`): same formula.
   const plain = (ed: Editor): unknown => JSON.parse(JSON.stringify(withoutKeptEscapes(ed.getJSON())).replace(/,"delim":"\$\$?"/g, ''))
 
@@ -989,7 +1174,6 @@ describe('Text escaping on save', () => {
         for (const [edge, kids] of Object.entries(EDGES)) {
           const isHeading = layout === 'heading' || layout === 'cell' || layout === 'calloutTitle'
           if (isHeading && (s.includes('\n') || edge.endsWith('Break'))) continue
-          if (KNOWN_LIST_LIMIT.has(`${layout}/${edge}/${s}`)) continue
           ed.commands.setContent({ type: 'doc', content: wrap(kids(s)) })
           const want = plain(ed)
           const md = ed.getMarkdown()
