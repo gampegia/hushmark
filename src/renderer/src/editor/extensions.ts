@@ -24,7 +24,7 @@ import { FootnoteDef, FootnoteGroup, FootnoteLiteral, FootnoteRef, FootnoteView 
 import { KeptEscape, MathBlock, MathInline, TexSource } from './nodes/math'
 import { HeadingListItem } from './nodes/list-item'
 import { NumericOrderedList } from './nodes/ordered-list'
-import { RawBlock, RawHtmlInline, TightDocument, linkDefinitionTokenizer } from './nodes/raw-html'
+import { RawBlock, RawHtmlInline, TightDocument, linkDefinitionExtension } from './nodes/raw-html'
 import { slashCommands, type SlashHooks } from './slash'
 import { RESCAN_DELAY, createTypingTracker } from './typing'
 
@@ -170,16 +170,14 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     }
   }).configure({ inline: true, allowBase64: false })
 
-  // Link: Ist der Text gleich der Adresse, wird die nackte URL gespeichert
-  // ("https://x.ch" statt "[https://x.ch](https://x.ch)") – im Texteditor viel lesbarer.
+  // Link: Ist der Text gleich der Adresse (URL, E-Mail oder www.) und sicher nackt lesbar
+  // (geprüft von settleBareLinks in markdown-safety.ts), wird er nackt gespeichert.
   const PlainUrlLink = Link.extend({
-    // Marks werden mit Platzhalter gerendert; der echte Linktext steht in ctx.meta.markText
-    renderMarkdown: (node, h, ctx) => {
+    renderMarkdown: (node, h) => {
       const href: string = node.attrs?.href ?? ''
       const title: string = node.attrs?.title ?? ''
       const text = h.renderChildren(node)
-      const markText = (ctx as { meta?: { markText?: string } } | undefined)?.meta?.markText
-      if (!title && markText === href && /^https?:\/\/\S+$/i.test(href)) return text
+      if (!title && node.attrs?.bare === true) return text
       const dest = formatHref(href)
       return title ? `[${text}](${dest} "${title}")` : `[${text}](${dest})`
     }
@@ -229,8 +227,8 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     KeptEscape,
     TexSource,
     // Own marked instance per editor: the shared default would collect every editor's tokenizers.
-    // Link reference definitions are kept as raw blocks (linkDefinitionTokenizer).
-    Markdown.configure({ marked: new Marked({ extensions: [linkDefinitionTokenizer] as never }) as unknown as typeof marked }), // option is typed as the default export
+    // Link reference definitions are kept as raw blocks (linkDefinitionExtension).
+    Markdown.configure({ marked: new Marked(linkDefinitionExtension as never) as unknown as typeof marked }), // option is typed as the default export
     markdownSafety(), // after Markdown: installs the text escaping on editor.markdown
     slashCommands(opts.slash),
     noteLinks(opts),

@@ -64,6 +64,17 @@ function stockTokenize(src: string, tokens: MarkdownToken[], lexer: unknown): Ma
 }
 
 export const NumericOrderedList = OrderedList.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      delimiter: {
+        default: '.',
+        parseHTML: (element: HTMLElement) => (element.getAttribute('data-delimiter') === ')' ? ')' : '.'),
+        renderHTML: (attrs: { delimiter?: string }) => (attrs.delimiter === ')' ? { 'data-delimiter': ')' } : {})
+      }
+    }
+  },
+
   markdownTokenizer: {
     name: 'orderedList',
     level: 'block',
@@ -78,10 +89,25 @@ export const NumericOrderedList = OrderedList.extend({
   parseMarkdown(token, helpers) {
     if (token.type !== 'list' || !token.ordered) return []
     const items = (token.items ?? []) as MarkdownToken[]
-    if (items.some((item) => item.type !== 'list_item' || !('task' in item))) return this.parent?.(token, helpers) ?? []
+    const numeric = /^ *(\d{1,9})([.)])/.exec(token.raw ?? '')
+    if (items.some((item) => item.type !== 'list_item' || !('task' in item))) {
+      const res = this.parent?.(token, helpers) ?? []
+      // Keep start 0 and `)` delimiter for numeric lists on the stock path; letters/roman unchanged.
+      if (numeric && res && !Array.isArray(res) && 'type' in res && res.type === 'orderedList') {
+        const start = parseInt(numeric[1], 10)
+        const attrs: Record<string, unknown> = { ...(res.attrs ?? {}) }
+        if (start === 0) attrs.start = 0
+        if (numeric[2] === ')') attrs.delimiter = ')'
+        return Object.keys(attrs).length ? { ...res, attrs } : res
+      }
+      return res
+    }
     const start = typeof token.start === 'number' ? token.start : 1
     // Blank lines between items are no content (they would save as a whitespace-only line).
     const content = helpers.parseChildren(items.map((item) => ({ ...item, tokens: (item.tokens ?? []).filter((t) => t.type !== 'space') })))
-    return start !== 1 ? { type: 'orderedList', attrs: { start }, content } : { type: 'orderedList', content }
+    const attrs: Record<string, unknown> = {}
+    if (start !== 1) attrs.start = start
+    if (numeric?.[2] === ')') attrs.delimiter = ')'
+    return Object.keys(attrs).length ? { type: 'orderedList', attrs, content } : { type: 'orderedList', content }
   }
 })

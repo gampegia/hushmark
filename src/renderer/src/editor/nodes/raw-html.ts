@@ -143,6 +143,10 @@ const rawText = (node: JSONNode): string => (node.content ?? []).map((c) => c.te
 // definition. Paragraphs, list items and quotes would swallow it as a lazy continuation line.
 export const CLOSED_BLOCKS = new Set(['heading', 'codeBlock', 'horizontalRule'])
 
+// Inline nodes whose Markdown starts with `!`, `$` or `[` (never a link definition title `"`, `'`, `(`).
+const NON_TITLE_INLINE = new Set(['image', 'inlineMath', 'footnoteRef'])
+const DOC_LISTS = new Set(['bulletList', 'orderedList', 'taskList'])
+
 // One newline instead of a blank line between a raw block or footnote group and its
 // neighbour when the file had none, as long as reloading gives the same blocks: after the
 // block only if its text still ends there, before it only if it may interrupt a preceding
@@ -153,7 +157,7 @@ function tightJoin(a: JSONNode, b: JSONNode): boolean {
     if (!a.attrs.tightAfter) return false
     if (b.type !== 'paragraph') return true
     const first = b.content?.[0]
-    return first?.type === 'text' && /^[^"'(\s]/.test(first.text ?? '')
+    return (first?.type === 'text' && /^[^"'(\s]/.test(first.text ?? '')) || NON_TITLE_INLINE.has(first?.type ?? '')
   }
   if (b.type === 'rawBlock' && b.attrs?.kind === 'definition') return b.attrs.tightBefore === true && CLOSED_BLOCKS.has(a.type ?? '')
   if (a.type === 'rawBlock' && a.attrs?.tightAfter) {
@@ -182,8 +186,17 @@ export const TightDocument = Node.create({
     const kids = (node.content ?? []) as JSONNode[]
     // renderChild keeps the real index and parent, so a child sees its previous sibling
     // (an empty paragraph after an empty paragraph writes the &nbsp; marker).
+    // A lone empty paragraph between two lists also writes &nbsp;, otherwise the lists merge on reload.
     return kids
-      .map((kid, i) => (i === 0 ? '' : tightJoin(kids[i - 1], kid) ? '\n' : '\n\n') + (h.renderChild ? h.renderChild(kid, i) : h.renderChildren([kid])))
+      .map((kid, i) => {
+        const sep = i === 0 ? '' : tightJoin(kids[i - 1], kid) ? '\n' : '\n\n'
+        const emptyBetweenLists =
+          kid.type === 'paragraph' &&
+          !kid.content?.length &&
+          DOC_LISTS.has(kids[i - 1]?.type ?? '') &&
+          DOC_LISTS.has(kids[i + 1]?.type ?? '')
+        return sep + (emptyBetweenLists ? '&nbsp;' : h.renderChild ? h.renderChild(kid, i) : h.renderChildren([kid]))
+      })
       .join('')
   }
 })
@@ -200,6 +213,8 @@ export function definitionLabels(text: string): string[] {
   return [...text.matchAll(/^ {0,3}\[((?:\\.|[^[\]\\])+)\]:/gm)].map((m) => definitionLabel(m[1]))
 }
 
+const afterTextLexers = new WeakSet<object>()
+
 /**
  * Link reference definitions (`[r]: url "title"`) as one raw block per run of consecutive
  * definition lines, saved byte for byte. A plain marked extension (not a TipTap tokenizer): it
@@ -212,7 +227,11 @@ export const linkDefinitionTokenizer = {
   tokenizer(this: { lexer: DefLexer }, src: string, tokens: MarkdownToken[]): MarkdownToken | undefined {
     // A definition cannot interrupt a paragraph: marked then appends it to the paragraph text.
     const last = tokens[tokens.length - 1]
-    if (last?.type === 'paragraph' || last?.type === 'text') return undefined
+    if (last?.type === 'paragraph' || last?.type === 'text') {
+      afterTextLexers.add(this.lexer)
+      return undefined
+    }
+    afterTextLexers.delete(this.lexer)
     const lexer = this.lexer
     let raw = ''
     for (;;) {
@@ -228,5 +247,18 @@ export const linkDefinitionTokenizer = {
     if (!raw) return undefined
     const text = raw.replace(/\n$/, '')
     return { type: 'rawBlock', kind: 'definition', raw, text, tightBefore: tightBeforeToken(tokens), tightAfter: /^[ \t]*\S/.test(src.slice(raw.length)) }
+  }
+}
+
+/** Marked extension bundle: keeps link definitions and stops `def` from absorbing blank lines into item text. */
+export const linkDefinitionExtension = {
+  extensions: [linkDefinitionTokenizer],
+  tokenizer: {
+    // After paragraph or item text, marked's built-in `def` appends `def.raw` (including all
+    // trailing newlines) into `last.text`. Skipping `def` there lets `text` consume only the line
+    // and leaves trailing blank lines to `space`.
+    def(this: { lexer: object }): undefined | false {
+      return afterTextLexers.has(this.lexer) ? undefined : false
+    }
   }
 }

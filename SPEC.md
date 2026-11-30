@@ -52,7 +52,9 @@ schema: 1
 - `~x~` stays literal (no rendered subscript) and `[[…]]` is not escaped.
 - Brackets in text (`[1]`, `a[i]`, `[Option]`) stay bare. A backslash is added only where bare brackets would read back as something else: `]` before `(` or `[`, `[` before `^`, a line that would read as a link definition, a checkbox at the start of a bullet item, a label that matches a link definition in the file. Bracket escapes the file already has are kept.
 - Link reference definitions (`[1]: https://… "Title"`) are kept in place, byte for byte, shown as raw text. Links that use them save inline; the definition stays.
+- Bare web addresses (`https://…`, `www.…`) and bare e-mail addresses (`hans@example.com`) stay bare as typed; `<hans@example.com>` normalises to `hans@example.com`.
 - A heading that starts a list item (`- # H`) stays a heading in the item. A rule after item text keeps its blank line. A setext heading inside an item saves as ATX (`- ## a`); a heading never stores a line break (lines are joined with a space).
+- Numeric ordered lists keep start `0` (`0. a`) and the `)` delimiter (`1) a`). Item lines after a line that blocks lazy continuation (such as `#tag`) keep the item indent so they stay in the item. A lone `&nbsp;` paragraph between two top-level lists is kept so the lists stay separate.
 - Callout markers (`> [!NOTE]`, `> [!TIP]`, `> [!WARNING]` and so on) are saved as written. The German default title for an empty title is display only and never written.
 - Code language tags (`python`, `ts`, …) are kept, also for languages without colors.
 - Formulas are saved in the form they were loaded in. `\( \)` and `\[ \]` inside a file are kept as written (escaped text, not converted). On paste they become formulas (`$…$`, `$$…$$`).
@@ -148,10 +150,10 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - **Footnotes:** reference and definition show a number. The numbers are display only. `Enter` in a footnote definition inserts a line break.
 - **Raw HTML:** shown as text, block and inline, kept verbatim.
 - **Code colors:** 19 languages are colored with the design tokens. Unknown languages get no colors.
-- **Paste rules:** HTML wins when it has a TeX annotation or rich structure (headings, lists, tables, bold or italic, code, links). Otherwise the text is read as Markdown if it looks like Markdown (including `\( \)` and `\[ \]` formulas), otherwise it is pasted as plain text. Pasting into code (block or inline) stays verbatim; in inline code, line breaks become spaces. Chat code-block headers and copy buttons are removed; a `<pre>` with several `<code>` elements keeps all of them. Prices like `$5` stay text. Pasted inline TeX that would not load back as a formula after a save stays as its TeX source in plain text; multi-line inline TeX is joined into one line with `%` comments dropped.
+- **Paste rules:** HTML wins when it has a TeX annotation or rich structure (headings, lists, tables, bold or italic, code, links). Otherwise the text is read as Markdown if it looks like Markdown (including `\( \)` and `\[ \]` formulas), otherwise it is pasted as plain text. Pasting into code (block or inline) stays verbatim; in inline code, line breaks become spaces. Pasting into a heading joins lines with spaces so the heading stays one line. Chat code-block headers and copy buttons are removed; a `<pre>` with several `<code>` elements keeps all of them. Prices like `$5` stay text. Pasted inline TeX that would not load back as a formula after a save stays as its TeX source in plain text; multi-line inline TeX is joined into one line with `%` comments dropped.
 
 ### Links
-- URLs detected automatically; plain URLs stay plain in the file
+- URLs, `www.` addresses and e-mail addresses are detected automatically; plain addresses stay plain in the file
 - Link picker: `Ctrl+K`, the link button, or `[[` while typing. Search notes by title, or type a web address
 - Written as standard relative Markdown links (`[Todo](../Work/Todo.md)`). Umlauts stay readable in the `href`. Links from other editors are read too (`<Work/My note.md>`, vault-root paths)
 - Click opens a note in the same tab (web link: browser). `Ctrl+Click` or middle click opens a note in a new tab. One tab per note: if the note is already open, any click switches to it
