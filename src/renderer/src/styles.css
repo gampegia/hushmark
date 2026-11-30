@@ -53,6 +53,7 @@
   --font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Code', 'Cascadia Mono', Consolas, monospace;
   --page-width: 760px;
+  --focus-dim-opacity: 0.35;
 }
 
 * { box-sizing: border-box; }
@@ -219,20 +220,26 @@ kbd {
   background: var(--bg);
 }
 #ribbon.disabled .rb { opacity: 0.35; pointer-events: none; }
-.rb {
+.rb,
+.focus-toggle {
   border: none; background: transparent; cursor: pointer;
   height: 30px; min-width: 30px; padding: 0 6px;
   border-radius: var(--radius-sm);
   display: inline-flex; align-items: center; justify-content: center;
   color: var(--text-muted);
   font-weight: 600; font-size: 13px;
+  transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1), background-color 120ms ease, color 120ms ease;
 }
-.rb:hover { background: var(--bg-hover); color: var(--text); }
-.rb { transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1); }
-.rb:active { transform: scale(0.97); }
+.rb:hover,
+.focus-toggle:hover { background: var(--bg-hover); color: var(--text); }
+.rb:active,
+.focus-toggle:active { transform: scale(0.97); }
 .rb.on { background: var(--accent-soft); color: var(--accent); }
 .rb:disabled { opacity: .35; pointer-events: none; }
-.rb:focus-visible, .menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rb:focus-visible,
+.focus-toggle:focus-visible,
+.menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.focus-toggle { margin-left: 8px; }
 .rb-sep { width: 1px; height: 20px; background: var(--border); margin: 0 6px; }
 .rb-spacer { flex: 1; }
 .save-status { font-size: 12px; color: var(--text-faint); display: inline-flex; align-items: center; gap: 4px; }
@@ -352,7 +359,8 @@ kbd {
 .tiptap .math-block, .tiptap .math-inline.math-display { display: block; margin: 0.8em 0; padding: 4px 8px; border-radius: var(--radius-sm); text-align: center; cursor: pointer; }
 .tiptap .math-render .katex-display { margin: 0; }
 @media (hover: hover) and (pointer: fine) {
-  .tiptap .math-inline, .tiptap .math-block { transition: background-color 120ms ease; }
+  .tiptap .math-inline { transition: background-color 120ms ease; }
+  .tiptap .math-block { transition: background-color 120ms ease, opacity 150ms cubic-bezier(0.23, 1, 0.32, 1); }
   .tiptap .math-inline:hover, .tiptap .math-block:hover { background: var(--bg-subtle); }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -527,3 +535,68 @@ kbd {
   border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 6px 10px; outline: none;
 }
 .lp-web:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* ========== Fokus-Modus (L1) ========== */
+#app.focus-mode #sidebar,
+#app.focus-mode #resizer,
+#app.focus-mode #tabbar,
+#app.focus-mode #ribbon {
+  display: none;
+}
+#app.focus-mode .empty-state { inset: 0; }
+#app.focus-mode .note-page { padding-top: 56px; }
+
+.focus-exit {
+  position: absolute;
+  top: 12px;
+  right: 20px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  opacity: 0.45;
+  transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1), background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.focus-exit[hidden] { display: none; }
+.focus-exit:hover,
+.focus-exit:focus-visible {
+  opacity: 1;
+  background: var(--bg-hover);
+  border-color: var(--border);
+  color: var(--text);
+}
+.focus-exit:active { transform: scale(0.97); }
+.focus-exit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* Absatz-Fokus: Dimming nur per Opacity (composite-only), nie auf Vorfahren aktiver Kinder (.tiptap/ul/ol bleiben 1).
+   :where() hält die Spezifität bei 0, damit .tiptap .math-block seinen kombinierten Übergang behält. */
+:where(.note-title, .note-meta, .tiptap > :not(ul):not(ol):not(.ProseMirror-gapcursor), .tiptap > :is(ul, ol) > li) {
+  transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+#app.focus-dim .note-view.active:not(:has(.note-title:focus)) .note-title,
+#app.focus-dim .note-view.active .note-meta,
+#app.focus-dim .note-view.active:not(:has(.note-title:focus)) .tiptap > :not(ul):not(ol):not(.focus-active):not(.ProseMirror-gapcursor),
+#app.focus-dim .note-view.active:not(:has(.note-title:focus)) .tiptap > :is(ul, ol) > li:not(.focus-active),
+#app.focus-dim .note-view.active:has(.note-title:focus) .tiptap > :not(ul):not(ol):not(.ProseMirror-gapcursor),
+#app.focus-dim .note-view.active:has(.note-title:focus) .tiptap > :is(ul, ol) > li {
+  opacity: var(--focus-dim-opacity);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rb,
+  .focus-toggle,
+  .focus-exit,
+  :where(.note-title, .note-meta, .tiptap > :not(ul):not(ol):not(.ProseMirror-gapcursor), .tiptap > :is(ul, ol) > li),
+  .tiptap .math-block {
+    transition: none;
+  }
+}

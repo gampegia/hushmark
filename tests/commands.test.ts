@@ -17,9 +17,13 @@ function fakeCtx(over: Partial<Ctx> = {}): Ctx {
     newNote: vi.fn(), newFolder: vi.fn(), templates: vi.fn(async () => ['Meeting', 'Projekt']), newNoteFromTemplate: vi.fn(),
     newTemplate: vi.fn(), renameNote: vi.fn(), deleteNote: vi.fn(), reveal: vi.fn(), createDumpList: vi.fn(), saveAll: vi.fn(),
     openSearch: vi.fn(), back: vi.fn(), forward: vi.fn(), cycleTab: vi.fn(), closeTab: vi.fn(), openCapture: vi.fn(),
-    chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn(), toggleFavorite: vi.fn(), openRecent: vi.fn()
+    chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn(), toggleFavorite: vi.fn(), openRecent: vi.fn(),
+    toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn()
   }
-  return { tab: null, activeNote: null, tabCount: 0, canBack: false, canForward: false, autostart: false, favorite: false, app, ...over }
+  return {
+    tab: null, activeNote: null, tabCount: 0, canBack: false, canForward: false,
+    autostart: false, favorite: false, focusMode: false, focusDim: true, app, ...over
+  }
 }
 
 const chain = vi.fn()
@@ -33,7 +37,7 @@ describe('command registry', () => {
     const g = COMMANDS.map((c) => GROUP_ORDER.indexOf(c.group))
     expect(g).toEqual([...g].sort((a, b) => a - b))
     expect(g).not.toContain(-1)
-    expect(COMMANDS).toHaveLength(41)
+    expect(COMMANDS).toHaveLength(43)
   })
 
   it('titles and shortcuts as in the spec', () => {
@@ -99,6 +103,29 @@ describe('command registry', () => {
     expect(c.available(ctx)).toBe(true)
     c.run(ctx)
     expect(ctx.app.openRecent).toHaveBeenCalled()
+  })
+
+  it('focus mode commands: always available toggle, paragraph dim only while focus mode is on', () => {
+    const mode = commandById('app.focusMode')
+    const dim = commandById('app.focusDim')
+    const off = fakeCtx({ focusMode: false, focusDim: true })
+    const on = fakeCtx({ focusMode: true, focusDim: true })
+    const noDim = fakeCtx({ focusMode: true, focusDim: false })
+
+    expect([mode.group, mode.shortcut, mode.icon]).toEqual(['App', 'Ctrl+Shift+D', 'focus'])
+    expect(mode.available(off)).toBe(true)
+    expect(commandTitle(mode, off)).toBe('Fokus-Modus')
+    expect(commandTitle(mode, on)).toBe('Fokus-Modus beenden')
+    mode.run(off)
+    expect(off.app.toggleFocusMode).toHaveBeenCalledOnce()
+
+    expect([dim.group, dim.shortcut]).toEqual(['App', undefined])
+    expect(dim.available(off)).toBe(false)
+    expect(dim.available(on)).toBe(true)
+    expect(commandTitle(dim, on)).toBe('Absatz-Fokus: an')
+    expect(commandTitle(dim, noDim)).toBe('Absatz-Fokus: aus')
+    dim.run(on)
+    expect(on.app.toggleFocusDim).toHaveBeenCalledOnce()
   })
 
   it('run calls the app action', () => {

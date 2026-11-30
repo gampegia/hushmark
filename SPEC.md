@@ -238,6 +238,13 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - A command is hidden where it cannot run or would not survive save and reload. Hidden in list items: Überschrift 1-3, Trennlinie. Also in task items: Formel. Hidden in callout bodies: Trennlinie. Hidden in quotes: Zitat. Hidden in a heading: the command for the same level. A command that cannot run at the caret (dry run) is hidden too
 - Opening, filtering and closing the menu never change the note: no edit, no autosave, no undo step
 
+### Focus mode
+- `Ctrl+Shift+D`, the focus icon at the right end of the toolbar, or the palette command `app.focusMode` ("Fokus-Modus" / "Fokus-Modus beenden") hides the sidebar, resizer, tab bar and toolbar. `Ctrl+P`, `Ctrl+Shift+F`, `Ctrl+Shift+P`, `Ctrl+Tab`, `Ctrl+W`, `Ctrl+N`, `Alt+←/→` and `/` keep working as usual
+- While focus mode is active, a quiet "Fokus beenden" button sits in the top-right corner of the main area (faint at rest, full contrast on hover or keyboard focus). Plain `Esc` never exits focus mode
+- Paragraph dimming is on by default in focus mode and dims everything except the current top-level block (or current top-level list item in bullet, numbered and task lists) to `--focus-dim-opacity`. Multi-block selections highlight all spanned blocks; focusing the title dims the body uniformly. The palette command `app.focusDim` ("Absatz-Fokus: an" / "Absatz-Fokus: aus", shown while focus mode is on) toggles dimming without leaving focus mode
+- Dimming uses a composite-only opacity transition and respects `prefers-reduced-motion: reduce`. Focus mode uses ProseMirror decorations only and never modifies or saves note files
+- Storage: `UiState.focusMode` (default `false`) and `UiState.focusDim` (default `true`) survive restarts and vault switches; hiding the sidebar preserves the saved `sidebarWidth`
+
 ---
 
 ## 5. Design

@@ -84,11 +84,29 @@ describe('ConfigStore', () => {
   it('uiForNewVault keeps recent, recentNotes and favorites, resets the rest', () => {
     const ui = {
       tabs: ['a.md'], active: 'a.md', expanded: ['P'], sidebarWidth: 300, recent: ['nav.open'],
-      recentNotes: [{ id: 'A', path: 'a.md' }], favorites: [{ id: 'B', path: 'b.md' }]
+      recentNotes: [{ id: 'A', path: 'a.md' }], favorites: [{ id: 'B', path: 'b.md' }],
+      focusMode: true, focusDim: false
     }
     expect(uiForNewVault(ui)).toEqual({
-      ...DEFAULT_UI, recent: ['nav.open'], recentNotes: [{ id: 'A', path: 'a.md' }], favorites: [{ id: 'B', path: 'b.md' }]
+      ...DEFAULT_UI, recent: ['nav.open'], recentNotes: [{ id: 'A', path: 'a.md' }], favorites: [{ id: 'B', path: 'b.md' }],
+      focusMode: true, focusDim: false
     })
     expect(uiForNewVault({ tabs: [], active: null, expanded: [], sidebarWidth: 260 })).toEqual(DEFAULT_UI)
+  })
+
+  it('ui focusMode defaults to false, focusDim defaults to true, and malformed values normalize', () => {
+    const fresh = new ConfigStore(join(dir, 'new'), 'D:/v').data.ui
+    expect(fresh.focusMode).toBe(false)
+    expect(fresh.focusDim).toBe(true)
+
+    writeConfig('valid', { ui: { focusMode: true, focusDim: false } })
+    const valid = new ConfigStore(join(dir, 'valid'), 'D:/v').data.ui
+    expect(valid.focusMode).toBe(true)
+    expect(valid.focusDim).toBe(false)
+
+    writeConfig('bad', { ui: { focusMode: 'yes', focusDim: 0 } })
+    const bad = new ConfigStore(join(dir, 'bad'), 'D:/v').data.ui
+    expect(bad.focusMode).toBe(false)
+    expect(bad.focusDim).toBe(true)
   })
 })

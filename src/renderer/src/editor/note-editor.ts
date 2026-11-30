@@ -55,6 +55,8 @@ export interface NoteEditorHost {
   isDumpList?(): boolean
   /** Slash menu hooks of the window's popup */
   slash?: SlashHooks
+  /** True while focus mode paragraph dimming is active */
+  isFocusDim?(): boolean
 }
 
 export function createNoteEditor(element: HTMLElement, body: string, host: NoteEditorHost): Editor {
@@ -125,7 +127,8 @@ export function createNoteEditor(element: HTMLElement, body: string, host: NoteE
       linkKind: links && ((href) => links.kind(href)),
       onLinkTrigger: links && ((range) => links.trigger(editor, range)),
       isDumpList: () => host.isDumpList?.() ?? false,
-      slash: host.slash
+      slash: host.slash,
+      isFocusDim: () => host.isFocusDim?.() ?? false
     }),
     editorProps: {
       attributes: { spellcheck: 'true' },
