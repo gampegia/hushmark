@@ -8,12 +8,14 @@ import type { EditRange } from '../commands'
 
 /** from = position of '/', to = end of query */
 export interface SlashSession { from: number; to: number; query: string }
-export type SlashKey = 'ArrowUp' | 'ArrowDown' | 'Enter' | 'Tab'
+export type SlashKey = 'ArrowUp' | 'ArrowDown' | 'Enter'
 export interface SlashHooks {
   /** After each view update in which the session changed (opened, query or range changed, closed = null). */
   onChange(editor: Editor, session: SlashSession | null): void
-  /** Plain arrow / Enter / Tab while a session is active. true = handled (default prevented). */
+  /** Plain arrow / Enter while a session is active. true = handled (default prevented). */
   onKey(editor: Editor, key: SlashKey): boolean
+  /** Whether the popup is showing rows. Escape is only swallowed while it is; default true. */
+  visible?(editor: Editor): boolean
 }
 
 type SlashMeta = { open: number } | { close: true }
@@ -24,7 +26,8 @@ const MAX_QUERY = 30
 const BLANK = new Set([' ', '\t', '\u00a0'])
 const TEXTBLOCKS = new Set(['paragraph', 'heading'])
 const NO_SLASH_IN = new Set(['table', 'footnoteDef', 'footnoteGroup'])
-const KEYS = new Set<string>(['ArrowUp', 'ArrowDown', 'Enter', 'Tab'])
+// Tab is left to the editor (list indent), so `- /` + Tab still indents.
+const KEYS = new Set<string>(['ArrowUp', 'ArrowDown', 'Enter'])
 
 export function slashSession(state: EditorState): SlashSession | null {
   return slashKey.getState(state) ?? null
@@ -103,7 +106,8 @@ function next(tr: Transaction, old: SlashSession | null): SlashSession | null {
   if (!$from.parent.isTextblock || !$from.sameParent($to)) return null
   if (!selection.empty || selection.head < from + 1 || selection.head > to) return null
   const query = doc.textBetween(from + 1, to)
-  if (query.length > MAX_QUERY) return null
+  // `/` followed by a blank (`Seite 1 / 2`, `Pfad: /` + space) is plain text: the session ends.
+  if (query.length > MAX_QUERY || BLANK.has(query[0])) return null
   if (old.from === from && old.to === to && old.query === query) return old
   return { from, to, query }
 }
@@ -138,8 +142,10 @@ export function slashCommands(hooks?: SlashHooks): AnyExtension {
             if (!slashKey.getState(view.state)) return false
             if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return false
             if (event.key === 'Escape') {
+              // Swallow Esc only while rows are shown; a hidden, still tracking session lets it through.
+              const shown = hooks?.visible?.(editor) ?? true
               closeSlash(editor)
-              return true
+              return shown
             }
             if (!KEYS.has(event.key)) return false
             return hooks?.onKey(editor, event.key as SlashKey) ?? false

@@ -115,6 +115,10 @@ export class SlashMenuModel implements SlashHooks {
     return true
   }
 
+  visible(editor: Editor): boolean {
+    return this.editor === editor && this.session !== null && this.items.length > 0
+  }
+
   /** Mouse click on a row. */
   choose(index: number): void {
     const { editor, session } = this

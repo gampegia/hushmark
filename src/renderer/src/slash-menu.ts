@@ -48,9 +48,14 @@ export class SlashMenu {
       root.addEventListener('mousedown', (e) => e.preventDefault())
       document.body.append(root)
       this.root = root
-      this.scroller = view.editor.view.dom.closest<HTMLElement>('.note-view')
-      this.scroller?.addEventListener('scroll', this.reposition)
       window.addEventListener('resize', this.reposition)
+    }
+    // Rebind the scroll listener when the popup moves to another editor
+    const scroller = view.editor.view.dom.closest<HTMLElement>('.note-view')
+    if (scroller !== this.scroller) {
+      this.scroller?.removeEventListener('scroll', this.reposition)
+      this.scroller = scroller
+      this.scroller?.addEventListener('scroll', this.reposition)
     }
     const root = this.root
     root.innerHTML = ''

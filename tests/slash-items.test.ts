@@ -200,10 +200,9 @@ describe('SlashMenuModel', () => {
     expect(slashSession(e.state)).toBeNull()
     expect(e.getMarkdown()).toBe('foo /xy')
     expect(model.onKey(e, 'ArrowDown')).toBe(false)
-    expect(model.onKey(e, 'Tab')).toBe(false)
   })
 
-  it('Enter and Tab run the focused command, "/query" is gone in one step', () => {
+  it('Enter runs the focused command, "/query" is gone in one step', () => {
     const one = setup('foo')
     type(one.e, ' /ta')
     expect(one.model.onKey(one.e, 'Enter')).toBe(true)
@@ -217,8 +216,53 @@ describe('SlashMenuModel', () => {
 
     const two = setup('foo')
     type(two.e, ' /h2')
-    expect(two.model.onKey(two.e, 'Tab')).toBe(true)
+    expect(two.model.onKey(two.e, 'Enter')).toBe(true)
     expect(two.e.getMarkdown().trimEnd()).toBe('## foo')
+  })
+
+  // Full key path: every plugin's handleKeyDown in priority order, then the editor keymaps.
+  const press = (e: Editor, k: string) => {
+    const ev = new KeyboardEvent('keydown', { key: k, cancelable: true })
+    return !!e.view.someProp('handleKeyDown', (f) => f(e.view, ev))
+  }
+
+  it('a "/" followed by a space is plain text: Enter makes a new paragraph', () => {
+    for (const [md, typed, text] of [
+      ['Seite', ' 1 / 2', 'Seite 1 / 2'],
+      ['Pfad:', ' / ', 'Pfad: / ']
+    ]) {
+      const { e, render } = setup(md)
+      type(e, typed)
+      expect(slashSession(e.state), typed).toBeNull()
+      expect(render).toHaveBeenLastCalledWith(null)
+      press(e, 'Enter')
+      expect(e.state.doc.firstChild!.type.name).toBe('paragraph')
+      expect(e.state.doc.firstChild!.textContent).toBe(text)
+      expect(e.state.doc.childCount).toBe(2)
+    }
+  })
+
+  it('Escape is swallowed only while rows are shown', () => {
+    const shown = setup('foo')
+    type(shown.e, ' /ta')
+    expect(press(shown.e, 'Escape')).toBe(true)
+    expect(slashSession(shown.e.state)).toBeNull()
+
+    const hidden = setup('foo')
+    type(hidden.e, ' /xy')
+    expect(slashSession(hidden.e.state)).not.toBeNull()
+    expect(hidden.last()).toBeNull()
+    expect(press(hidden.e, 'Escape')).toBe(false)
+    expect(slashSession(hidden.e.state)).toBeNull()
+    expect(hidden.e.getMarkdown()).toBe('foo /xy')
+  })
+
+  it('Tab in a list item with the menu open indents the item', () => {
+    const { e, last } = setup('- a\n- foo')
+    type(e, ' /')
+    expect(last()).not.toBeNull()
+    press(e, 'Tab')
+    expect(e.getMarkdown().trimEnd()).toBe('- a\n  - foo /')
   })
 
   it('choose(i) runs that row', () => {

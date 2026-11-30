@@ -38,7 +38,7 @@ sense, and every way of leaving it without choosing keeps the text exactly as ty
    case-insensitive, keywords included (`/h2`, `/todo`, `/table`, `/uberschrift`). The query may
    contain spaces (`/code block`) as long as something still matches.
 3. **Keys while open** (handled by the editor plugin, before every other editor keymap):
-   - `↑` / `↓` move the focus and wrap. `Enter` runs the focused command. `Tab` also runs it.
+   - `↑` / `↓` move the focus and wrap. `Enter` runs the focused command. `Tab` keeps its editor meaning (indent in lists); review of PR #12.
    - `Esc` closes the menu. The `/` and the query stay exactly as typed, and this `/` will not
      reopen the menu (typing on just extends the text).
    - Any other key goes to the editor as usual. Typed text extends the query.

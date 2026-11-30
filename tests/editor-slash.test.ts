@@ -308,18 +308,19 @@ describe('session', () => {
     e.view.dispatch(e.state.tr.setMeta('x', 1)) // unchanged session: no call
     expect(h.onChange).toHaveBeenCalledTimes(calls)
 
-    for (const k of ['ArrowUp', 'ArrowDown', 'Enter', 'Tab']) expect(key(e, k)).toBe(true)
-    expect(h.onKey.mock.calls.map((c) => c[1])).toEqual(['ArrowUp', 'ArrowDown', 'Enter', 'Tab'])
+    for (const k of ['ArrowUp', 'ArrowDown', 'Enter']) expect(key(e, k)).toBe(true)
+    expect(h.onKey.mock.calls.map((c) => c[1])).toEqual(['ArrowUp', 'ArrowDown', 'Enter'])
+    expect(key(e, 'Tab')).toBe(false) // left to the editor (list indent)
     expect(key(e, 'Enter', { shiftKey: true })).toBe(false)
     expect(key(e, 'ArrowDown', { ctrlKey: true })).toBe(false)
     expect(key(e, 'ArrowDown', { altKey: true })).toBe(false)
     expect(key(e, 'a')).toBe(false)
-    expect(h.onKey).toHaveBeenCalledTimes(4)
+    expect(h.onKey).toHaveBeenCalledTimes(3)
 
     closeSlash(e)
     expect(h.onChange).toHaveBeenLastCalledWith(e, null)
     expect(key(e, 'Enter')).toBe(false)
-    expect(h.onKey).toHaveBeenCalledTimes(4)
+    expect(h.onKey).toHaveBeenCalledTimes(3)
   })
 
   it('destroy reports the end of an active session', () => {
