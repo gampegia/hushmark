@@ -49,8 +49,8 @@ and `docs/BACKLOG.md`, then continues. Nothing else from older sessions is neede
 
 ## Open items
 
-- State on 2026-11-30: F1 to F3, F3 follow-ups, L2, L3, L4, L5 merged (last PR #12, main c01c9ae). No worker session running.
-- Next: (1) `fix/e2e-flakes`, small, one worker on sonnet; (2) L1 focus mode through the full process. At most two workers at once.
+- State on 2026-11-30: F1 to F3, F3 follow-ups (tasks 1 to 3), `fix/e2e-flakes` (PR #14), and L1 to L5 (PR #15, main 99c7b7c) merged. No worker session running.
+- Next: all agreed backlog items are done. Offer the remaining F3 follow-ups (tasks 4 to 6 in `docs/superpowers/plans/2026-11-28-f3-followups.md`, plus the two known round-trip bugs in `docs/BACKLOG.md`) or agree a new item from "Ideas (not yet agreed)" (e.g. Dark mode, Backlinks, Export to PDF/HTML, L6 Web clipper, L7 MX Master 4) with the user.
 - Usage rules: sonnet for UI/CSS/docs/e2e tasks and their reviews, opus only for parser/serializer work and final reviews, one fix round per task. Review worker PRs with a fresh subagent (diff only), not in the manager context. Hand the manager over to a fresh session at >= 50 % context.
 
 - User check after F3: copy a real ChatGPT and a real Claude answer (formula plus code block) with Ctrl+C and with the copy button, paste into Hushmark, save, reopen. The paste fixtures were built from memory.
