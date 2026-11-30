@@ -170,6 +170,61 @@ describe('edit', () => {
     expect(e.getText()).toBe('x [[')
     await vi.waitFor(() => expect(document.activeElement).toBe(e.view.dom))
   })
+
+  it('editAt: "/li" is replaced by the chosen link', async () => {
+    const e = make('foo /li')
+    const p = links.editAt(e, 'Root.md', { from: 5, to: 8 })
+    search('Todo')
+    await p
+    expect(e.getMarkdown()).toBe('foo [Meine Aufgaben](Work/Todo.md)')
+  })
+
+  it('editAt: one undo brings "/li" back', async () => {
+    const e = make('foo /li')
+    const p = links.editAt(e, 'Root.md', { from: 5, to: 8 })
+    search('Todo')
+    await p
+    e.commands.undo()
+    expect(e.getMarkdown()).toBe('foo /li')
+  })
+
+  it('editAt: cancel keeps "/li" as typed', async () => {
+    const e = make('foo /li')
+    const p = links.editAt(e, 'Root.md', { from: 5, to: 8 })
+    key('Escape')
+    await p
+    expect(e.getMarkdown()).toBe('foo /li')
+    await vi.waitFor(() => expect(document.activeElement).toBe(e.view.dom))
+  })
+
+  it('editAt: text changed meanwhile, link goes to the cursor, nothing else replaced', async () => {
+    const e = make('foo /li')
+    const p = links.editAt(e, 'Root.md', { from: 5, to: 8 })
+    e.commands.insertContentAt({ from: 7, to: 8 }, 'x')
+    e.commands.setTextSelection(1)
+    search('Todo')
+    await p
+    expect(e.getMarkdown()).toBe('[Meine Aufgaben](Work/Todo.md)foo /lx')
+  })
+
+  it('editAt: the picker opens at the end of the range', async () => {
+    const e = make('foo /li')
+    const seen: number[] = []
+    e.view.coordsAtPos = (pos: number) => (seen.push(pos), { left: 10, right: 10, top: 20, bottom: 30 })
+    const p = links.editAt(e, 'Root.md', { from: 5, to: 8 })
+    key('Escape')
+    await p
+    expect(seen).toEqual([8])
+  })
+
+  it('"[[" without expect still checks "[["', async () => {
+    const e = make('x ab')
+    const p = links.edit(e, 'Root.md', { from: 3, to: 5 })
+    e.commands.setTextSelection(1)
+    search('todo')
+    await p
+    expect(e.getMarkdown().trim()).toBe('[Meine Aufgaben](Work/Todo.md)x ab')
+  })
 })
 
 describe('menu', () => {

@@ -1,7 +1,7 @@
 // Einstiegspunkt der Oberfläche: verbindet Explorer, Tabs, Ribbon, Links, Suche und Speicher-Ereignisse.
 import './styles.css'
 import 'katex/dist/katex.min.css'
-import { COMMANDS, type CommandContext } from './commands'
+import { COMMANDS, type CommandContext, type EditorHost } from './commands'
 import { Explorer } from './explorer'
 import { FavoritesPanel } from './favorites-panel'
 import { icon } from './icons'
@@ -106,7 +106,15 @@ explorer.favoriteEntry = async (node) => {
     action: () => memory.toggleFavorite({ id, path: node.path })
   }
 }
-ribbon.onLink = (e) => tabs.active && void links.edit(e, tabs.active.path)
+/** Link picker for editor commands: ribbon, palette and slash menu (with the `/query` range) */
+const editorHost: EditorHost = {
+  editLink: (e, range) => {
+    const p = tabs.active?.path
+    if (p === undefined) return
+    void (range ? links.editAt(e, p, range) : links.edit(e, p))
+  }
+}
+ribbon.onLink = (e) => editorHost.editLink(e)
 ribbon.onBack = () => void tabs.back()
 ribbon.onForward = () => void tabs.forward()
 
@@ -235,7 +243,7 @@ function paletteContext(): CommandContext {
         if (t?.id && !isTemplatePath(t.path)) memory.toggleFavorite({ id: t.id, path: t.path })
       },
       openRecent: () => search('title'),
-      editLink: (e) => tabs.active && void links.edit(e, tabs.active.path)
+      editLink: editorHost.editLink
     }
   }
 }

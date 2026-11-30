@@ -6,7 +6,7 @@ import { closeHistory } from '@tiptap/pm/history'
 import { NodeSelection, TextSelection, type Selection, type Transaction } from '@tiptap/pm/state'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import type { Matchable } from './command-match'
-import { dirOf, insertImageFiles } from './editor/note-editor'
+import { dirOf, insertImageFiles, rangeReads } from './editor/note-editor'
 import type { IconName } from './icons'
 import type { Tab } from './tabs'
 import { el } from './ui'
@@ -81,12 +81,15 @@ export interface Command {
   pick?(ctx: CommandContext): Promise<PickItem[]>
 }
 
-export function pickImage(e: Editor): void {
+/** File dialog for images; with a range, the first image replaces it (cancel leaves it as typed). */
+export function pickImage(e: Editor, range?: EditRange): void {
+  const text = range && range.to <= e.state.doc.content.size ? e.state.doc.textBetween(range.from, range.to) : ''
   const input = el('input')
   input.type = 'file'
   input.accept = 'image/*'
   input.multiple = true
-  input.onchange = () => insertImageFiles(e, [...(input.files ?? [])])
+  // Forward the range only if it still reads what it read when the dialog opened
+  input.onchange = () => insertImageFiles(e, [...(input.files ?? [])], range && rangeReads(e, range, text) ? range : undefined)
   input.click()
 }
 
@@ -223,7 +226,7 @@ export const COMMANDS: readonly Command[] = [
 
   // Einfügen
   editorCmd({ id: 'insert.link', title: 'Link …', group: 'Einfügen', shortcut: 'Ctrl+K', icon: 'link', keywords: ['link', 'url', 'verknüpfung'], edit: (e, host, r, dry) => (dry || (r ? host.editLink(e, r) : host.editLink(e)), true) }),
-  editorCmd({ id: 'insert.image', title: 'Bild …', group: 'Einfügen', hint: 'oder einfach Ctrl+V / hineinziehen', icon: 'image', keywords: ['image', 'bild', 'picture', 'foto'], edit: (e, _h, _r, dry) => (dry || pickImage(e), true) }),
+  editorCmd({ id: 'insert.image', title: 'Bild …', group: 'Einfügen', hint: 'oder einfach Ctrl+V / hineinziehen', icon: 'image', keywords: ['image', 'bild', 'picture', 'foto'], edit: (e, _h, r, dry) => (dry || pickImage(e, r), true) }),
   editorCmd({ id: 'insert.hr', title: 'Trennlinie', group: 'Einfügen', icon: 'hr', keywords: ['divider', 'rule', 'hr', 'linie'], edit: (e, _h, r, dry) => at(e, r, dry).setHorizontalRule().run() }),
   editorCmd({
     id: 'insert.table', title: 'Tabelle', group: 'Einfügen', icon: 'table', keywords: ['table', 'tabelle', 'grid', 'raster'],

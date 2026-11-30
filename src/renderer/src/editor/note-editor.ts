@@ -1,6 +1,9 @@
 // Erzeugt einen Editor für eine Notiz: Markdown laden, Bilder einfügen, Links öffnen (über den Link-Host).
 import { Editor } from '@tiptap/core'
+import { closeHistory } from '@tiptap/pm/history'
+import type { Transaction } from '@tiptap/pm/state'
 import type { LinkKind } from '../../../shared/links'
+import type { EditRange } from '../commands'
 import { api, errorText, toast } from '../ui'
 import { createExtensions } from './extensions'
 
@@ -17,6 +20,12 @@ export function joinRel(dir: string, rel: string): string {
     else if (p && p !== '.') parts.push(p)
   }
   return parts.join('/')
+}
+
+/** True when `range` lies inside the document and its text is exactly `text`. */
+export function rangeReads(editor: Editor, range: EditRange, text: string): boolean {
+  const { doc } = editor.state
+  return range.from >= 0 && range.from <= range.to && range.to <= doc.content.size && doc.textBetween(range.from, range.to) === text
 }
 
 /** Was der Editor mit Links tun kann; liefert der LinkController. */
@@ -50,17 +59,48 @@ export function createNoteEditor(element: HTMLElement, body: string, host: NoteE
     return 'vault://local/' + rel.split('/').map(encodeURIComponent).join('/')
   }
 
-  const insertImages = async (editor: Editor, files: File[], pos?: number) => {
-    for (const f of files) {
-      try {
-        const bytes = new Uint8Array(await f.arrayBuffer())
-        const src = await api.saveImage(host.getPath(), bytes, f.name || 'bild.png')
-        const node = { type: 'image', attrs: { src, alt: '' } }
-        if (pos !== undefined) editor.chain().focus().insertContentAt(pos, node).run()
-        else editor.chain().focus().insertContent(node).run()
-      } catch (err) {
-        toast(`Bild konnte nicht gespeichert werden: ${errorText(err)}`, 'error')
+  // With a range (slash `/query`): the range follows every transaction while the files are saved;
+  // the first image that saves replaces it in one transaction if it still reads the text it read
+  // at the call. Otherwise, and for later images, insert at pos or the selection.
+  const insertImages = async (editor: Editor, files: File[], pos?: number, range?: EditRange) => {
+    let target: EditRange | null = null
+    let text = ''
+    const follow = ({ transaction: tr }: { transaction: Transaction }) => {
+      if (!target || !tr.docChanged) return
+      const from = tr.mapping.mapResult(target.from, 1)
+      const to = tr.mapping.mapResult(target.to, -1)
+      target = from.deleted || to.deleted ? null : { from: from.pos, to: to.pos }
+    }
+    const { doc } = editor.state
+    if (range && range.from >= 0 && range.from <= range.to && range.to <= doc.content.size) {
+      target = range
+      text = doc.textBetween(range.from, range.to)
+      editor.on('transaction', follow)
+    }
+    try {
+      for (const f of files) {
+        try {
+          const bytes = new Uint8Array(await f.arrayBuffer())
+          const src = await api.saveImage(host.getPath(), bytes, f.name || 'bild.png')
+          if (editor.isDestroyed) return
+          const node = { type: 'image', attrs: { src, alt: '' } }
+          const replace = target && rangeReads(editor, target, text) ? target : null
+          target = null
+          if (replace) {
+            editor
+              .chain()
+              .focus()
+              .command(({ tr }) => (closeHistory(tr), true))
+              .insertContentAt(replace, node)
+              .run()
+          } else if (pos !== undefined) editor.chain().focus().insertContentAt(pos, node).run()
+          else editor.chain().focus().insertContent(node).run()
+        } catch (err) {
+          toast(`Bild konnte nicht gespeichert werden: ${errorText(err)}`, 'error')
+        }
       }
+    } finally {
+      editor.off('transaction', follow)
     }
   }
 
@@ -98,7 +138,7 @@ export function createNoteEditor(element: HTMLElement, body: string, host: NoteE
 
   if (links) listenForLinks(editor, element, links)
 
-  ;(editor as Editor & { insertImages?: unknown }).insertImages = (files: File[]) => insertImages(editor, files)
+  ;(editor as Editor & { insertImages?: unknown }).insertImages = (files: File[], range?: EditRange) => insertImages(editor, files, undefined, range)
   return editor
 }
 
@@ -142,9 +182,10 @@ function listenForLinks(editor: Editor, element: HTMLElement, links: EditorLinkH
   })
 }
 
-export function insertImageFiles(editor: Editor, files: File[]): void {
-  const fn = (editor as Editor & { insertImages?: (f: File[]) => Promise<void> }).insertImages
-  void fn?.(files)
+/** Saves and inserts images at the selection; with a range, the first one replaces it (see insertImages). */
+export function insertImageFiles(editor: Editor, files: File[], range?: EditRange): void {
+  const fn = (editor as Editor & { insertImages?: (f: File[], r?: EditRange) => Promise<void> }).insertImages
+  void fn?.(files, range)
 }
 
 /** Setzt den Cursor an die Stelle von {{cursor}} (aus Vorlagen) und entfernt den Platzhalter. */
