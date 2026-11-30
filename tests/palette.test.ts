@@ -309,4 +309,24 @@ describe('palette with real tabs', () => {
     expect(tab.dirty).toBe(false)
     expect(tab.editor.state.doc).toBe(doc)
   })
+
+  it('flushes pending editor DOM selection before palette input steals focus', async () => {
+    const tab = (await tabs.open('P/A.md'))!
+    tab.editor.view.focus()
+    const obs = (tab.editor.view as unknown as { domObserver: { flush(): void } }).domObserver
+    let focusedDuringFlush = false
+    const spy = vi.spyOn(obs, 'flush').mockImplementation(() => {
+      focusedDuringFlush = document.activeElement === tab.editor.view.dom
+    })
+    try {
+      onRun = vi.fn()
+      ctx = fakeCtx({ tab, activeNote: 'P/A.md', tabCount: 1 })
+      open()
+      expect(spy).toHaveBeenCalled()
+      expect(focusedDuringFlush).toBe(true)
+      expect(document.activeElement).toBe(q('.palette-input'))
+    } finally {
+      spy.mockRestore()
+    }
+  })
 })

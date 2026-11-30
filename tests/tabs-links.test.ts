@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Tabs: Verlauf (zurück / vor) und Link-Anpassung nach Umbenennen/Verschieben – ungespeicherte Änderungen bleiben.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TextSelection } from '@tiptap/pm/state'
 import { createNoteIndex } from '../src/shared/links'
 import type { LinkUpdateResult, NoteData } from '../src/shared/api'
 
@@ -309,6 +310,93 @@ describe('applyLinkUpdate', () => {
     tabs.applyLinkUpdate(rename('a.md', 'b.md', { failed: ['x.md', 'y.md'] }))
     expect(document.body.textContent).toContain('2 Notizen')
   })
+
+  it('same-folder rename does not replace the editor document or disturb a backwards selection', async () => {
+    note('Work/Unbenannt.md', 'Ein fettes Wort', '')
+    const tab = (await tabs.open('Work/Unbenannt.md'))!
+    const { state } = tab.editor
+    // Backwards selection over "Wort" (anchor at end, head 4 chars left)
+    const end = state.doc.content.size - 1
+    tab.editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, end, end - 4)))
+    const docBefore = tab.editor.state.doc
+
+    tabs.renamePath('Work/Unbenannt.md', 'Work/Palette.md')
+
+    expect(tab.path).toBe('Work/Palette.md')
+    expect(tab.editor.state.doc).toBe(docBefore)
+    expect(tab.editor.state.selection.anchor).toBe(end)
+    expect(tab.editor.state.selection.head).toBe(end - 4)
+  })
+
+  it('moving a note without images to another folder does not replace the editor document', async () => {
+    note('Work/Notiz.md', 'Text')
+    const tab = (await tabs.open('Work/Notiz.md'))!
+    const docBefore = tab.editor.state.doc
+
+    tabs.renamePath('Work/Notiz.md', 'Job/Notiz.md')
+
+    expect(tab.path).toBe('Job/Notiz.md')
+    expect(tab.editor.state.doc).toBe(docBefore)
+  })
+
+  it('moving a note with an image to another folder reloads the editor document', async () => {
+    note('Work/Notiz.md', '![](_assets/a.png)')
+    const tab = (await tabs.open('Work/Notiz.md'))!
+    const docBefore = tab.editor.state.doc
+
+    tabs.renamePath('Work/Notiz.md', 'Job/Notiz.md')
+
+    expect(tab.path).toBe('Job/Notiz.md')
+    expect(tab.editor.state.doc).not.toBe(docBefore)
+    expect(tab.editor.getMarkdown().trim()).toBe('![](_assets/a.png)')
+  })
+
+  it('rewriting links in memory preserves a backwards selection direction', async () => {
+    note('Inbox/Idee.md', '[T](../Work/Todo.md) Wort')
+    tabs.noteIndex = () => createNoteIndex(['Inbox/Idee.md', 'Work/Todo.md'])
+    const tab = (await tabs.open('Inbox/Idee.md'))!
+    tab.titleInput.value = 'Idee x'
+    tab.titleInput.dispatchEvent(new Event('input'))
+    const { state } = tab.editor
+    const end = state.doc.content.size - 1
+    tab.editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, end, end - 4)))
+
+    tabs.applyLinkUpdate(rename('Work', 'Job'))
+    await tab.queue
+
+    expect(tab.editor.getMarkdown().trim()).toBe('[T](../Job/Todo.md) Wort')
+    const sel = tab.editor.state.selection
+    expect(sel.anchor).toBeGreaterThan(sel.head)
+    expect(tab.editor.state.doc.textBetween(sel.from, sel.to)).toBe('Wort')
+  })
+
+  it('replaceContent clamps selection cleanly inside inline content when the document shrinks', async () => {
+    note('Inbox/Idee.md', '[LangerTitel](../Work/Todo.md)')
+    tabs.noteIndex = () => createNoteIndex(['Inbox/Idee.md', 'Work/Todo.md'])
+    const tab = (await tabs.open('Inbox/Idee.md'))!
+    tab.titleInput.value = 'Idee x'
+    tab.titleInput.dispatchEvent(new Event('input'))
+    // Place the cursor inside the shortened link text (< end.a) so map(pos) clamps to after.content.size
+    const inside = tab.editor.state.doc.content.size - 3
+    tab.editor.view.dispatch(tab.editor.state.tr.setSelection(TextSelection.create(tab.editor.state.doc, inside)))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      tabs.applyLinkUpdate({
+        ...rename('Work/Todo.md', 'Work/A.md', {
+          change: {
+            moves: [{ from: 'Work/Todo.md', to: 'Work/A.md' }],
+            title: { path: 'Work/Todo.md', from: 'LangerTitel', to: 'A' }
+          }
+        })
+      })
+      await tab.queue
+      expect(tab.editor.getMarkdown().trim()).toBe('[A](../Work/A.md)')
+      expect(tab.editor.state.selection.$from.parent.inlineContent).toBe(true)
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
 })
 
 describe('navigate / back / forward', () => {
@@ -425,5 +513,48 @@ describe('navigate / back / forward', () => {
     expect(tab.path).toBe('b.md')
     expect(tab.history.canBack).toBe(false)
     expect(document.body.textContent).toContain('Notiz nicht gefunden: a.md')
+  })
+
+  it('activate and navigate focus synchronously and do not steal focus from an overlay opened right after', async () => {
+    note('c.md', 'Text C')
+    const raf = vi.spyOn(window, 'requestAnimationFrame')
+    try {
+      const tabA = (await tabs.open('a.md'))!
+      await tabs.open('b.md')
+      const input = document.body.appendChild(document.createElement('input'))
+      input.className = 'test-area'
+      raf.mockClear()
+
+      tabs.activate(tabA)
+      expect(document.activeElement?.closest('.tiptap')).toBe(tabA.editor.view.dom)
+      input.focus()
+      expect(raf).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(input)
+
+      raf.mockClear()
+      await tabs.navigate(tabA, 'c.md')
+      expect(tabA.path).toBe('c.md')
+      expect(document.activeElement?.closest('.tiptap')).toBe(tabA.editor.view.dom)
+      input.focus()
+      expect(raf).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(input)
+    } finally {
+      raf.mockRestore()
+    }
+  })
+
+  it('focusTitle fallback timer does not steal focus from an overlay opened within 50 ms', async () => {
+    note('new.md', '', '')
+    const tab = (await tabs.open('new.md', { focusTitle: true }))!
+    expect(document.activeElement).toBe(tab.titleInput)
+
+    // User opens an overlay (e.g. link picker or palette) immediately after leaving the title
+    const overlay = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'overlay test-area' }))
+    const input = overlay.appendChild(document.createElement('input'))
+    input.focus()
+    expect(document.activeElement).toBe(input)
+
+    await new Promise((r) => setTimeout(r, 80))
+    expect(document.activeElement).toBe(input)
   })
 })

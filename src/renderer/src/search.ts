@@ -55,7 +55,7 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title',
 
   const close = () => {
     overlay.remove()
-    tabs.active?.editor.commands.focus()
+    if (tabs.active && !tabs.active.editor.isDestroyed) tabs.active.editor.view.focus()
   }
 
   const render = () => {
