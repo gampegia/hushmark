@@ -46,8 +46,13 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 
 ## Follow-ups from F3 (not blocking)
 
-Spec and rulings: `docs/superpowers/specs/2026-11-28-f3-followups-design.md` (branch `fix/f3-followups`).
+Spec and rulings: `docs/superpowers/specs/2026-11-28-f3-followups-design.md`.
 Fixed there: bare brackets, headings and rules in list items, link definitions kept.
+Known round-trip bugs (characters lost):
+
+- A lone `&nbsp;` paragraph between two lists is lost on save (empty paragraph writes nothing); the two lists merge. Pre-existing.
+- A link definition directly followed by a line starting with an image (`[r]: u` / `![x](a.png)`) gains a blank line on save (no character lost, but the file changes).
+
 Planned there but not built (weekly budget), plan tasks 4 to 6 in `docs/superpowers/plans/2026-11-28-f3-followups.md`:
 
 - Bare e-mail and `www.` addresses are rewritten on save (`[hans@example.com](mailto:…)`, `[www.x.ch](http://www.x.ch)`).
@@ -59,7 +64,7 @@ Left on purpose (no character lost):
 
 - User check: copy a real ChatGPT and Claude answer (formula + code block) with Ctrl+C and with the copy button, paste, save. Test fixtures were built from memory.
 - Ordered lists: `a)` saves as `a.`, loose lists become tight; `1. > q` saves as `1. \> q`; a list with a checkbox item uses the stock path.
-- A lone `&nbsp;` paragraph between two lists is lost on save (empty paragraph writes nothing); an empty first item of a nested list saves as `- &nbsp;`.
+- An empty first item of a nested list saves as `- &nbsp;`.
 - Enter at the end of a heading inside a list item adds an empty paragraph to the item; `- [ ] # H` saves as `- [ ] \# H`.
 - `- [ ] a\n  ---` saves as `- [ ] a\n\n  ---` (the editor shows a rule; strict CommonMark reads a setext heading); `- # H\n  [r]: x` gains a blank line.
 - With a kept `[r]: u`, typed `[[r]]` saves as `[\[r]]`; labels of definitions inside task items are escaped doc-wide.
