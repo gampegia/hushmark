@@ -364,6 +364,18 @@ describe('replace range', () => {
     expect(slashReplaceRange(f.state, slashSession(f.state)!, true)).toEqual({ from: 4, to: 10 })
   })
 
+  it('block command at the block end also takes hard breaks before "/" (a trailing break does not round-trip)', () => {
+    const e = make('foo')
+    caretEnd(e)
+    e.commands.setHardBreak()
+    type(e, ' ')
+    e.commands.setHardBreak()
+    type(e, '/h1')
+    // foo = 1..4, break 4, space 5, break 6, "/h1" 7..10
+    expect(slashReplaceRange(e.state, slashSession(e.state)!, true)).toEqual({ from: 4, to: 10 })
+    expect(slashReplaceRange(e.state, slashSession(e.state)!, false)).toEqual({ from: 7, to: 10 })
+  })
+
   it('not at the block end, or inline: only "/query"', () => {
     const e = make('foo bar')
     e.commands.setTextSelection(4)

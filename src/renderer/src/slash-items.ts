@@ -8,13 +8,23 @@ import { closeSlash, slashReplaceRange, type SlashHooks, type SlashKey, type Sla
 /** Inline commands keep the space before '/' (block commands strip it at the block end). */
 export const SLASH_INLINE: ReadonlySet<string> = new Set(['insert.link', 'insert.image'])
 
-/** Ids hidden while the '/' sits inside a node of this type (any ancestor counts). */
+/**
+ * Ids hidden while the '/' sits inside a node of this type (any ancestor counts, the textblock too).
+ * A heading is also looked up as `heading<level>`.
+ */
 export const SLASH_DENY: Readonly<Record<string, readonly string[]>> = {
   // toggleHeading lifts the block out of the list; the divider leaves unstable trailing lines
   listItem: ['format.h1', 'format.h2', 'format.h3', 'insert.hr'],
-  taskItem: ['format.h1', 'format.h2', 'format.h3', 'insert.hr'],
+  // as listItem; matrix cell task x insert.formula: a $$ block in a task item reloads as item text
+  taskItem: ['format.h1', 'format.h2', 'format.h3', 'insert.hr', 'insert.formula'],
   // divider in a callout body: unstable trailing lines
-  callout: ['insert.hr']
+  callout: ['insert.hr'],
+  // matrix cell quote x format.quote: toggleBlockquote lifts the block out of the quote
+  blockquote: ['format.quote'],
+  // matrix cell heading x format.h<n>: toggleHeading on the same level turns it into a paragraph
+  heading1: ['format.h1'],
+  heading2: ['format.h2'],
+  heading3: ['format.h3']
 }
 
 const SLASH_COMMANDS: readonly Command[] = SLASH_IDS.map(commandById)
@@ -22,7 +32,11 @@ const SLASH_COMMANDS: readonly Command[] = SLASH_IDS.map(commandById)
 function denied(editor: Editor, s: SlashSession): Set<string> {
   const $from = editor.state.doc.resolve(s.from)
   const out = new Set<string>()
-  for (let d = $from.depth; d > 0; d--) for (const id of SLASH_DENY[$from.node(d).type.name] ?? []) out.add(id)
+  for (let d = $from.depth; d > 0; d--) {
+    const node = $from.node(d)
+    const keys = node.type.name === 'heading' ? ['heading', 'heading' + node.attrs.level] : [node.type.name]
+    for (const key of keys) for (const id of SLASH_DENY[key] ?? []) out.add(id)
+  }
   return out
 }
 

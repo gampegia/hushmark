@@ -35,13 +35,20 @@ export function closeSlash(editor: Editor): void {
   editor.view.dispatch(editor.state.tr.setMeta(slashKey, { close: true } satisfies SlashMeta).setMeta('addToHistory', false))
 }
 
-/** Range a command replaces: from..to; block commands also take the run of spaces/tabs before '/' when `to` is the end of the textblock. */
+/**
+ * Range a command replaces: from..to; block commands also take the run of spaces, tabs, NBSP and
+ * hard breaks before '/' when `to` is the end of the textblock (a trailing hard break does not round-trip).
+ */
 export function slashReplaceRange(state: EditorState, s: SlashSession, block: boolean): EditRange {
   let from = s.from
   const $to = state.doc.resolve(s.to)
   if (block && s.to === $to.end()) {
     const start = $to.start()
-    while (from > start && BLANK.has(state.doc.textBetween(from - 1, from))) from--
+    while (from > start) {
+      const before = state.doc.resolve(from).nodeBefore
+      if (!before || !(before.type.name === 'hardBreak' || (before.isText && BLANK.has(before.text!.slice(-1))))) break
+      from--
+    }
   }
   return { from, to: s.to }
 }
