@@ -86,3 +86,43 @@ describe('active note wrappers', () => {
     expect(fakeApi.readNote).not.toHaveBeenCalled()
   })
 })
+
+describe('favorite entry', () => {
+  const rightClick = (name: string) => {
+    const row = [...document.querySelectorAll('.tree-row')].find((r) => r.querySelector('.label')?.textContent === name)!
+    row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+  }
+  const labels = () => [...document.querySelectorAll('.menu-item')].map((b) => b.textContent)
+
+  it('note menu shows the favorite entry after Öffnen and runs it', async () => {
+    const action = vi.fn()
+    explorer.favoriteEntry = vi.fn(async () => ({ label: 'Zu Favoriten', action }))
+    await explorer.refresh()
+    explorer.setActive('P/A.md')
+    rightClick('A')
+    await vi.waitFor(() => expect(document.querySelector('.menu')).not.toBeNull())
+    expect(labels().slice(0, 2)).toEqual(['Öffnen', 'Zu Favoriten'])
+    ;[...document.querySelectorAll<HTMLElement>('.menu-item')][1].click()
+    expect(action).toHaveBeenCalled()
+  })
+
+  it('no id leaves the entry out', async () => {
+    explorer.favoriteEntry = async () => null
+    await explorer.refresh()
+    explorer.setActive('P/A.md')
+    rightClick('A')
+    await vi.waitFor(() => expect(document.querySelector('.menu')).not.toBeNull())
+    expect(labels().slice(0, 2)).toEqual(['Öffnen', 'Umbenennen'])
+  })
+
+  it('a failing lookup still shows the menu', async () => {
+    explorer.favoriteEntry = async () => {
+      throw new Error('boom')
+    }
+    await explorer.refresh()
+    explorer.setActive('P/A.md')
+    rightClick('A')
+    await vi.waitFor(() => expect(document.querySelector('.menu')).not.toBeNull())
+    expect(labels().slice(0, 2)).toEqual(['Öffnen', 'Umbenennen'])
+  })
+})

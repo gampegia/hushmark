@@ -29,9 +29,9 @@ function fakeCtx(over: Partial<Ctx> = {}): Ctx {
     newNote: vi.fn(), newFolder: vi.fn(), templates: vi.fn(async () => ['Meeting', 'Projekt']), newNoteFromTemplate: vi.fn(),
     newTemplate: vi.fn(), renameNote: vi.fn(), deleteNote: vi.fn(), reveal: vi.fn(), createDumpList: vi.fn(), saveAll: vi.fn(),
     openSearch: vi.fn(), back: vi.fn(), forward: vi.fn(), cycleTab: vi.fn(), closeTab: vi.fn(), openCapture: vi.fn(),
-    chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn()
+    chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn(), toggleFavorite: vi.fn(), openRecent: vi.fn()
   }
-  return { tab: null, activeNote: null, tabCount: 0, canBack: false, canForward: false, autostart: false, app, ...over }
+  return { tab: null, activeNote: null, tabCount: 0, canBack: false, canForward: false, autostart: false, favorite: false, app, ...over }
 }
 
 const q = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!
