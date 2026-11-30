@@ -2,6 +2,7 @@
 // Opening and closing must not touch the editor: closing only restores DOM focus.
 import { matchCommands } from './command-match'
 import { commandTitle, type Command, type CommandContext, type PickItem } from './commands'
+import { flushEditorDOM } from './editor/note-editor'
 import { icon, type IconName } from './icons'
 import { el, escapeHtml, toast } from './ui'
 
@@ -41,6 +42,11 @@ export function openPalette(opts: PaletteOptions): void {
   if (document.querySelector('.overlay')) return
   const { ctx, recent, onRun } = opts
   const prev = document.activeElement
+  // Read any pending DOM selection (e.g. rapid Shift+ArrowLeft right before Ctrl+Shift+P)
+  // before availability checks and before input.focus() moves focus out of the editor.
+  if (prev instanceof Node && ctx.tab?.editor && !ctx.tab.editor.isDestroyed && ctx.tab.editor.view.dom.contains(prev)) {
+    flushEditorDOM(ctx.tab.editor)
+  }
 
   const overlay = el('div', 'overlay')
   const box = el('div', 'search-box palette')

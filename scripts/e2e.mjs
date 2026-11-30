@@ -26,6 +26,52 @@ const check = (ok, label) => {
   if (!ok) failed++
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// Polls pred() every 50 ms until truthy, up to timeoutMs.
+async function waitFor(pred, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const v = await pred()
+    if (v) return v
+    await sleep(50)
+  }
+  return await pred()
+}
+// State-based helpers so keystrokes never race IPC or focus transitions.
+const waitForFocus = (page, selector) =>
+  page.waitForFunction((sel) => !!document.activeElement?.closest(sel), selector)
+const waitForNewNote = (page, tabsBefore) =>
+  page.waitForFunction((n) => {
+    const title = document.querySelector('.note-view.active .note-title')
+    return document.querySelectorAll('.tab').length > n && title && document.activeElement === title && title.value === ''
+  }, tabsBefore)
+const waitForEditorFocus = (page) => waitForFocus(page, '.note-view.active .tiptap')
+const waitForEditorText = (page, text) =>
+  page.waitForFunction((t) => document.querySelector('.note-view.active .tiptap')?.textContent.includes(t), text)
+const typeTitleAndEnterEditor = async (page, title) => {
+  await page.keyboard.type(title)
+  await page.waitForFunction((t) => document.querySelector('.note-view.active .note-title')?.value === t, title)
+  await page.keyboard.press('Enter')
+  await waitForEditorFocus(page)
+}
+const createNote = async (page, title, body) => {
+  const tabsBefore = await page.locator('.tab').count()
+  await page.click('#new-note')
+  await waitForNewNote(page, tabsBefore)
+  await typeTitleAndEnterEditor(page, title)
+  if (body) {
+    await page.keyboard.type(body)
+    await waitForEditorText(page, body)
+  }
+}
+const openPalette = async (page, query = '') => {
+  await page.waitForSelector('.overlay', { state: 'detached' })
+  await page.keyboard.press('Control+Shift+P')
+  await waitForFocus(page, '.overlay .palette-input')
+  if (query) {
+    await page.keyboard.type(query)
+    await page.waitForFunction((q) => document.querySelector('.overlay .palette-input')?.value === q, query)
+  }
+}
 // Wartet auf das Autospeichern: prüft alle 100 ms, bis die Datei existiert und pred(text) gilt, höchstens 5 s.
 // path: Pfad oder Funktion, die den Pfad (oder null) liefert. Gibt den letzten Text zurück ('' ohne Datei).
 async function waitForFile(path, pred = () => true) {
@@ -97,10 +143,7 @@ await win.screenshot({ path: join(shots, '1-leer.png') })
 check(existsSync(join(vault, 'Inbox')), 'Notizordner + Inbox angelegt')
 
 // ---------- 2. Neue Notiz mit Titel + Formatierung ----------
-await win.click('#new-note')
-await sleep(300)
-await win.keyboard.type('Meeting: Q4?')
-await win.keyboard.press('Enter')
+await createNote(win, 'Meeting: Q4?')
 await win.keyboard.type('## Agenda')
 await win.keyboard.press('Enter')
 await win.keyboard.type('[] Budget besprechen')
@@ -109,6 +152,7 @@ await win.keyboard.type('Termin festlegen')
 await win.keyboard.press('Enter')
 await win.keyboard.press('Enter')
 await win.keyboard.type('Wichtig: Deadline ist Freitag. Doku: https://example.com ')
+await waitForEditorText(win, 'https://example.com')
 // letztes Wort markieren und per Ribbon markieren (Highlight)
 await win.keyboard.press('Shift+Home')
 await win.click('button.rb[title^="Fett"]')
@@ -126,16 +170,18 @@ await win.screenshot({ path: join(shots, '2-notiz.png') })
 
 // ---------- 3. Ordner anlegen ----------
 await win.click('#new-folder')
+await waitForFocus(win, '.dialog input')
 await win.keyboard.type('Projekte')
 await win.keyboard.press('Enter')
-await sleep(500)
+await waitFor(() => existsSync(join(vault, 'Projekte')))
+await win.waitForSelector('.tree-row:has-text("Projekte")')
 check(existsSync(join(vault, 'Projekte')), 'Ordner angelegt')
 
 // ---------- 4. Zweite Notiz aus Vorlage im Ordner (Tabs) ----------
 await win.click('#new-note-menu')
-await sleep(200)
 await win.click('.menu-item:has-text("Meeting")')
-await sleep(500)
+await win.waitForFunction(() => document.querySelectorAll('.tab').length === 2)
+await waitForEditorFocus(win)
 await win.keyboard.type('Alice, Bob')
 await waitForFile(() => {
   const f = readdirSync(join(vault, 'Projekte')).find((n) => n.startsWith('Meeting '))
@@ -160,17 +206,19 @@ check(!readdirSync(join(vault, 'Projekte')).some((f) => f.endsWith('.tmp')), 'Ke
 
 // ---------- 6. Neustart: Tabs wiederhergestellt ----------
 ;({ app, win } = await launch())
-await sleep(500)
+await waitFor(async () => (await win.locator('.tab').count()) === 2)
 check((await win.locator('.tab').count()) === 2, 'Tabs nach Neustart wiederhergestellt')
 await win.screenshot({ path: join(shots, '4-neustart.png') })
 
 // ---------- 7. Suche ----------
 await win.keyboard.press('Control+Shift+F')
+await waitForFocus(win, '.overlay .search-input')
 await win.keyboard.type('freitag')
-await sleep(500)
+await win.waitForSelector('.search-hit')
 check((await win.locator('.search-hit').count()) === 1, 'Volltextsuche findet Notiz')
 await win.screenshot({ path: join(shots, '5-suche.png') })
 await win.keyboard.press('Escape')
+await win.waitForSelector('.overlay', { state: 'detached' })
 
 // ---------- 7b. Bild per Einfügen (wie Ctrl+V eines Screenshots) ----------
 const iconB64 = readFileSync(join(root, 'resources', 'icon.png')).toString('base64')
@@ -182,9 +230,13 @@ await win.evaluate(async (b64) => {
   target.focus()
   target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
 }, iconB64)
-await sleep(1200)
 const activePath = await win.evaluate(() => document.querySelector('.tab.active')?.getAttribute('title'))
 const assetDir = join(vault, activePath.includes('/') ? activePath.slice(0, activePath.lastIndexOf('/')) : '', '_assets')
+await waitForFile(join(vault, activePath), (t) => /!\[\]\(_assets\/[\w-]+\.png\)/.test(t))
+await win.waitForFunction(() => {
+  const img = document.querySelector('.note-view.active .tiptap img:not(.ProseMirror-separator)')
+  return !!img && img.complete && img.naturalWidth > 0
+})
 const assets = existsSync(assetDir) ? readdirSync(assetDir) : []
 check(assets.length === 1, `Bild in _assets gespeichert: ${assets.join(', ')}`)
 const imgOk = await win.evaluate(() => {
@@ -197,24 +249,18 @@ check(/!\[\]\(_assets\/[\w-]+\.png\)/.test(noteText), 'Bild-Link relativ in der 
 await win.screenshot({ path: join(shots, '5b-bild.png') })
 
 // ---------- 7c. Notiz-Links ----------
-await win.click('#new-note')
-await sleep(300)
-await win.keyboard.type('Linkziel')
-await win.keyboard.press('Enter')
-await win.keyboard.type('Zieltext')
+await createNote(win, 'Linkziel', 'Zieltext')
 await waitForFile(() => findMd('Linkziel.md'), (t) => t.includes('Zieltext'))
+await win.waitForSelector('.tree-row:has-text("Linkziel")')
 // Ziel-Tab schliessen: sonst würde der Klick nur den offenen Tab aktivieren (ein Tab pro Notiz)
+const tabsBeforeClose = await win.locator('.tab').count()
 await win.keyboard.press('Control+W')
-await sleep(300)
-await win.click('#new-note')
-await sleep(300)
-await win.keyboard.type('Linkquelle')
-await win.keyboard.press('Enter')
-await win.keyboard.type('Siehe ')
+await win.waitForFunction((n) => document.querySelectorAll('.tab').length < n, tabsBeforeClose)
+await createNote(win, 'Linkquelle', 'Siehe ')
 await win.keyboard.press('Control+K')
-await win.waitForSelector('.lp-search')
+await waitForFocus(win, '.lp-search')
 await win.keyboard.type('Linkziel')
-await sleep(300)
+await win.waitForSelector('.lp-row.focus:has-text("Linkziel")')
 await win.keyboard.press('Enter')
 await waitForFile(() => findMd('Linkquelle.md'), (t) => t.includes('[Linkziel](Linkziel.md)'))
 const srcFile = findMd('Linkquelle.md')
@@ -222,30 +268,29 @@ check(!!srcFile && readFileSync(srcFile, 'utf8').includes('[Linkziel](Linkziel.m
 
 const tabsBefore = await win.locator('.tab').count()
 await win.click('.note-view.active .tiptap a:has-text("Linkziel")')
-await sleep(400)
+await win.waitForSelector('.tab.active .tab-title:text-is("Linkziel")')
 check(
   (await win.locator('.tab.active .tab-title').innerText()).trim() === 'Linkziel' && (await win.locator('.tab').count()) === tabsBefore,
   'Klick auf Link öffnet Notiz im selben Tab'
 )
 check(await win.locator('.nav-back').isEnabled(), 'Zurück-Pfeil ist aktiv')
 await win.keyboard.press('Alt+ArrowLeft')
-await sleep(400)
+await win.waitForSelector('.tab.active .tab-title:text-is("Linkquelle")')
 check((await win.locator('.tab.active .tab-title').innerText()).trim() === 'Linkquelle', 'Alt+← geht zurück')
 await win.keyboard.press('Alt+ArrowRight')
-await sleep(400)
+await win.waitForSelector('.tab.active .tab-title:text-is("Linkziel")')
 check((await win.locator('.tab.active .tab-title').innerText()).trim() === 'Linkziel', 'Alt+→ geht wieder vor')
 await win.keyboard.press('Alt+ArrowLeft')
-await sleep(400)
+await win.waitForSelector('.tab.active .tab-title:text-is("Linkquelle")')
 
 // Link-Auswahl per Ctrl+K: Screenshot, Escape schliesst sie, Fokus zurück im Editor
 await win.evaluate(() => document.querySelector('.note-view.active .tiptap').focus())
 await win.keyboard.press('Control+End')
 await win.keyboard.press('Control+K')
-await win.waitForSelector('.lp-search')
-await sleep(300)
+await waitForFocus(win, '.lp-search')
 await win.screenshot({ path: join(shots, '5d-picker.png') })
 await win.keyboard.press('Escape')
-await sleep(300)
+await win.waitForSelector('.link-picker', { state: 'detached' })
 check((await win.locator('.link-picker').count()) === 0, 'Escape schliesst die Link-Auswahl')
 check(
   await win.evaluate(() => !!document.activeElement?.closest('.note-view.active .tiptap')),
@@ -256,20 +301,18 @@ check(
 check((await win.locator('.tab', { hasText: 'Linkziel' }).count()) === 0, 'Ziel-Notiz ist beim Umbenennen in keinem Tab offen')
 await win.click('.tree-row:has-text("Linkziel")', { button: 'right' })
 await win.click('.menu-item:has-text("Umbenennen")')
-await sleep(200)
+await waitForFocus(win, '.dialog input')
 await win.keyboard.press('Control+A')
 await win.keyboard.type('Linkziel Neu')
 await win.keyboard.press('Enter')
 await waitForFile(() => findMd('Linkquelle.md'), (t) => t.includes('[Linkziel Neu]'))
+await win.waitForSelector('.note-view.active .tiptap a:has-text("Linkziel Neu")')
 check(readFileSync(findMd('Linkquelle.md'), 'utf8').includes('[Linkziel Neu](Linkziel%20Neu.md)'), 'Umbenennen aktualisiert Link in anderer Notiz')
 check((await win.locator('.note-view.active .tiptap a').first().innerText()).trim() === 'Linkziel Neu', 'Offener Tab zeigt neuen Linktext')
 await win.screenshot({ path: join(shots, '5c-links.png') })
 
 // ---------- 7d. Formeln: KaTeX-Darstellung, Klick öffnet den Quelltext ----------
-await win.click('#new-note')
-await sleep(300)
-await win.keyboard.type('Formeln')
-await win.keyboard.press('Enter')
+await createNote(win, 'Formeln')
 await win.keyboard.type('Fläche $x^2$ fertig')
 await waitForFile(() => findMd('Formeln.md'), (t) => t.includes('Fläche $x^2$ fertig'))
 const mathFile = findMd('Formeln.md')
@@ -306,10 +349,7 @@ check((await win.locator('.note-view.active .tiptap input.math-source').count())
 check(readFileSync(mathFile, 'utf8').includes('Fläche $\\$5$ fertig'), 'Unveränderte Formel mit \\$ bleibt in der Datei gleich')
 
 // ---------- 7e. KI-Antwort einfügen (Auswahl aus ChatGPT mit KaTeX) ----------
-await win.click('#new-note')
-await sleep(300)
-await win.keyboard.type('Eingefuegt')
-await win.keyboard.press('Enter')
+await createNote(win, 'Eingefuegt')
 const aiHtml = readFileSync(join(root, 'tests', 'fixtures', 'paste', 'chatgpt-selection.html'), 'utf8')
 await win.evaluate((html) => {
   const dt = new DataTransfer()
@@ -341,10 +381,7 @@ check(!!codeColors && codeColors.tokenColors.includes(codeColors.color), 'Python
 await win.screenshot({ path: join(shots, '5g-einfuegen.png') })
 
 // ---------- 7e2. Markdown aus Claude einfügen, Formel bearbeiten, gespeicherte Datei prüfen ----------
-await win.click('#new-note')
-await sleep(300)
-await win.keyboard.type('Formeln Markdown')
-await win.keyboard.press('Enter')
+await createNote(win, 'Formeln Markdown')
 const aiMd = readFileSync(join(root, 'tests', 'fixtures', 'paste', 'claude-copy.md'), 'utf8')
 await win.click('.note-view.active .tiptap')
 await win.evaluate((md) => {
@@ -353,7 +390,7 @@ await win.evaluate((md) => {
   const target = document.querySelector('.note-view.active .tiptap')
   target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
 }, aiMd)
-await sleep(600)
+await win.waitForSelector('.note-view.active .tiptap .math-block .katex')
 check((await win.locator('.note-view.active .tiptap h1').count()) === 1 && (await win.locator('.note-view.active .tiptap .math-inline').count()) >= 1, 'Eingefügtes Markdown: Überschrift und Formel dargestellt')
 check((await win.locator('.note-view.active .tiptap .math-block .katex').count()) === 1, 'Eingefügte Blockformel dargestellt')
 await win.click('.note-view.active .tiptap .math-inline')
@@ -371,10 +408,7 @@ check(mdSaved.includes('kostet $5 und ein Zirkel $10'), 'Preise mit $ bleiben Te
 await win.screenshot({ path: join(shots, '9-formeln.png') })
 
 // ---------- 7f. Callouts: Kasten mit Icon, leerer Titel zeigt den deutschen Standardtitel ----------
-await win.click('#new-note')
-await sleep(300)
-await win.keyboard.type('Hinweise')
-await win.keyboard.press('Enter')
+await createNote(win, 'Hinweise')
 const calloutMd = '> [!WARNING] Achtung\n> Text\n\n> [!TIP]\n> Leer'
 await win.evaluate((text) => {
   const dt = new DataTransfer()
@@ -456,12 +490,14 @@ const fnFile = join(vault, 'Fussnoten.md')
 const fnMd = 'Satz mit Fussnotenverweis[^a].\n\n[^a]: Die Definition.\n'
 writeFileSync(fnFile, fnMd)
 const fnMtime = statSync(fnFile).mtimeMs
-await sleep(500)
+await win.waitForSelector('.tree-row:has-text("Fussnoten")')
 await win.keyboard.press('Control+Shift+F')
+await waitForFocus(win, '.overlay .search-input')
 await win.keyboard.type('Fussnotenverweis')
-await sleep(500)
+await win.waitForSelector('.search-hit')
 await win.click('.search-hit')
-await sleep(1200)
+await win.waitForSelector('.note-view.active .tiptap .footnote-ref')
+await sleep(900) // negative check: opening must not trigger autosave
 const fn = await win.evaluate(() => ({
   ref: document.querySelector('.note-view.active .tiptap .footnote-ref')?.getAttribute('data-n'),
   def: document.querySelector('.note-view.active .tiptap .footnote-def')?.getAttribute('data-n'),
@@ -473,13 +509,15 @@ await win.screenshot({ path: join(shots, '5i-fussnoten.png') })
 
 // ---------- 9. Schnell erfassen ----------
 await win.click('#new-folder')
+await waitForFocus(win, '.dialog input')
 await win.keyboard.type('Projekt Ä')
 await win.keyboard.press('Enter')
-await sleep(500)
+await win.waitForSelector('.tree-row:has-text("Projekt Ä")')
 await win.click('.tree-row:has-text("Projekt Ä")', { button: 'right' })
 await win.click('.menu-item:has-text("Dump-Liste hier anlegen")')
-await sleep(700)
 const dumpFile = join(vault, 'Projekte', 'Projekt Ä', 'Dump.md')
+await waitForFile(dumpFile, (t) => t.includes('dump: true'))
+await win.waitForSelector('.tab.active .tab-title:text-is("Dump")')
 check(existsSync(dumpFile) && readFileSync(dumpFile, 'utf8').includes('dump: true'), 'Dump-Liste angelegt (dump: true)')
 check((await win.locator('.tab.active .tab-title').innerText()).trim() === 'Dump', 'Dump-Liste als Tab geöffnet')
 
@@ -504,17 +542,19 @@ check(ms < 500, `Erfassen-Fenster tippbereit in unter 500 ms (${ms} ms)`)
 check((await isVisible(app, 'index.html')) === false && (await isVisible(app, 'capture.html')) === true, 'Hauptfenster bleibt versteckt, Erfassen-Fenster sichtbar')
 await cap.keyboard.type('Erste Idee')
 await cap.keyboard.press('Enter')
-await sleep(500)
 const globalFile = join(vault, 'Inbox', 'Allgemein.md')
-const globalText = existsSync(globalFile) ? readFileSync(globalFile, 'utf8') : ''
+const globalText = await waitForFile(globalFile, (t) => t.includes('- [ ] Erste Idee'))
+await waitFor(async () => (await isVisible(app, 'capture.html')) === false)
 check(globalText.includes('dump: global') && globalText.includes('- [ ] Erste Idee'), 'Allgemein-Liste angelegt, Eintrag gespeichert')
 check((await isVisible(app, 'capture.html')) === false && (await isVisible(app, 'index.html')) === false, 'Erfassen-Fenster zu, Hauptfenster weiter versteckt')
 
 // Liste im Tab mit ungespeicherter Eingabe
 await showMain()
 await win.click('.note-view.active .tiptap')
+await waitForEditorFocus(win)
 await win.keyboard.press('Control+End')
 await win.keyboard.type('Ungespeichert')
+await waitForEditorText(win, 'Ungespeichert')
 await trigger(app)
 await cap.waitForFunction(() => document.activeElement?.id === 'capture-input')
 await cap.keyboard.press('Tab')
@@ -533,7 +573,7 @@ await cap.waitForFunction(() => document.activeElement?.id === 'capture-input')
 await cap.keyboard.type('Entwurf')
 await cap.keyboard.press('Tab')
 await blurCapture(cap)
-await sleep(400)
+await waitFor(async () => (await isVisible(app, 'capture.html')) === false && readConfig().capture?.draft?.text === 'Entwurf')
 const draft = readConfig().capture?.draft
 check(draft?.text === 'Entwurf' && draft?.list === 'Projekte/Projekt Ä/Dump.md', `Entwurf in der Konfiguration: ${JSON.stringify(draft)}`)
 check((await isVisible(app, 'capture.html')) === false, 'Fokusverlust versteckt das Erfassen-Fenster')
@@ -543,7 +583,7 @@ check((await cap.inputValue('#capture-input')) === 'Entwurf', 'Entwurf wird wied
 check((await cap.locator('.capture-list[aria-selected="true"]').innerText()).trim() === 'Projekt Ä', 'Gewählte Liste wiederhergestellt')
 await cap.screenshot({ path: join(shots, '7-erfassen.png') })
 await cap.keyboard.press('Escape')
-await sleep(400)
+await waitFor(async () => (await isVisible(app, 'capture.html')) === false && readConfig().capture?.draft === null)
 check((await isVisible(app, 'capture.html')) === false, 'Escape schliesst das Erfassen-Fenster')
 check(readConfig().capture?.draft === null, 'Escape verwirft den Entwurf')
 
@@ -553,7 +593,7 @@ await waitForFile(dumpFile, (t) => /## Erledigt[\s\S]*- \[x\] Zweite Idee/.test(
 const doneText = readFileSync(dumpFile, 'utf8')
 check(doneText.includes('## Erledigt') && /## Erledigt[\s\S]*- \[x\] Zweite Idee/.test(doneText), 'Abgehakter Eintrag unter „Erledigt“')
 await win.keyboard.press('Control+Z')
-await sleep(300)
+await win.waitForFunction(() => document.querySelectorAll('.note-view.active .tiptap h2').length === 0)
 check((await win.locator('.note-view.active .tiptap h2').count()) === 0, 'Ctrl+Z macht das Verschieben in einem Schritt rückgängig')
 await win.screenshot({ path: join(shots, '7b-dump-liste.png') })
 
@@ -603,23 +643,25 @@ await win.screenshot({ path: join(shots, '7b-dump-liste.png') })
 }
 
 // ---------- 9b. Befehlspalette ----------
-await win.keyboard.press('Control+Shift+P')
-await win.waitForSelector('.overlay .palette-input')
-await win.keyboard.type('neue notiz')
-await win.keyboard.press('Enter')
-await win.waitForSelector('.note-view.active .note-title')
-await win.keyboard.type('Palette')
-await win.keyboard.press('Enter')
+{
+  const tabsBefore = await win.locator('.tab').count()
+  await openPalette(win, 'neue notiz')
+  await win.waitForSelector('.palette-row.focus')
+  await win.keyboard.press('Enter')
+  await waitForNewNote(win, tabsBefore)
+}
+await typeTitleAndEnterEditor(win, 'Palette')
 await win.keyboard.type('Ein fettes Wort')
+await waitForEditorText(win, 'Ein fettes Wort')
 for (let i = 0; i < 4; i++) await win.keyboard.press('Shift+ArrowLeft')
+await win.waitForFunction(() => document.getSelection()?.toString() === 'Wort')
 
-await win.keyboard.press('Control+Shift+P')
-await win.waitForSelector('.overlay .palette-input')
-await win.keyboard.type('fett')
+await openPalette(win, 'fett')
 await win.waitForSelector('.palette-row.focus')
 check((await win.locator('.palette-row.focus .palette-title').innerText()).trim() === 'Fett', 'Palette: „fett“ fokussiert den Befehl Fett')
 await win.screenshot({ path: join(shots, '8-palette.png') })
 await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
 const palText = await waitForFile(() => findMd('Palette.md'), (t) => t.includes('**Wort**'))
 check(palText.includes('Ein fettes **Wort**'), 'Palette: Fett wirkt auf die Auswahl und wird gespeichert')
 check((await win.locator('.overlay').count()) === 0, 'Palette schliesst nach Enter')
@@ -628,19 +670,19 @@ check((await win.locator('.overlay').count()) === 0, 'Palette schliesst nach Ent
 const palFile = findMd('Palette.md')
 const palBefore = readFileSync(palFile, 'utf8')
 const palMtime = statSync(palFile).mtimeMs
-await win.keyboard.press('Control+Shift+P')
-await win.waitForSelector('.overlay .palette-input')
-await win.keyboard.type('kursiv')
+await openPalette(win, 'kursiv')
 await win.keyboard.press('Escape')
+await win.waitForSelector('.overlay', { state: 'detached' })
 await sleep(900)
 check(readFileSync(palFile, 'utf8') === palBefore && statSync(palFile).mtimeMs === palMtime, 'Palette: Esc lässt Datei und Änderungszeit unverändert')
 check(await win.evaluate(() => document.activeElement?.closest('.tiptap') !== null), 'Palette: Fokus zurück im Editor nach Esc')
 
 // Zuletzt benutzt
-await win.keyboard.press('Control+Shift+P')
+await openPalette(win)
 await win.waitForSelector('.palette-row')
 check((await win.locator('.palette-row .palette-title').first().innerText()).trim() === 'Fett', 'Palette: leere Eingabe zeigt zuletzt benutzten Befehl zuerst')
 await win.keyboard.press('Escape')
+await win.waitForSelector('.overlay', { state: 'detached' })
 let recent0
 for (let i = 0; i < 50; i++) {
   recent0 = readConfig().ui?.recent?.[0]
@@ -650,7 +692,7 @@ for (let i = 0; i < 50; i++) {
 check(recent0 === 'format.bold', `ui.recent in der Konfiguration (${recent0})`)
 
 // Umschalten
-await win.keyboard.press('Control+Shift+P')
+await openPalette(win)
 await win.waitForSelector('.palette')
 await win.keyboard.press('Control+Shift+P')
 await win.waitForSelector('.palette', { state: 'detached' })
@@ -658,14 +700,15 @@ check((await win.locator('.palette').count()) === 0, 'Ctrl+Shift+P zweimal schli
 
 // ---------- 9c. Slash-Befehle ----------
 // Negative Prüfungen: erst warten, bis das getippte Zeichen im Editor sichtbar ist, dann kurz einpendeln lassen.
-const editorHas = (s) => win.waitForFunction((t) => document.querySelector('.note-view.active .tiptap')?.textContent.includes(t), s)
-await win.keyboard.press('Control+Shift+P')
-await win.waitForSelector('.overlay .palette-input')
-await win.keyboard.type('neue notiz')
-await win.keyboard.press('Enter')
-await win.waitForSelector('.note-view.active .note-title')
-await win.keyboard.type('Slash')
-await win.keyboard.press('Enter')
+const editorHas = (s) => waitForEditorText(win, s)
+{
+  const tabsBefore = await win.locator('.tab').count()
+  await openPalette(win, 'neue notiz')
+  await win.waitForSelector('.palette-row.focus')
+  await win.keyboard.press('Enter')
+  await waitForNewNote(win, tabsBefore)
+}
+await typeTitleAndEnterEditor(win, 'Slash')
 await win.keyboard.type('Datum 1/')
 await editorHas('Datum 1/')
 await sleep(150)
@@ -700,27 +743,27 @@ check(slashText.includes('| --- | --- | --- |') && !slashText.includes('/ta'), '
 
 // ---------- 9d. Zuletzt geöffnet und Favoriten ----------
 for (const [title, body] of [['Verlauf A', 'Text A'], ['Verlauf B', 'Text B']]) {
-  await win.click('#new-note')
-  await sleep(300)
-  await win.keyboard.type(title)
-  await win.keyboard.press('Enter')
-  await win.keyboard.type(body)
+  await createNote(win, title, body)
+  await waitForFile(() => findMd(`${title}.md`), (t) => t.includes(body))
+  await win.waitForSelector(`.tree-row:has-text("${title}")`)
 }
-await waitForFile(() => findMd('Verlauf B.md'), (t) => t.includes('Text B'))
 
 // Ctrl+P with empty query: recent notes, the one before the active note focused
+await win.waitForSelector('.overlay', { state: 'detached' })
 await win.keyboard.press('Control+P')
 await win.waitForSelector('.overlay .search-hit')
 check((await win.locator('.search-section').first().innerText()).trim() === 'Zuletzt geöffnet', 'Ctrl+P leer: erste Gruppe heisst „Zuletzt geöffnet“')
 check((await win.locator('.search-hit.focus .hit-title').innerText()).trim() === 'Verlauf A', 'Ctrl+P leer: fokussiert ist die vorherige Notiz (Verlauf A)')
 await win.screenshot({ path: join(shots, '10-zuletzt.png') })
 await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
 await win.waitForSelector('.tab.active .tab-title:text-is("Verlauf A")')
 check((await win.locator('.tab.active .tab-title').innerText()).trim() === 'Verlauf A', 'Ctrl+P Enter öffnet Verlauf A')
 
 await win.keyboard.press('Control+P')
 await win.waitForSelector('.overlay .search-hit')
 await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
 await win.waitForSelector('.tab.active .tab-title:text-is("Verlauf B")')
 check((await win.locator('.tab.active .tab-title').innerText()).trim() === 'Verlauf B', 'Ctrl+P Enter wechselt zurück zu Verlauf B')
 
@@ -729,12 +772,11 @@ const favFile = findMd('Verlauf B.md')
 const favText = readFileSync(favFile, 'utf8')
 const favMtime = statSync(favFile).mtimeMs
 const favId = favText.match(/^id:\s*["']?([A-Za-z0-9_-]+)/m)?.[1]
-await win.keyboard.press('Control+Shift+P')
-await win.waitForSelector('.overlay .palette-input')
-await win.keyboard.type('favorit')
+await openPalette(win, 'favorit')
 await win.waitForSelector('.palette-row.focus')
 check((await win.locator('.palette-row.focus .palette-title').innerText()).trim() === 'Zu Favoriten hinzufügen', 'Palette: „favorit“ fokussiert „Zu Favoriten hinzufügen“')
 await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
 await win.waitForSelector('#favorites .fav-row:has-text("Verlauf B")')
 check((await win.locator('#favorites .fav-row:has-text("Verlauf B")').count()) === 1, 'Favoriten-Block zeigt Verlauf B')
 await win.screenshot({ path: join(shots, '10b-favoriten.png') })
@@ -756,7 +798,7 @@ await win.keyboard.press('Escape')
 // Rename keeps the favorite, shows the new name
 await win.click('.tree-row:has-text("Verlauf B")', { button: 'right' })
 await win.click('.menu-item:has-text("Umbenennen")')
-await sleep(200)
+await waitForFocus(win, '.dialog input')
 await win.keyboard.press('Control+A')
 await win.keyboard.type('Verlauf B2')
 await win.keyboard.press('Enter')

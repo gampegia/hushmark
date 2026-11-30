@@ -29,6 +29,14 @@ export function rangeReads(editor: Editor, range: EditRange, text: string): bool
   return range.from >= 0 && range.from <= range.to && range.to <= doc.content.size && doc.textBetween(range.from, range.to) === text
 }
 
+/** Syncs pending DOM mutations/selection into ProseMirror before a capture-phase shortcut or overlay steals focus. */
+export function flushEditorDOM(editor: Editor | null | undefined): void {
+  if (!editor || editor.isDestroyed || editor.view.composing) return
+  const obs = (editor.view as unknown as { domObserver?: { forceFlush?(): void; flush?(): void } }).domObserver
+  obs?.forceFlush?.()
+  obs?.flush?.()
+}
+
 /** Was der Editor mit Links tun kann; liefert der LinkController. */
 export interface EditorLinkHost {
   kind(href: string): LinkKind

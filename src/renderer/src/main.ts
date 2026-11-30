@@ -2,6 +2,7 @@
 import './styles.css'
 import 'katex/dist/katex.min.css'
 import { COMMANDS, type CommandContext, type EditorHost } from './commands'
+import { flushEditorDOM } from './editor/note-editor'
 import { Explorer } from './explorer'
 import { FavoritesPanel } from './favorites-panel'
 import { icon } from './icons'
@@ -287,6 +288,10 @@ document.addEventListener('keydown', (e) => {
     return
   }
   if (!ctrl) return
+  const activeEd = tabs.active?.editor
+  if (activeEd && !activeEd.isDestroyed && document.activeElement instanceof Node && activeEd.view.dom.contains(document.activeElement)) {
+    flushEditorDOM(activeEd)
+  }
   const k = e.key.toLowerCase()
   let handled = true
   if (k === 'p' && e.shiftKey && !e.altKey) {

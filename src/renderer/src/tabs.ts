@@ -18,7 +18,7 @@ import { createNoteIndex, type NoteIndex } from '../../shared/links'
 import { markdownForSave } from './editor/nodes/math'
 import { MATH_FLUSH } from './editor/nodes/math-view'
 import type { SlashHooks } from './editor/slash'
-import { createNoteEditor, placeCursorToken, type EditorLinkHost } from './editor/note-editor'
+import { createNoteEditor, dirOf, placeCursorToken, type EditorLinkHost } from './editor/note-editor'
 import { icon } from './icons'
 import { NavHistory } from './nav-history'
 import { api, el, errorText, toast } from './ui'
@@ -49,6 +49,15 @@ export type SaveStatus = 'saved' | 'saving' | 'error'
 
 export function isTemplatePath(path: string): boolean {
   return path.startsWith(TEMPLATE_DIR + '/')
+}
+
+function hasImage(doc: Editor['state']['doc']): boolean {
+  let found = false
+  doc.descendants((node) => {
+    if (node.type.name === 'image') found = true
+    return !found
+  })
+  return found
 }
 
 function fmtDate(iso: string): { date: string; time: string } | null {
@@ -195,8 +204,20 @@ export class Tabs {
       // Sofort fokussieren (nicht per requestAnimationFrame: das pausiert, wenn das Fenster verdeckt ist)
       titleInput.focus()
       titleInput.select()
+      let leftTitle = false
+      const onBlur = () => (leftTitle = true)
+      titleInput.addEventListener('blur', onBlur, { once: true })
       setTimeout(() => {
-        if (document.activeElement !== titleInput && !tab.editor.isFocused) titleInput.focus()
+        titleInput.removeEventListener('blur', onBlur)
+        if (
+          !leftTitle &&
+          tab === this.active &&
+          !document.querySelector('.overlay') &&
+          document.activeElement !== titleInput &&
+          !tab.editor.isFocused
+        ) {
+          titleInput.focus()
+        }
       }, 50)
     }
     this.onPathsChanged()
@@ -271,7 +292,7 @@ export class Tabs {
       this.loadInto(tab, note)
       tab.view.scrollTop = 0
       if (tab === this.active) {
-        if (document.activeElement !== tab.titleInput) tab.editor.commands.focus('start')
+        if (document.activeElement !== tab.titleInput) tab.editor.view.focus()
         this.onActiveChange(tab)
       }
       this.onPathsChanged()
@@ -316,7 +337,9 @@ export class Tabs {
     this.empty.classList.toggle('hidden', !!tab)
     if (tab) {
       tab.tabEl.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-      if (focus === 'editor' && document.activeElement !== tab.titleInput) tab.editor.commands.focus()
+      // Focus synchronously: TipTap's commands.focus() uses requestAnimationFrame, which can fire
+      // late and steal focus from an overlay (palette, link picker) opened right after tab switch.
+      if (focus === 'editor' && document.activeElement !== tab.titleInput) tab.editor.view.focus()
     }
     this.onActiveChange(tab)
     this.onPathsChanged()
@@ -543,9 +566,14 @@ export class Tabs {
     for (const t of this.tabs) {
       t.history.rename(oldPath, newPath)
       if (t.path === oldPath || t.path.startsWith(oldPath + '/')) {
+        const prevDir = dirOf(t.path)
         t.path = newPath + t.path.slice(oldPath.length)
-        // Bilder mit neuem Ordner neu darstellen
-        this.replaceContent(t, t.editor.getMarkdown())
+        // Only reload the editor when the folder changed and the note contains an image:
+        // resolveImage depends only on the folder, and rebuilding the doc on a plain title rename
+        // would disrupt in-progress typing or selections.
+        if (dirOf(t.path) !== prevDir && hasImage(t.editor.state.doc)) {
+          this.replaceContent(t, t.editor.getMarkdown())
+        }
       }
     }
     this.onPathsChanged()
@@ -605,7 +633,8 @@ export class Tabs {
     const end = start === null ? null : before.content.findDiffEnd(after.content)
     const map = (pos: number) => Math.min(end && pos >= end.a ? pos + end.b - end.a : pos, size)
     try {
-      tab.editor.commands.setTextSelection({ from: map(sel.from), to: map(sel.to) })
+      const nextSel = TextSelection.between(after.resolve(map(sel.anchor)), after.resolve(map(sel.head)))
+      tab.editor.view.dispatch(tab.editor.state.tr.setSelection(nextSel).setMeta('addToHistory', false))
     } catch {
       /* Auswahl nicht mehr gültig */
     }

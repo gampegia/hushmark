@@ -79,7 +79,7 @@ export class LinkController {
     if (editor.isDestroyed) return
     if (!pick) {
       // Abbruch: Cursor bleibt, wo er war (ein getipptes "[[" bleibt stehen)
-      editor.commands.focus()
+      editor.view.focus()
       return
     }
 
@@ -104,7 +104,7 @@ export class LinkController {
       }
     }
     applyLink(editor, link, range)
-    editor.commands.focus()
+    editor.view.focus()
   }
 
   /** Picker at range.to; replaces range when it still reads what it reads now. */
@@ -145,8 +145,9 @@ export class LinkController {
       {
         label: 'Link entfernen',
         action: () => {
+          if (editor.isDestroyed) return
           removeLink(editor)
-          editor.commands.focus()
+          editor.view.focus()
         }
       },
       { separator: true },
