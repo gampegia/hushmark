@@ -25,12 +25,12 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 | F3+ | F3 follow-ups: bare brackets, headings in items, link definitions | [#10](https://github.com/gampegia/hushmark/pull/10) |
 | L2 | Recently opened / favorites | [#11](https://github.com/gampegia/hushmark/pull/11) |
 | L4 | Slash commands (`/`) | [#12](https://github.com/gampegia/hushmark/pull/12) |
+| L1 | Focus mode (`Ctrl+Shift+D`, paragraph dimming, `UiState` persistence) | [#15](https://github.com/gampegia/hushmark/pull/15) |
 
 ## Later (agreed ideas)
 
 | # | Item | Notes |
 |---|---|---|
-| L1 | Focus mode (next) | Hide sidebar/tabs, dim everything except the current paragraph. Design a practical version. |
 
 ## Follow-ups from F1 (not blocking)
 
@@ -40,9 +40,9 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 - No "changed outside" toast when typing during an external-change reload.
 - e2e window takes focus; stray OS keystrokes can make it flaky (`showInactive()` in test mode).
 
-## Follow-ups from L2 to L5 (not blocking)
+## Follow-ups from L1 to L5 (not blocking)
 
-- e2e flakes (fix before more e2e steps pile up): "Palette: Fett wirkt auf die Auswahl und wird gespeichert" fails in most runs on main since 2026-11-30 (lost keystrokes); "Palette: favorit fokussiert …" and the L2 favorites section timed out once. Keystroke timing; wait for state instead of typing blind.
+- Focus mode: optional typewriter scrolling (keep active line vertically centered) if requested later. User check: try `Ctrl+Shift+D` in `npm run dev` at full and split-screen widths.
 - Slash commands: an empty heading or quote left empty saves as nothing (stock toolbar behaviour); `Pfad: /` + Enter without a space runs the focused command (menu is visibly open). Popup look not checked by a person.
 - Favorites: the tab tooltip keeps the old path after a save-time rename (pre-existing in tabs.ts); quick list with a favorites section unit-tested only.
 - User check: register the MCP server in Claude Desktop / Claude Code (see `docs/claude-integration.md`) and try one append. Not yet tested with the installer build (`npm run dist`).
