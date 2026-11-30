@@ -56,7 +56,10 @@ sense, and every way of leaving it without choosing keeps the text exactly as ty
    Backspace that brings a match back shows it again.
 5. **Running a command** replaces the `/query` text in the same transaction as the command, so one
    `Ctrl+Z` brings back exactly `/query` and the previous block type. Block commands act on the
-   current block like the toolbar button does (`foo /h1` becomes heading `foo `, with the space).
+   current block like the toolbar button does. When the `/query` ends the block and a space comes
+   right before the `/`, block commands remove that space too: `foo /h1` becomes heading `foo`,
+   not `foo ` (a trailing space would be saved once and dropped on the next load, which breaks
+   goal 7). Link and image keep the space.
    Link and image are asynchronous (see "Commands" below); for them the `/query` stays until the
    user has chosen, and is then replaced in the same transaction as the insert.
 6. **Mouse.** A click on a row runs it. Hovering a row does not move the keyboard focus (no
@@ -66,8 +69,10 @@ sense, and every way of leaving it without choosing keeps the text exactly as ty
    where it is offered saves, reloads and saves again byte-identical (round-trip test matrix).
 8. **Availability.** A command is listed only where it can run and its result round-trips:
    `editor.can()` dry run after removing the query, plus a small deny list per context derived
-   from the round-trip matrix. Known in advance (F3 follow-ups): inside list items, headings and
-   the divider do not survive a save, so they are hidden there. The plan's matrix decides the rest.
+   from the round-trip matrix. Known from the builder check (main 542c55a): the divider is hidden
+   in list items, task items and callout bodies (unstable trailing lines); headings are hidden in
+   list items (`toggleHeading` lifts the block out of the list, which is surprising); quote in a
+   list item fails `can()`. The plan's matrix decides the rest and pins it in tests.
 
 ## Commands
 
@@ -90,20 +95,29 @@ Titles, icons, keywords and shortcuts come from the registry; nothing is duplica
 | `insert.image` | Bild … | file chooser; chosen images replace `/query` |
 
 - The three new commands go into the registry in group `Einfügen`, so the command palette offers
-  them too. They get icons (`table`, `sigma`, `callout`, Lucide style) in `icons.ts`. The toolbar
-  is not changed.
-- Formula: an empty block formula must not end up in the file as something that loads back
-  differently. If an empty `$$\n\n$$` does not round-trip, closing the source field while it is
-  still empty removes the formula node (one undo step with the insert is not required here; the
-  removal itself must not lose any other text).
-- Table and callout content must round-trip with empty cells / empty title / empty body. If an
-  empty structure does not round-trip, the plan picks the smallest seed that does (for example a
-  header row with `Spalte 1`, `Spalte 2`, `Spalte 3`) and records it as a ruling.
-- Link: `LinkController.edit` today replaces a range only when it still reads `[[`. It is
-  generalised to take the expected text, so `/query` (or `[[`) is checked before replacing.
+  them too. New icons in `icons.ts` (Lucide style): `table`, `sigma`, `callout`, and `heading1`,
+  `heading2`, `heading3` for the heading commands (the toolbar keeps its `H1` text buttons).
+- "Fixed order" means the order above for an empty query; with a query the matcher's tiers decide
+  (recent list `[]`).
+- Formula: an empty `$$\n\n$$` does not load back as a formula (`scanBlockMath` rejects it), so
+  an empty formula must never stay in the document. Insert = `blockMath` with `latex: ''` plus a
+  node selection, which opens the source field (`math-view.ts` `selectNode`). Closing the field
+  while the source is still empty (Esc, Enter, blur, arrow out) removes the node. Today `commit()`
+  in `math-view.ts` returns early when the value is unchanged, before its empty-delete branch;
+  that order is fixed so an untouched empty formula is deleted too. The save path must also never
+  write an empty formula (for example autosave while the field is open): it is skipped or the
+  node is not saved until it has a source; the plan picks one and tests it.
+- Table (3 × 3, empty cells) and callout (`> [!NOTE]` with empty body) round-trip as they are;
+  no seed text. A table at the start of a note serializes with a leading blank line; that is
+  stable and accepted.
+- Link: `LinkController.edit` today replaces a range only when it still reads `[[`. The replace
+  range gets an optional `expect` text (default `[[`), and `EditorHost.editLink` gets the range,
+  so `/query` is checked before replacing.
   Cancel leaves the `/query` as typed, like a cancelled `[[`.
-- Image: `insertImageFiles` gets an optional range; when files are chosen and the range still
-  reads `/query`, the images replace it in one transaction. Cancel leaves the `/query`.
+- Image: `insertImageFiles` / `insertImages` (`note-editor.ts`) get an optional range. The range
+  is mapped through transactions that happen during the async file saves; when the files are
+  saved and the mapped range still reads `/query`, the first image replaces it in one
+  transaction, later images follow at the selection as today. Cancel leaves the `/query`.
 
 ## Approaches considered
 
@@ -150,6 +164,14 @@ forwarded. A unit test asserts every slash id exists in the registry and has `ed
   popup DOM lives in `src/renderer/src/slash-menu.ts`; wiring (tab editor → popup, ctx host)
   follows how `link-controller.ts` hands `onLinkTrigger` into `createExtensions`.
 - Command ids not yet in the registry: `insert.table`, `insert.formula`, `insert.callout`.
+- `deleteRange(r).<command>()` in one chain is one undo step for all listed commands (checked).
+  Tabs load notes with `setContent`; the plan checks that loading is not an undo step, so the
+  first `Ctrl+Z` after a slash command never empties the note, and adds a test.
+- Global keys: `main.ts` keydown ignores keys without Ctrl, so Esc, Enter, Tab and arrows reach
+  the editor. List, table and task keymaps run at default priority 100; a slash plugin at 1000
+  wins. The popup must not add a capture-phase document listener (unlike palette and picker).
+- Wiring: `onLinkTrigger` reaches `createExtensions` via `note-editor.ts`, `tabs.ts` and `main.ts`;
+  the slash menu needs the same path.
 - Round-trip tests live in `tests/editor-roundtrip.test.ts` style; accepted normalisations go into
   `NORMALISED`, but a slash insert must not need any.
 
