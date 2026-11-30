@@ -46,13 +46,29 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 
 ## Follow-ups from F3 (not blocking)
 
-No character is lost in any of these; most are stock TipTap list behaviour.
+Spec and rulings: `docs/superpowers/specs/2026-11-28-f3-followups-design.md`.
+Fixed there: bare brackets, headings and rules in list items, link definitions kept.
+Known round-trip bugs (characters lost):
+
+- A lone `&nbsp;` paragraph between two lists is lost on save (empty paragraph writes nothing); the two lists merge. Pre-existing.
+- A link definition directly followed by a line starting with an image (`[r]: u` / `![x](a.png)`) gains a blank line on save (no character lost, but the file changes).
+
+Planned there but not built (weekly budget), plan tasks 4 to 6 in `docs/superpowers/plans/2026-11-28-f3-followups.md`:
+
+- Bare e-mail and `www.` addresses are rewritten on save (`[hans@example.com](mailto:…)`, `[www.x.ch](http://www.x.ch)`).
+- Item text after a line starting with `#` leaves the item on the second save (`- #tag\n  weiter` → `- #tag\n\nweiter`); `- item\n  [^1]: x` plus a table gains a blank line on every save.
+- Ordered lists: `1)` saves as `1.`, `0.` as `1.`.
+- Code pasted into a heading stores a newline (`# Tq\nw`, malformed on reload). Multi-line setext headings are now joined with a space on save; the paste side is still open.
+
+Left on purpose (no character lost):
 
 - User check: copy a real ChatGPT and Claude answer (formula + code block) with Ctrl+C and with the copy button, paste, save. Test fixtures were built from memory.
-- List items: `- # H` saves as `- H` (the `#` is lost); `- ---` and `- a\n  ---` lose the rule; `1. a\n\n   ---` becomes a setext heading on the second save; a link definition inside an item is dropped.
-- Ordered lists: `1)` and `a)` save as `1.` / `a.`, `0.` as `1.`, loose lists become tight; `1. > q` saves as `1. \> q`; a list with a checkbox or block-first item uses the stock path.
-- Code pasted into a heading stores a newline (`# Tq\nw`, malformed on reload).
-- Brackets in text (`[1]`, `a[i]`, `[Option]`) gain `\[ \]` on the first save. Escape only where a link could form.
+- Ordered lists: `a)` saves as `a.`, loose lists become tight; `1. > q` saves as `1. \> q`; a list with a checkbox item uses the stock path.
+- An empty first item of a nested list saves as `- &nbsp;`.
+- Enter at the end of a heading inside a list item adds an empty paragraph to the item; `- [ ] # H` saves as `- [ ] \# H`.
+- `- [ ] a\n  ---` saves as `- [ ] a\n\n  ---` (the editor shows a rule; strict CommonMark reads a setext heading); `- # H\n  [r]: x` gains a blank line.
+- With a kept `[r]: u`, typed `[[r]]` saves as `[\[r]]`; labels of definitions inside task items are escaped doc-wide.
+- A paragraph `\> [!r] x` loads as a lone `\` plus a callout (meaning changes, pre-existing).
 - Footnotes: a table after a definition line inside a list item becomes text; `- item\n  [^1]: x\n  weiter` gains a blank line; duplicate definition ids are not flagged.
 - Escaper: `` x*`c`* `` and `a <!-- b` are over-escaped; a bare e-mail is autolinked on load; `- #hashtag` plus a hard break ends the item.
 - Callouts: body lexed without the marker line (`> [!NOTE]\n>     x` becomes fenced code); deleting a title with a two-space separator leaves trailing spaces.

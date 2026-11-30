@@ -11,8 +11,22 @@ export interface EscapeContext {
   block?: 'paragraph' | 'heading' | 'cell' | 'other'
   /** The paragraph sits in a list item: any `N.` at a line start can start a list. */
   inList?: boolean
+  /** The paragraph is the first child of a bullet `listItem`: a `[ ]` / `[x]` first line would read as a checkbox. */
+  inBulletItem?: boolean
+  /** The paragraph is the first child of an ordered `listItem`: a checkbox there keeps both escapes (`1. \[ \] a`). */
+  inOrderedItem?: boolean
   /** The text has a link mark: brackets are always escaped. */
   inLink?: boolean
+  /** Escape every bracket outside note links and callout markers (fallback when bare brackets re-parse differently). */
+  allBrackets?: boolean
+  /** A bare `[` that could open a link exists in plain text before the run in the block. Default: assume it does. */
+  bracketBefore?: boolean
+  /** Labels (see definitionLabel) of the link definitions the document keeps: a bracket pair with such a label reads as a reference. */
+  labels?: ReadonlySet<string>
+  /** The output right after the run is a footnote reference `[^id]`. */
+  nextFootnote?: boolean
+  /** Another item follows this bullet item in its list (a lone `[x]` then reads as a task). Default: assume it does. */
+  itemFollowed?: boolean
   /** The run starts at a line start (block start, after a newline or a hard break). */
   lineStart?: boolean
   /** The run starts on the block's first line. */
@@ -75,6 +89,14 @@ function flanks(prev: string, next: string, under: boolean): { open: boolean; cl
   return { open: left && (!right || punct(prev)), close: right && (!left || punct(next)) }
 }
 
+/** Label normalisation of marked's reference lookup (plus trimming, which only widens the match). */
+export function definitionLabel(label: string): string {
+  return label.replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+// A bracket pair in text whose label could match a definition (`[r]`, also in `[r][]`, `[x][r]`).
+const LABEL_PAIR = /\[([^[\]]+)\]/g
+
 /** Escapes Markdown-significant characters in plain text, only where needed. */
 export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): string {
   const block = ctx.block ?? 'paragraph'
@@ -87,23 +109,33 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
   const after = ctx.nextChar ?? (hasNext ? UNKNOWN : '\n')
   const at = (i: number): string => (i < 0 ? before : i >= text.length ? after : text[i])
 
-  // Note-link pairs whose brackets may stay bare.
+  // Note-link pairs and callout markers whose brackets may stay bare (keep), or keep all
+  // their escapes as before (force). Other brackets follow the link rules below.
   const keep = new Set<number>()
+  const force = new Set<number>()
   if (!ctx.inLink) {
     for (const m of text.matchAll(NOTE_LINK)) {
       const end = m.index + m[0].length
       const after = at(end)
-      if (after === '(' || after === '[' || after === UNKNOWN || m[1].startsWith('^')) continue
-      for (const i of [m.index, m.index + 1, end - 2, end - 1]) keep.add(i)
+      const target = after === '(' || after === '[' || after === UNKNOWN || m[1].startsWith('^') ? force : keep
+      for (const i of [m.index, m.index + 1, end - 2, end - 1]) target.add(i)
     }
     // Callout marker `[!NOTE]`: no link unless followed by `(`, `[` or `:` (a definition).
     for (const m of text.matchAll(CALLOUT)) {
       const after = at(m.index + m[0].length)
-      if (after === '(' || after === '[' || after === ':' || after === UNKNOWN) continue
-      keep.add(m.index)
-      keep.add(m.index + m[0].length - 1)
+      const target = after === '(' || after === '[' || after === ':' || after === UNKNOWN ? force : keep
+      target.add(m.index)
+      target.add(m.index + m[0].length - 1)
     }
   }
+  // A pair whose label the document defines would read as a reference link: its `[` is escaped
+  // (also inside note links and callout markers, which then still read back as the same text).
+  const labelled = new Set<number>()
+  if (!ctx.inLink && ctx.labels?.size) {
+    for (const m of text.matchAll(LABEL_PAIR)) if (ctx.labels.has(definitionLabel(m[1]))) labelled.add(m.index)
+  }
+  // Every bracket is escaped in link text, in fallback mode and in pairs that keep their escapes.
+  const always = (i: number): boolean => ctx.inLink === true || (!keep.has(i) && (ctx.allBrackets === true || force.has(i)))
 
   const dollars = ctx.dollars ?? (text.includes('$') ? planAlone(text, before, after, hasNext, block === 'paragraph' && lineStart && firstLine) : undefined)
 
@@ -115,9 +147,16 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
       case '`':
         esc.add(i)
         break
+      // Shortcut and collapsed references (`[a]`, `[a][]`) resolve only against a definition the
+      // document keeps (labelled). Otherwise only an inline link, image, reference or footnote can form.
       case '[':
+        if (always(i) || labelled.has(i) || (!keep.has(i) && next === '^')) esc.add(i)
+        break
       case ']':
-        if (!keep.has(i)) esc.add(i)
+        // Without a `[` before it (kept escapes `\[` do not open) no link text can end here.
+        // Before a footnote reference (`[a][^2]`, or `[^` in this text, whose `[` is escaped) no reference link forms.
+        if (next === '[' && (i + 1 < text.length ? text[i + 2] === '^' : ctx.nextFootnote === true) && !always(i)) break
+        if (always(i) || (!keep.has(i) && (next === '(' || next === '[' || next === UNKNOWN) && (ctx.bracketBefore !== false || text.lastIndexOf('[', i) >= 0))) esc.add(i)
         break
       case '*':
       case '_': {
@@ -174,6 +213,23 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
       const pos = lineMarker(text, start, first, ctx.inList === true || block === 'other', hasNext ? (after === UNKNOWN ? ' ' : after) : '')
       // The rest of a `*` / `_` run must not stay a bare delimiter run (`\**` could still close).
       if (pos >= 0) for (let k = pos; k === pos || (text[k] === text[pos] && '*_'.includes(text[pos])); k++) esc.add(k)
+      // A line that reads as a link definition (`[a]: b`) would be consumed on load.
+      let at0 = start
+      while (at0 < start + 3 && text[at0] === ' ') at0++
+      if (text[at0] === '[' && !keep.has(at0) && DEFINITION.test(lineAt(text, at0, hasNext ? (after === UNKNOWN ? ' ' : after) : ''))) esc.add(at0)
+      // A bullet item's first line that reads as a checkbox would turn the item into a task.
+      if (first && block === 'paragraph' && (ctx.inBulletItem || ctx.inOrderedItem) && text[at0] === '[') {
+        // Output after the run counts as a space: the serializer moves a mark's leading space out
+        // of it (`[ ]` + bold ` a` is written `[ ] **a**`).
+        const line = lineAt(text, at0, hasNext ? ' ' : '')
+        // A checkbox with nothing after it reads as a task only when another item follows (or in ordered items, as before).
+        const alone = CHECKBOX_ALONE.test(line) && (ctx.inOrderedItem === true || ctx.itemFollowed !== false)
+        if (CHECKBOX.test(line) || alone) {
+          esc.add(at0)
+          // Ordered items keep the escapes they had (`1. \[ \] a`, pinned by olTaskLike).
+          if (!ctx.inBulletItem) esc.add(at0 + 2)
+        }
+      }
     }
   }
 
@@ -186,6 +242,17 @@ export function escapeMarkdownText(text: string, ctx: EscapeContext = {}): strin
   let out = ''
   for (let i = 0; i < text.length; i++) out += (esc.has(i) ? '\\' : '') + text[i]
   return out
+}
+
+// A link reference definition line start, and a task checkbox at an item start.
+const DEFINITION = /^\[[^\]\n]*\]:/
+const CHECKBOX = /^\[[ xX]\][ \t]/
+const CHECKBOX_ALONE = /^\[[ xX]\]$/
+
+/** The rest of the line from `from`, plus the output after the run when the line reaches the run end. */
+function lineAt(text: string, from: number, tail: string): string {
+  const end = text.indexOf('\n', from)
+  return end < 0 ? text.slice(from) + tail : text.slice(from, end)
 }
 
 /** Index of the character to escape so the line does not start a block, or -1. */

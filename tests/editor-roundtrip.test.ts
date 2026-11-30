@@ -324,8 +324,66 @@ const CASES: Record<string, string> = {
   // Task 9: code blocks are CodeBlockLowlight now; fences and languages stay as written.
   codeLangs: '```python\ndef f(x):\n    return x * 2\n```\n\n```ts\nconst a: number = 1\n```',
   codeUnknownLang: '```mermaid\ngraph TD; A-->B\n```',
-  codeNoLang: '```\nplain\n```'
+  codeNoLang: '```\nplain\n```',
+  // Brackets stay bare unless a link, footnote reference, definition or checkbox could form.
+  bracketsInText: 'Text [1] und a[i] und [Option] hier',
+  bracketsGerman: 'Die Lehrer*innen (siehe [1]) und [Option A] und Schüler*innen',
+  bracketsFootnote: 'Siehe [1] und Notiz[^2]\n\n[^2]: Zwei.',
+  bracketsHeading: '# Kapitel [1]',
+  bracketsCell: '| a     |\n| ----- |\n| [x] y |',
+  bracketsTask: '- [ ] Kauf [Milch]\n- [x] [Option] erledigt',
+  bracketSpaceParen: 'a [b] (c)',
+  bracketsTwo: '[a] [b]',
+  bracketImageLike: '![x] bild',
+  // Bracket escapes the file has are kept as written (keptEscape), needed or not.
+  bracketLinkLike: '[a\\](b)',
+  bracketLinkLikeMid: 'a[b\\](c)',
+  bracketDefinitionLike: '\\[a]: b',
+  bracketTaskLike: '- \\[ ] kein Task',
+  bracketFootnoteLike: 'Text \\[^1] kein Verweis',
+  bracketOldEscapes: '\\[1\\] und a\\[i\\]',
+  bracketOldLinkLike: '\\[a\\](b)',
+  bracketOldLinkLikeMid: 'a\\[b](c)',
+  bracketOldDefinitionLike: '\\[a\\]: b',
+  bracketOldTaskLike: '- \\[ \\] kein Task',
+  bracketOldFootnoteLike: 'Text \\[^1\\] kein Verweis',
+  // A kept escape next to bare text: the bare bracket cannot pair into a link with it.
+  bracketKeptNextToBare: '\\[a](b) und [c\\](d) und \\[e\\][f]',
+  // A checkbox with nothing after it is a task only when another item follows.
+  bracketCheckboxOnly: '- [x]',
+  bracketCheckboxOnlyOpen: '- [ ]',
+  bracketCheckboxOnlyLast: '- a\n- [x]',
+  // A nested last item does not merge with the outer list's next item: no escape.
+  bracketCheckboxNestedLast: '- a\n  - [x]\n- b',
+  bracketCheckboxNestedLastOrdered: '1. a\n   - [x]\n2. b',
+  bracketCheckboxNestedLastMore: '- a\n  - [ ]\n- b\n- c',
+  bracketCheckboxNestedDeep: '- a\n  - b\n    - [x]\n- c',
+  // A footnote reference after `]` is no link reference (footnote definitions are not link definitions).
+  bracketsGermanFootnote: 'Die Lehrer*innen (siehe [1]) und [Option A][^2]\n\n[^2]: Zwei.',
+  // A heading that starts an item stays a heading in the item (spec decision 2).
+  itemFirstHeading: '- # H',
+  itemFirstHeadingText: '- ## H\n  text',
+  itemFirstHeadingThenItems: '- # H\n- b\n  - c',
+  olFirstHeading: '1. # H',
+  olWideFirstHeading: '9. # H\n10. b\n    ```\n    x\n    ```',
+  // A rule after a paragraph in an item keeps its blank line (no setext underline on the next save).
+  itemRuleAfterPara: '- a\n\n  ---',
+  olRuleAfterPara: '1. a\n\n   ---',
+  nestedRuleAfterPara: '- a\n  - b\n\n    ---',
+  // Link reference definitions are kept verbatim as raw text blocks (spec decision 3).
+  linkDefUnused: '[r]: https://x.ch',
+  linkDefs: 'a\n\n[1]: https://x.ch "T"\n[2]: https://y.ch',
+  linkDefInItem: '- a\n\n  [r]: https://x.ch',
+  linkDefInTaskItem: '- [ ] a\n\n  [r]: https://x.ch',
+  linkDefTitleNextLine: '[r]: https://x.ch\n  "Titel"',
+  linkDefDuplicate: '[r]: https://x.ch\n[R]: https://y.ch',
+  linkDefsBlankBetween: '[a]: https://x.ch\n\n[b]: https://y.ch',
+  linkDefAfterHeading: '# H\n[r]: https://x.ch',
+  linkDefInQuote: '> [r]: https://x.ch'
 }
+
+// Bracket layouts that must also stay exact over three saves.
+const BRACKET_CASES = Object.entries(CASES).filter(([name]) => /^bracket/.test(name))
 
 // Erlaubte Normalisierung: <url> wird zur nackten URL.
 const NORMALISED: Record<string, [string, string]> = {
@@ -334,7 +392,8 @@ const NORMALISED: Record<string, [string, string]> = {
   // before minimal escaping read back as typed.
   damagedArrow: ['A -&gt; B &lt; C &amp; D', 'A -> B < C & D'],
   damagedPath: ['C:\\\\Users und a\\_b\\_c', 'C:\\Users und a_b_c'],
-  unneededEscapes: ['x \\~y\\~ \\[\\[Note\\]\\] 5 \\* 3', 'x ~y~ [[Note]] 5 * 3'],
+  // Bracket escapes are kept as written (like `\$`, `\(`).
+  unneededEscapes: ['x \\~y\\~ \\[\\[Note\\]\\] 5 \\* 3', 'x ~y~ \\[\\[Note\\]\\] 5 * 3'],
   namedEntity: ['R&amp;D &copy;', 'R&D &copy;'],
   // Only the opening `==` needs its escapes to stay text.
   escapedHighlight: ['\\=\\=kein\\=\\= Marker', '\\=\\=kein== Marker'],
@@ -380,7 +439,6 @@ const NORMALISED: Record<string, [string, string]> = {
   olTask: ['1. [ ] a', '1. \\[ \\] a'],
   olTaskChecked: ['3. [x] erledigt\n4. offen', '3. \\[x\\] erledigt\n4. offen'],
   olTaskNested: ['1. a\n   1. [ ] b', '1. a\n   1. \\[ \\] b'],
-  olHeadingFirst: ['1. # H', '1. \\# H'],
   olRuleFirst: ['1. ---', '1. \\---'],
   olStarRuleItem: ['1. a\n2. ***', '1. a\n2. \\*\\*\\*'],
   olQuoteFirst: ['1. > q', '1. \\> q'],
@@ -388,13 +446,41 @@ const NORMALISED: Record<string, [string, string]> = {
   // their content (the stock tokenizer strips one space too few from continuation lines).
   olStockPathFence: ['1. [ ] a\n2. b\n   ```js\n   x\n   ```', '1. \\[ \\] a\n2. b\n   ```js\n   x\n   ```'],
   olStockPathMath: ['1. [ ] a\n2. b\n   $$\n   x\n   $$', '1. \\[ \\] a\n2. b\n   $$\n   x\n   $$'],
-  olStockPathWide: ['9. # H\n10. b\n    ```\n    x\n    ```', '9. \\# H\n10. b\n    ```\n    x\n    ```'],
+  // (olStockPathWide moved to CASES as olWideFirstHeading: a heading no longer takes the stock path.)
+  olStockPathWideTask: ['9. [ ] a\n10. b\n    ```\n    x\n    ```', '9. \\[ \\] a\n10. b\n    ```\n    x\n    ```'],
   // Item text lines lose their indent like stock item text (mathBlockFirstInItemIndented).
   olStockPathText: ['1. [ ] a\n   weiter\n2. b', '1. \\[ \\] a\nweiter\n2. b'],
   // Blank lines between ordered items: the list stays one list, numbered on.
   olBlankLines: ['1. a\n2. b\n\n\n1. c', '1. a\n2. b\n3. c'],
-  mathBlockTightInQuote:['> $$\n> x\n> $$\n> weiter', '> $$\n> x\n> $$\n>\n> weiter']
+  mathBlockTightInQuote:['> $$\n> x\n> $$\n> weiter', '> $$\n> x\n> $$\n>\n> weiter'],
+  // A lone checkbox ending a nested list right before another one (see MERGING_LISTS).
+  bracketCheckboxNestedBeforeList: ['- a\n  - [x]\n\n  * c', '- a\n  - \\[x]\n  - c'],
+  // An ordered item's checkbox loads as text; it keeps the escapes `olTaskLike` pins (same JSON).
+  bracketsOrderedTask: ['1. [ ] a', '1. \\[ \\] a'],
+  // A setext heading in an item saves as ATX (accepted setext → ATX normalisation).
+  itemSetext: ['- a\n  ---', '- ## a'],
+  itemSetextEq: ['- a\n  ===', '- # a'],
+  // A heading never writes a raw newline: the lines of a multi-line setext heading join with a space.
+  itemSetextTwoLines: ['- a\n  b\n  ---', '- ## a b'],
+  olSetextTwoLines: ['1. a\n   b\n   ===', '1. # a b'],
+  setextTwoLines: ['a\nb\n---', '## a b'],
+  // Same JSON as the tight form (like itemFirstCommentLooseText): the blank line after the heading goes.
+  itemFirstHeadingLooseText: ['- ## H\n\n  text', '- ## H\n  text'],
+  // CommonMark reads `- ---` as one thematic break, not as an item (marked does the same).
+  itemOnlyRule: ['- ---', '---'],
+  // A used reference saves inline (accepted reference → inline normalisation), the definition stays.
+  linkDefUsed: ['Quelle [1]\n\n[1]: https://x.ch', 'Quelle [1](https://x.ch)\n\n[1]: https://x.ch'],
+  linkDefUsedCollapsed: ['[r][] und [x][R]\n\n[r]: https://x.ch', '[r](https://x.ch) und [x](https://x.ch)\n\n[r]: https://x.ch']
 }
+
+// Adjacent bullet lists merge on save (all bullets are written `-`); the blank line between them
+// goes on the second save (stock list behaviour). A lone checkbox ending the first list keeps an
+// escape, so it never turns into an empty task. [input, form from the second save on].
+const MERGING_LISTS: [string, string][] = [
+  ['- [x]\n\n* c', '- \\[x]\n- c'],
+  ['* a\n* [ ]\n\n- c', '- a\n- \\[ ]\n- c'],
+  ['- a\n\n* c', '- a\n- c']
+]
 
 // Inputs with a footnote line inside a list or quote: no character may get lost.
 const CONTAINER_CASES = [...Object.values(CASES), ...Object.values(NORMALISED).map(([md]) => md)].filter(
@@ -418,6 +504,195 @@ describe('Markdown Round-Trip', () => {
     })
   }
 
+  it('bracket cases stay exact over three saves', () => {
+    expect(BRACKET_CASES.length).toBeGreaterThan(10)
+    for (const [name, md] of BRACKET_CASES) {
+      let out = md
+      for (let i = 0; i < 3; i++) out = roundTrip(out).trim()
+      expect(out, name).toBe(md)
+    }
+  })
+
+  it('typed brackets save bare or with the one escape they need, and read back as the same text', () => {
+    const para = (text: string): object => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const item = (list: string, text: string): object => ({ type: list, content: [{ type: 'listItem', content: [para(text)] }] })
+    const cases: [object, string][] = [
+      [para('[1] und a[i] und [Option]'), '[1] und a[i] und [Option]'],
+      [para('[a](b)'), '[a\\](b)'],
+      [para('a[b](c)'), 'a[b\\](c)'],
+      [para('[a][b] und [c][]'), '[a\\][b] und [c\\][]'],
+      [para('[a]: b'), '\\[a]: b'],
+      [para('Text [^1] kein Verweis'), 'Text \\[^1] kein Verweis'],
+      [item('bulletList', '[ ] kein Task'), '- \\[ ] kein Task'],
+      [item('orderedList', '[ ] a'), '1. \\[ \\] a'],
+      [item('bulletList', '[x]'), '- [x]'],
+      // Followed by another item, a lone checkbox would read as a task.
+      [{ type: 'bulletList', content: [{ type: 'listItem', content: [para('[x]')] }, { type: 'listItem', content: [para('b')] }] }, '- \\[x]\n- b']
+    ]
+    for (const [block, md] of cases) {
+      const doc = { type: 'doc', content: [block] }
+      const ed = new Editor({ extensions: createExtensions() })
+      ed.commands.setContent(doc)
+      const typed = withoutKeptEscapes(ed.getJSON())
+      const saved = ed.getMarkdown().trim()
+      expect(saved).toBe(md)
+      ed.commands.setContent(saved, { contentType: 'markdown' })
+      expect(withoutKeptEscapes(ed.getJSON()), md).toEqual(typed)
+      ed.destroy()
+    }
+  })
+
+  it('an item that starts with a definition loads as a valid document and keeps every character', () => {
+    const counts = (s: string): Map<string, number> => {
+      const m = new Map<string, number>()
+      for (const c of s.replace(/\s/g, '')) m.set(c, (m.get(c) ?? 0) + 1)
+      return m
+    }
+    for (const md of ['- [r]: https://x.ch\n  text', '1. [r]: https://x.ch\n   text', '- [r]: https://x.ch\n  text\n- b', '- [ ] [r]: https://x.ch\n  text']) {
+      let out = md
+      for (let i = 0; i < 3; i++) {
+        const ed = mountEditor(out)
+        expect(() => ed.state.doc.check(), out).not.toThrow()
+        out = ed.getMarkdown()
+        ed.destroy()
+      }
+      const after = counts(out)
+      for (const [c, n] of counts(md)) expect((after.get(c) ?? 0) >= n, `${JSON.stringify(md)} -> ${JSON.stringify(out)} lost ${c}`).toBe(true)
+    }
+  })
+
+  it('typed brackets that match a kept definition label stay text over three saves', () => {
+    const defText = '[r]: https://x.ch\n[Two  Words]: https://y.ch\n[**b**]: https://z.ch'
+    const def = { type: 'rawBlock', attrs: { kind: 'definition' }, content: [{ type: 'text', text: defText }] }
+    const t = (text: string, mark?: string): object => (mark ? { type: 'text', text, marks: [{ type: mark }] } : { type: 'text', text })
+    // [paragraph content, first save of the paragraph]: only the matching pair gets its `[` escaped.
+    const paras: [object[], string][] = [
+      [[t('Siehe [r] hier')], 'Siehe \\[r] hier'],
+      [[t('Siehe [R] hier')], 'Siehe \\[R] hier'],
+      [[t('[r] und [Option]')], '\\[r] und [Option]'],
+      [[t('[r][] und [x][r]')], '\\[r\\][] und [x\\]\\[r]'],
+      [[t('[two words] und [TWO\twords]')], '\\[two words] und \\[TWO\twords]'],
+      [[t('[ r ]')], '\\[ r ]'],
+      // A label spanning marks (`[**b**]`) is caught by the re-parse safety net (all brackets escaped).
+      [[t('a ['), t('b', 'bold'), t('] b')], 'a \\[**b**\\] b']
+    ]
+    for (const [content, first] of paras) {
+      const doc = { type: 'doc', content: [{ type: 'paragraph', content }, def] }
+      const ed = new Editor({ extensions: createExtensions() })
+      ed.commands.setContent(doc)
+      const typed = withoutKeptEscapes(ed.getJSON())
+      let saved = ''
+      for (let i = 0; i < 3; i++) {
+        saved = ed.getMarkdown()
+        if (i === 0) expect(saved.trim()).toBe(first + '\n\n' + defText)
+        ed.commands.setContent(saved, { contentType: 'markdown' })
+        expect(withoutKeptEscapes(ed.getJSON()), saved).toEqual(typed)
+      }
+      expect(saved.trimEnd().endsWith('\n\n' + defText), saved).toBe(true)
+      ed.destroy()
+    }
+  })
+
+  it('a checkbox-like item start before a marked run stays a bullet item over three saves', () => {
+    const t = (text: string, mark?: string): object => (mark ? { type: 'text', text, marks: [{ type: mark }] } : { type: 'text', text })
+    for (const kids of [
+      [t('[ ]'), t(' a', 'bold')],
+      [t('[x]'), t(' done', 'italic')],
+      [t('[ ]'), t(' a', 'code')]
+    ]) {
+      const ed = new Editor({ extensions: createExtensions() })
+      ed.commands.setContent({ type: 'doc', content: [{ type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: kids }] }] }] })
+      const text = ed.getText()
+      for (let i = 0; i < 3; i++) {
+        const md = ed.getMarkdown()
+        ed.commands.setContent(md, { contentType: 'markdown' })
+        expect(ed.getJSON().content?.[0]?.type, md).toBe('bulletList')
+        expect(ed.getText(), md).toBe(text)
+      }
+      ed.destroy()
+    }
+  })
+
+  it('adjacent bullet lists merge into a stable form by the second save', () => {
+    for (const [md, stable] of MERGING_LISTS) {
+      const once = roundTrip(md)
+      const twice = roundTrip(once).trim()
+      expect(twice, `${md} -> ${once}`).toBe(stable)
+      expect(roundTrip(twice).trim()).toBe(stable)
+    }
+  })
+
+  it('a lone checkbox ending a list before another list keeps its text over three saves', () => {
+    const list = (...texts: string[]): object => ({
+      type: 'bulletList',
+      content: texts.map((text) => ({ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }))
+    })
+    const nested = { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a' }] }, list('[x]'), list('c')] }] }
+    // One empty paragraph between the lists writes nothing (they still merge); two write `&nbsp;`.
+    const empty = { type: 'paragraph' }
+    for (const content of [[list('[ ]'), list('c')], [list('a', '[x]'), list('c')], [nested], [list('[x]'), empty, list('c')], [list('[x]'), empty, empty, list('c')]]) {
+      const ed = new Editor({ extensions: createExtensions() })
+      ed.commands.setContent({ type: 'doc', content })
+      const text = ed.getText().replace(/\s+/g, '')
+      for (let i = 0; i < 3; i++) {
+        const md = ed.getMarkdown()
+        ed.commands.setContent(md, { contentType: 'markdown' })
+        expect(JSON.stringify(ed.getJSON()), md).not.toContain('task')
+        expect(ed.getText().replace(/\s+/g, ''), md).toBe(text)
+      }
+      ed.destroy()
+    }
+  })
+
+  it('bracket layouts never lose a character over three saves', () => {
+    const counts = (s: string): Map<string, number> => {
+      const m = new Map<string, number>()
+      // `*` / `+` bullets are written `-` (accepted normalisation).
+      for (const c of s.replace(/^(\s*)[*+] /gm, '$1- ').replace(/[\s\\]/g, '')) m.set(c, (m.get(c) ?? 0) + 1)
+      return m
+    }
+    const layouts = [
+      ...BRACKET_CASES.map(([, md]) => md),
+      'Text [a]\n\nmehr [b] [c]',
+      '[a]: b\n\nText [a]',
+      '[r]: https://x.ch',
+      'a\n\n[1]: https://x.ch "T"\n[2]: https://y.ch',
+      '- a\n\n  [r]: https://x.ch',
+      'Quelle [1]\n\n[1]: https://x.ch',
+      '[r]: https://x.ch\n[R]: https://y.ch\n\n[r] und [R]',
+      '- [r]: https://x.ch\n- b',
+      '> a\n>\n> [r]: https://x.ch\n\n[r]',
+      '[r]: https://x.ch\nText',
+      '[^1]: x\n[r]: https://x.ch',
+      '- [ ] [ ] a',
+      '- [x] [x] b',
+      '- a\n  - [ ] b [c]',
+      '> [a] und [b](c)',
+      '[a][] und [b][c]',
+      'Text\n[a]: b',
+      '- \\[x] a\n  [b]: c',
+      '**[a]**: b',
+      '\\[*a*]: b',
+      '[`a`](b)',
+      '[a]\\\nb',
+      '1. a [b]\n2. [ ] c',
+      '- [x]\n\n* c',
+      '* a\n* [ ]\n\n- c',
+      '- a\n  - [x]\n\n  * c',
+      '- a\n  - [x]\n\n* c',
+      '- [ ]\n\n1. c',
+      '- [x]\n\nText\n\n* c',
+      '- a\n  - [x]\n\n- b',
+      '- a\n\n  - [x]\n- b'
+    ]
+    for (const md of layouts) {
+      let out = md
+      for (let i = 0; i < 3; i++) out = roundTrip(out)
+      const after = counts(out)
+      for (const [c, n] of counts(md)) expect((after.get(c) ?? 0) >= n, `${JSON.stringify(md)} -> ${JSON.stringify(out)} lost ${c}`).toBe(true)
+    }
+  }, 30_000) // many documents, three saves each
+
   it('ordered lists never lose a character over three saves', () => {
     // Escapes and the numbering may change, `~~~` fences become ````` (stock); every other character stays.
     const counts = (s: string): Map<string, number> => {
@@ -426,15 +701,19 @@ describe('Markdown Round-Trip', () => {
       return m
     }
     const layouts = [
-      ...[...Object.values(CASES), ...Object.values(NORMALISED).map(([md]) => md)].filter((md) => /^ *\d+[.)] /m.test(md)),
+      // Setext → ATX turns underline characters into `#`: those inputs are counted against their
+      // ATX form in the heading and rule test below.
+      ...[...Object.values(CASES), ...Object.entries(NORMALISED).filter(([name]) => !/Setext/.test(name)).map(([, [md]]) => md)].filter((md) => /^ *\d+[.)] /m.test(md)),
       '1. a\n   ```\n   x\n   ```\n2. b',
       '1. ~~~\n   x\n   ~~~',
       '1. - a\n   - b',
       '1. 2. x',
       '1. <div>x</div>',
       '1. ***',
-      // Not '1. a\n\n   ---': the item drops the blank line, `---` then reads as a setext
-      // underline. Same with the stock ordered tokenizer and with bullets (pre-existing).
+      // A rule after item text keeps its blank line, so it never turns into a setext underline.
+      '1. a\n\n   ---',
+      '1. a\n   - b\n\n     ---',
+      '1. # H\n2. ## I\n   text',
       '1. [x] a\n   b\n2. c',
       '1. # H\n   text',
       '1. a\n\n\n2. b'
@@ -447,6 +726,66 @@ describe('Markdown Round-Trip', () => {
       for (const [c, n] of counts(md)) expect((after.get(c) ?? 0) >= n, `${JSON.stringify(md)} -> ${JSON.stringify(out)} lost ${c}`).toBe(true)
     }
   }, 30_000) // many documents, three saves each
+
+  it('list items with headings and rules never lose a character over three saves', () => {
+    // `*` / `+` bullets are written `-`, `***` rules `---` (stock); escapes may change.
+    const counts = (s: string): Map<string, number> => {
+      const m = new Map<string, number>()
+      for (const c of s.replace(/^(\s*)[*+] /gm, '$1- ').replace(/\*\*\*/g, '---').replace(/[\s\\]/g, '')) m.set(c, (m.get(c) ?? 0) + 1)
+      return m
+    }
+    // [input, the same document with a setext underline written as ATX (accepted normalisation)].
+    const layouts: [string, string][] = [
+      // An accepted normalisation is the base of its input (`- ---` is a thematic break).
+      ...[...Object.values(CASES).map((md): [string, string] => [md, md]), ...Object.values(NORMALISED)].filter(
+        ([md]) => /^ *(?:[-*+]|\d+[.)]) /m.test(md) && /#|---|===/.test(md)
+      ),
+      ['- a\n  ---', '- ## a'],
+      ['- a\n  ===', '- # a'],
+      ['1. a\n   ---', '1. ## a'],
+      ['- a\n  - b\n    ---', '- a\n  - ## b'],
+      ['- a\n\n  b\n  ---', '- a\n\n  ## b'],
+      ['- a\n  ***', '- a\n  ***'],
+      ['- a\n\n  b\n\n  ---', '- a\n\n  b\n\n  ---'],
+      ['- # H\n\n  ---', '- # H\n\n  ---'],
+      ['- a\n  - # b\n  - c', '- a\n  - # b\n  - c'],
+      ['- ## H\n  text\n- ### I', '- ## H\n  text\n- ### I'],
+      ['- [ ] a\n\n  ---', '- [ ] a\n\n  ---']
+    ]
+    expect(layouts.length).toBeGreaterThan(15)
+    for (const [md, base] of layouts) {
+      let out = md
+      for (let i = 0; i < 3; i++) out = roundTrip(out)
+      const after = counts(out)
+      for (const [c, n] of counts(base)) expect((after.get(c) ?? 0) >= n, `${JSON.stringify(md)} -> ${JSON.stringify(out)} lost ${c}`).toBe(true)
+    }
+  }, 30_000) // many documents, three saves each
+
+  it('a multi-line setext heading in an item keeps the item and its list together', () => {
+    const load = (md: string): unknown => {
+      const ed = new Editor({ extensions: createExtensions() })
+      ed.commands.setContent(md, { contentType: 'markdown' })
+      const json = ed.getJSON()
+      ed.destroy()
+      return json
+    }
+    const lists = (json: unknown): string[] => ((json as Json).content ?? []).map((n) => n.type ?? '').filter((t) => /List$/.test(t))
+    for (const [md, items] of [
+      ['- a\n  b\n  ---', 1],
+      ['- x\n- a\n  b\n  ---\n- c', 3],
+      ['1. a\n   b\n   ---', 1],
+      ['- x\n- a\n  b\n  ===\n- c', 3],
+      ['1. x\n2. a\n   b\n   ---\n3. c', 3]
+    ] as const) {
+      const two = roundTrip(roundTrip(md))
+      const three = roundTrip(two)
+      expect(load(three), md).toEqual(load(two))
+      const json = load(three) as Json
+      expect(lists(json), md).toHaveLength(1)
+      expect(json.content![0].content, md).toHaveLength(items)
+      expect(three, md).toContain('a b')
+    }
+  })
 
   it('list items with formulas and fences stay the same over three saves', () => {
     const lists = [...Object.entries(CASES), ...Object.entries(NORMALISED).map(([k, [md]]) => [k, md] as const)]
@@ -490,7 +829,7 @@ describe('Markdown Round-Trip', () => {
   // Reference: the same extensions with StarterKit's own Document instead of TightDocument.
   const stockEditor = (): Editor => {
     const exts = createExtensions().filter((e) => e.name !== 'doc' && e.name !== 'starterKit')
-    return new Editor({ extensions: [StarterKit.configure({ underline: false, link: false, strike: false, blockquote: false, orderedList: false }), ...exts] })
+    return new Editor({ extensions: [StarterKit.configure({ underline: false, link: false, strike: false, blockquote: false, orderedList: false, listItem: false }), ...exts] })
   }
   const save = (ed: Editor, content: string | object): string => {
     if (typeof content === 'string') ed.commands.setContent(content, { contentType: 'markdown' })
@@ -503,7 +842,8 @@ describe('Markdown Round-Trip', () => {
   it('saves HTML-free, footnote-free documents exactly like the stock StarterKit document', () => {
     // Footnote groups may join tightly after a heading or fence, which the stock document cannot.
     // Block formulas may join tightly with a paragraph or heading, which the stock document cannot either.
-    const plain = Object.values(CASES).filter((md) => !md.includes('<') && !md.includes('[^') && !/(^|\n)\$\$\n/.test(md))
+    // Link definitions may join tightly after a heading, which the stock document cannot.
+    const plain = Object.values(CASES).filter((md) => !md.includes('<') && !md.includes('[^') && !/(^|\n)\$\$\n/.test(md) && !/^#.*\n\[/m.test(md))
     for (const md of [...plain, plain.join('\n\n'), 'a\n\n&nbsp;\n\n&nbsp;\n\nb']) {
       expect(save(new Editor({ extensions: createExtensions() }), md)).toBe(save(stockEditor(), md))
     }
@@ -588,6 +928,10 @@ describe('Text escaping on save', () => {
     '![x](y) [x]: y',
     'Text\n[x]: y',
     '~ ~~ [ ] < & = == > | a|b',
+    '[ ] a',
+    '[x] b [a]: c',
+    '[a] [b] [a][] ![x] [^',
+    '[a]: b\n[c]: d',
     '10) zehn\n10. zehn',
     'a\n> b\n# c\n```\n~~~',
     'Mitarbeiter*innen',
@@ -694,10 +1038,140 @@ describe('Text escaping on save', () => {
     ed.destroy()
   })
 
+  it('escapes all brackets of a block when the bare form re-parses differently', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent('Text [1] hier\n\nUnd [2]', { contentType: 'markdown' })
+    const manager = ed.markdown as unknown as { parse: (md: string) => unknown }
+    const parse = manager.parse.bind(manager)
+    let calls = 0
+    // Only the first block's bare render reads back differently (a link appears).
+    manager.parse = (md: string) => {
+      calls++
+      const text = { type: 'text', text: 'x', ...(md.includes('Text [') ? { marks: [{ type: 'link', attrs: { href: 'a' } }] } : {}) }
+      return { type: 'doc', content: [{ type: 'paragraph', content: [text] }] }
+    }
+    expect(ed.getMarkdown().trim()).toBe('Text \\[1\\] hier\n\nUnd [2]')
+    expect(calls).toBe(4)
+    manager.parse = parse
+    ed.destroy()
+  })
+
+  it('re-parses an item start in its list, so container forms are caught', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent('- Text [1]\n- b', { contentType: 'markdown' })
+    const manager = ed.markdown as unknown as { parse: (md: string) => unknown }
+    const parse = manager.parse.bind(manager)
+    // Only the list render (`- Text [1]`, not the paragraph alone) reads back differently.
+    manager.parse = (md: string) => {
+      const type = md.includes('- Text [1]') ? 'taskList' : 'bulletList'
+      return { type: 'doc', content: [{ type, content: [] }] }
+    }
+    expect(ed.getMarkdown().trim()).toBe('- Text \\[1\\]\n- b')
+    manager.parse = parse
+    ed.destroy()
+  })
+
+  it('re-parses a last item with the first item of a list right after its own', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent('- Text [1]\n\n* b', { contentType: 'markdown' })
+    const manager = ed.markdown as unknown as { parse: (md: string) => unknown }
+    const parse = manager.parse.bind(manager)
+    // Only a render that also holds the next list (they merge) reads back differently.
+    manager.parse = (md: string) => {
+      const type = md.includes('Text [1]') && md.includes('\n\n- b') ? 'taskList' : 'bulletList'
+      return { type: 'doc', content: [{ type, content: [] }] }
+    }
+    expect(ed.getMarkdown().trim()).toBe('- Text \\[1\\]\n\n- b')
+    manager.parse = parse
+    ed.destroy()
+  })
+
+  it('keeps all bracket escapes and still saves when the bracket re-parse throws', () => {
+    const ed = new Editor({ extensions: createExtensions() })
+    ed.commands.setContent('Text [1] hier', { contentType: 'markdown' })
+    const manager = ed.markdown as unknown as { parse: () => never }
+    manager.parse = () => {
+      throw new Error('parse failed')
+    }
+    expect(ed.getMarkdown().trim()).toBe('Text \\[1\\] hier')
+    ed.destroy()
+  })
+
   it('drops escapes that are not needed, keeps the ones that are', () => {
     expect(roundTrip('\\~\\~x\\~\\~').trim()).toBe('\\~\\~x\\~\\~')
     expect(roundTrip('\\*nicht fett\\*').trim()).toBe('\\*nicht fett\\*')
-    expect(roundTrip('\\[\\[Notiz\\]\\]').trim()).toBe('[[Notiz]]')
+    // Bracket escapes from the file are kept as written (spec decision 1).
+    expect(roundTrip('\\[\\[Notiz\\]\\]').trim()).toBe('\\[\\[Notiz\\]\\]')
+  })
+})
+
+describe('Listen mit Überschrift im Editor', () => {
+  let editor: Editor | null = null
+  afterEach(() => {
+    editor?.destroy()
+    editor = null
+  })
+  const key = (ed: Editor, k: string): void => {
+    ed.view.someProp('handleKeyDown', (f) => f(ed.view, new KeyboardEvent('keydown', { key: k })))
+  }
+
+  it('the heading in an item is editable, Enter and Backspace at the empty first line do not throw', () => {
+    const ed = (editor = mountEditor('- # H\n- b'))
+    const item = ed.state.doc.firstChild!.firstChild!
+    expect(item.type.name).toBe('listItem')
+    expect(item.childCount).toBe(2)
+    expect(item.child(1).type.name).toBe('heading')
+    // Type at the end of the heading: list (1) + item (1) + empty paragraph (2) + heading start (1) + "H".
+    const end = 1 + 1 + 2 + 1 + 1
+    ed.commands.setTextSelection(end)
+    ed.commands.insertContent('i')
+    expect(ed.getMarkdown().trim()).toBe('- # Hi\n- b')
+    // Into the empty first paragraph: Enter and Backspace there must not throw.
+    ed.commands.setTextSelection(3)
+    expect(ed.state.selection.$from.parent.type.name).toBe('paragraph')
+    expect(() => key(ed, 'Enter')).not.toThrow()
+    expect(() => key(ed, 'Backspace')).not.toThrow()
+    // Whatever the commands did, the text survives and saves read back the same.
+    const md = ed.getMarkdown()
+    expect(md).toContain('Hi')
+    expect(md).toContain('b')
+    expect(roundTrip(md)).toBe(roundTrip(roundTrip(md)))
+  })
+
+  for (const md of ['- # H', '1. # H', '- a\n- # H\n- b']) {
+    it(`Enter at the heading start adds an empty item above, the heading stays in its item (${JSON.stringify(md)})`, () => {
+      const ed = (editor = mountEditor(md))
+      let at = -1
+      ed.state.doc.descendants((n, pos) => {
+        if (at < 0 && n.type.name === 'heading') at = pos + 1
+      })
+      ed.commands.setTextSelection(at)
+      key(ed, 'Enter')
+      const list = ed.state.doc.firstChild!
+      const items = md.split('\n').length + 1
+      expect(list.childCount).toBe(items)
+      const heading = list.child(md.startsWith('- a') ? 2 : 1)
+      expect(heading.child(1).type.name).toBe('heading')
+      expect(ed.state.selection.$from.parent.type.name).toBe('heading')
+      // Save, reload: the same structure, and the next save is the same text.
+      const saved = ed.getMarkdown()
+      const again = mountEditor(saved)
+      try {
+        expect(again.getJSON()).toEqual(ed.getJSON())
+        expect(again.getMarkdown()).toBe(saved)
+      } finally {
+        again.destroy()
+      }
+    })
+  }
+
+  it('several empty paragraphs before a heading in an item save like one', () => {
+    const ed = (editor = mountEditor('- # H'))
+    // Enter in the empty first paragraph (stock split) puts a second empty paragraph before the heading.
+    ed.commands.insertContentAt(2, { type: 'paragraph' })
+    expect(ed.state.doc.firstChild!.firstChild!.childCount).toBe(3)
+    const saved = ed.getMarkdown()
+    expect(saved.trim()).toBe('- # H')
   })
 })
 

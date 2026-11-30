@@ -1,12 +1,55 @@
 // Pure text escaping on save: escape only where bare text would read back as markup.
 import { describe, expect, it } from 'vitest'
-import { escapeMarkdownText, planDollars, starCandidates, type DollarUnit } from '../src/renderer/src/editor/syntax/escape'
+import { escapeMarkdownText, planDollars, starCandidates, UNKNOWN, type DollarUnit } from '../src/renderer/src/editor/syntax/escape'
 
 describe('escapeMarkdownText', () => {
   it('note link brackets stay', () => expect(escapeMarkdownText('Siehe [[Projekt Alpha]].')).toBe('Siehe [[Projekt Alpha]].'))
   it('single tilde stays', () => expect(escapeMarkdownText('H~2~O ~5')).toBe('H~2~O ~5'))
   it('double tilde is escaped', () => expect(escapeMarkdownText('a~~b')).toBe('a\\~\\~b'))
-  it('lone bracket is still escaped', () => expect(escapeMarkdownText('[x]')).toBe('\\[x\\]'))
+  // Spec decision 1: brackets stay bare unless a link could form.
+  it('lone brackets stay', () => expect(escapeMarkdownText('[a]')).toBe('[a]'))
+  it('] before ( is escaped', () => expect(escapeMarkdownText('[a](b)')).toBe('[a\\](b)'))
+  it('] before [ is escaped', () => expect(escapeMarkdownText('[a][b]')).toBe('[a\\][b]'))
+  it('] before unknown output is escaped', () => expect(escapeMarkdownText('[a]', { nextChar: UNKNOWN, hasNext: true })).toBe('[a\\]'))
+  it('] before known plain output stays', () => expect(escapeMarkdownText('[a]', { nextChar: '*', hasNext: true })).toBe('[a]'))
+  it('] with no [ before it in the block stays', () => {
+    expect(escapeMarkdownText('b](c)', { bracketBefore: false, lineStart: false })).toBe('b](c)')
+    expect(escapeMarkdownText('b](c)', { lineStart: false })).toBe('b\\](c)')
+    expect(escapeMarkdownText('[b](c)', { bracketBefore: false })).toBe('[b\\](c)')
+  })
+  it('] before a footnote reference stays', () => {
+    expect(escapeMarkdownText('[a]', { hasNext: true, nextChar: '[', nextFootnote: true })).toBe('[a]')
+    expect(escapeMarkdownText('[a]', { hasNext: true, nextChar: '[' })).toBe('[a\\]')
+    expect(escapeMarkdownText('[a][^2]')).toBe('[a]\\[^2]')
+  })
+  it('a checkbox before a marked run is escaped (its space moves out of the mark)', () =>
+    expect(escapeMarkdownText('[ ]', { inBulletItem: true, hasNext: true, nextChar: '*' })).toBe('\\[ ]'))
+  it('a lone checkbox is escaped only when another item follows', () => {
+    expect(escapeMarkdownText('[x]', { inBulletItem: true, itemFollowed: false })).toBe('[x]')
+    expect(escapeMarkdownText('[x]', { inBulletItem: true, itemFollowed: true })).toBe('\\[x]')
+    expect(escapeMarkdownText('[x] a', { inBulletItem: true, itemFollowed: false })).toBe('\\[x] a')
+  })
+  it('[ before ^ is escaped', () => expect(escapeMarkdownText('[^1]')).toBe('\\[^1]'))
+  it('a definition-like line start is escaped', () => {
+    expect(escapeMarkdownText('[a]: b')).toBe('\\[a]: b')
+    expect(escapeMarkdownText('x\n[a]: b')).toBe('x\n\\[a]: b')
+  })
+  it('a definition-like text mid-line stays', () => expect(escapeMarkdownText('x [a]: b')).toBe('x [a]: b'))
+  it('a definition-like text off the line start stays', () => expect(escapeMarkdownText('[a]: b', { lineStart: false })).toBe('[a]: b'))
+  it('a checkbox at a bullet item start is escaped', () => {
+    expect(escapeMarkdownText('[ ] a', { inBulletItem: true })).toBe('\\[ ] a')
+    expect(escapeMarkdownText('[x] a', { inBulletItem: true, inList: true })).toBe('\\[x] a')
+    expect(escapeMarkdownText('[X]', { inBulletItem: true })).toBe('\\[X]')
+  })
+  it('a checkbox in any other paragraph stays', () => {
+    expect(escapeMarkdownText('[ ] a', { inList: true })).toBe('[ ] a')
+    expect(escapeMarkdownText('[ ] a')).toBe('[ ] a')
+    expect(escapeMarkdownText('x\n[ ] a', { inBulletItem: true })).toBe('x\n[ ] a')
+    expect(escapeMarkdownText('[ ]a', { inBulletItem: true })).toBe('[ ]a')
+  })
+  it('an ordered item checkbox keeps both escapes', () => expect(escapeMarkdownText('[x] a', { inOrderedItem: true, inList: true })).toBe('\\[x\\] a'))
+  it('every bracket is escaped in fallback mode', () => expect(escapeMarkdownText('[a] [[b]]', { allBrackets: true })).toBe('\\[a\\] [[b]]'))
+  it('brackets in link text stay escaped', () => expect(escapeMarkdownText('[a]', { inLink: true })).toBe('\\[a\\]'))
   // Fix round 1 ruling: a single intraword `*` cannot form emphasis and stays (Gendersternchen).
   it('stars that can pair are still escaped', () => expect(escapeMarkdownText('a*b*c')).toBe('a\\*b\\*c'))
   it('a single intraword star stays', () => expect(escapeMarkdownText('Mitarbeiter*innen')).toBe('Mitarbeiter*innen'))
@@ -14,7 +57,8 @@ describe('escapeMarkdownText', () => {
 
   // Preflight M8: a pair that would form a link or a footnote reference stays escaped.
   it('pair followed by ( stays escaped', () => expect(escapeMarkdownText('[[a]](b)')).toBe('\\[\\[a\\]\\](b)'))
-  it('pair followed by [ stays escaped', () => expect(escapeMarkdownText('[[a]][b]')).toBe('\\[\\[a\\]\\]\\[b\\]'))
+  // The `[b]` after it cannot form a link on its own (no definitions in saved files).
+  it('pair followed by [ stays escaped', () => expect(escapeMarkdownText('[[a]][b]')).toBe('\\[\\[a\\]\\][b]'))
   it('pair with ^ stays escaped', () => expect(escapeMarkdownText('[[^1]]')).toBe('\\[\\[^1\\]\\]'))
   it('pair inside link text stays escaped', () => expect(escapeMarkdownText('[[a]]', { inLink: true })).toBe('\\[\\[a\\]\\]'))
   it('pair before other output stays escaped', () => expect(escapeMarkdownText('[[a]]', { hasNext: true })).toBe('\\[\\[a\\]\\]'))

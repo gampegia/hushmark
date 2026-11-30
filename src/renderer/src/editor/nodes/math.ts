@@ -162,10 +162,11 @@ export const MathBlock = BlockMath.extend({
   }
 })
 
-// Escapes kept as written. `\$` stays `\$` (a price or `\$x\$` stays text); a lone `\(` or `\)`
-// keeps its backslash. A TeX span `\( … \)` or `\[ … \]` is kept verbatim as source text
-// (`\,` inside would otherwise lose its backslash); it only becomes a formula on paste (Task 8).
-const KEPT = /^\\[$()]/
+// Escapes kept as written. `\$` stays `\$` (a price or `\$x\$` stays text); a lone `\(`, `\)`,
+// `\[` or `\]` keeps its backslash (`\[1\]` stays as the file has it). A TeX span `\( … \)` or
+// `\[ … \]` is kept verbatim as source text (`\,` inside would otherwise lose its backslash); it
+// only becomes a formula on paste (Task 8).
+const KEPT = /^\\[$()[\]]/
 
 /** Length of a TeX span `\( … \)` / `\[ … \]` at the start of `src`, or 0. */
 function texSpan(src: string, tokens: MarkdownToken[]): number {
@@ -184,7 +185,7 @@ function texSpan(src: string, tokens: MarkdownToken[]): number {
   return close + 2
 }
 
-/** `\$`, `\(`, `\)` in a file: shown without the backslash, saved with it again. */
+/** `\$`, `\(`, `\)`, `\[`, `\]` in a file: shown without the backslash, saved with it again. */
 export const KeptEscape = Mark.create({
   name: 'keptEscape',
   inclusive: false,
@@ -200,7 +201,7 @@ export const KeptEscape = Mark.create({
   markdownTokenizer: {
     name: 'keptEscape',
     level: 'inline',
-    start: (src: string) => src.search(/\\[$()[]/),
+    start: (src: string) => src.search(/\\[$()[\]]/),
     tokenize: (src: string, tokens: MarkdownToken[]) => {
       const span = texSpan(src, tokens)
       if (span) return { type: 'keptEscape', raw: src.slice(0, span), text: src.slice(0, span), tex: true }

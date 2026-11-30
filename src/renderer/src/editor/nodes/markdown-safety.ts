@@ -3,6 +3,7 @@ import type { AnyExtension, Editor, JSONContent, MarkdownToken } from '@tiptap/c
 import Strike from '@tiptap/extension-strike'
 import { escapeMarkdownText, planDollars, starCandidates, UNKNOWN, type DollarPlan, type DollarUnit, type EscapeContext } from '../syntax/escape'
 import { scanInlineMath } from '../syntax/math-scan'
+import { CLOSED_BLOCKS, definitionLabels } from './raw-html'
 
 type MarkdownLexer = { inlineTokens: (src: string) => MarkdownToken[] }
 
@@ -37,15 +38,19 @@ interface ManagerInternals {
   parse: (markdown: string) => JSONContent
 }
 
-/** Inline content of a parsed document as one string: text with its marks, nodes, all with attrs. */
-function inlineSignature(doc: JSONContent): string {
+/** Inline content of a parsed document as one string: text with its marks (except `ignore`), nodes, all with attrs. */
+function inlineSignature(doc: JSONContent, ignore?: ReadonlySet<string>): string {
   const parts: string[] = []
   let last = ''
   const attrs = (a: Record<string, unknown> | undefined): string =>
     JSON.stringify(Object.entries(a ?? {}).sort(([x], [y]) => (x < y ? -1 : 1)))
   const walk = (n: JSONContent): void => {
     if (n.type === 'text') {
-      const marks = ((n.marks ?? []) as MarkJSON[]).map((m) => m.type + attrs(m.attrs)).sort().join(',')
+      const marks = ((n.marks ?? []) as MarkJSON[])
+        .filter((m) => !ignore?.has(m.type))
+        .map((m) => m.type + attrs(m.attrs))
+        .sort()
+        .join(',')
       if (marks === last && parts.length) parts[parts.length - 1] += n.text ?? ''
       else parts.push(`${marks}|${n.text ?? ''}`)
       last = marks
@@ -73,7 +78,8 @@ const DELIMS: Record<string, [string, string, string, string]> = {
 const MATH_SOURCE = 'mathSource'
 const TRANSPARENT = new Set(['footnoteLiteral', 'rawHtmlInline', 'keptEscape', 'texSource', MATH_SOURCE])
 // Characters a keptEscape mark writes with their backslash.
-const KEPT_CHARS = /[$()]/g
+const KEPT_CHARS = /[$()[\]]/g
+const KEPT_ONLY: ReadonlySet<string> = new Set(['keptEscape'])
 // First and last output character of inline nodes.
 const NODE_EDGES: Record<string, [string, string]> = { hardBreak: [' ', '\n'], footnoteRef: ['[', ']'], image: ['!', ')'], inlineMath: ['$', '$'] }
 const EMPHASIS = new Set(['bold', 'italic'])
@@ -125,6 +131,8 @@ function charAfter(kids: JSONContent[], i: number): string | undefined {
   if (!next) return undefined
   const opens = nextTypes.filter((t) => !own.includes(t))
   if (opens.length) return pick(delims(opens, 0, next))
+  // A kept escape is written with its backslash first (`\[`, `\$` …).
+  if (next.type === 'text' && ((next.marks ?? []) as MarkJSON[]).some((m) => m.type === 'keptEscape') && /^[$()[\]]/.test(next.text ?? '')) return '\\'
   if (next.type === 'text') return (next.text ?? '')[0] ?? UNKNOWN
   return NODE_EDGES[next.type ?? '']?.[0] ?? UNKNOWN
 }
@@ -220,6 +228,60 @@ function dollarsOf(node: JSONContent, parent: JSONContent | undefined): Readonly
   return unit === undefined ? undefined : entry!.plan.escapes[unit]
 }
 
+const LISTS = new Set(['bulletList', 'orderedList', 'taskList'])
+
+const isEmptyParagraph = (n: JSONContent | undefined): boolean => n?.type === 'paragraph' && !n.content?.length
+
+/**
+ * A heading never writes a raw newline: a multi-line setext heading (`a` / `b` / `---`) would
+ * save as `## a` and a line `b` that no longer belongs to it (in an item: it leaves the list).
+ * Its lines are joined with one space (spec decision 8).
+ */
+function oneLineHeadings(node: JSONContent): JSONContent {
+  const kids = node.content
+  if (!kids) return node
+  const out = kids.map((kid): JSONContent => {
+    if (node.type === 'heading' && kid.type === 'text' && kid.text?.includes('\n')) return { ...kid, text: kid.text.replace(/[ \t]*\n[ \t]*/g, ' ') }
+    return oneLineHeadings(kid)
+  })
+  return out.every((k, i) => k === kids[i]) ? node : { ...node, content: out }
+}
+
+/**
+ * The list right after `list` in its container, if the two sit next to each other in the output.
+ * One empty paragraph between them writes nothing (two or more write `&nbsp;` and separate them).
+ */
+function listAfter(list: JSONContent): JSONContent | undefined {
+  const sibs = parents.get(list)?.content ?? []
+  let k = sibs.indexOf(list) + 1
+  if (isEmptyParagraph(sibs[k]) && !isEmptyParagraph(sibs[k + 1])) k++
+  const next = sibs[k]
+  return next && LISTS.has(next.type ?? '') ? next : undefined
+}
+
+/**
+ * Whether another item may follow `item` once the file is read back: a next item in its own list,
+ * or a list right after it (adjacent bullet lists merge on save, all are written `-`). Walks up
+ * while the item ends its list and the list ends the last item of an outer list; there only an
+ * adjacent list counts (a nested last item does not merge with the outer list's next item).
+ * Unknown structure counts as followed.
+ */
+function itemFollowed(item: JSONContent): boolean {
+  for (let cur = item, own = true; ; own = false) {
+    const list = parents.get(cur)
+    const items = list?.content ?? []
+    const at = items.indexOf(cur)
+    if (!list || at < 0) return true
+    if (at < items.length - 1) return own
+    if (listAfter(list)) return true
+    const container = parents.get(list)
+    const sibs = container?.content ?? []
+    if (!container || sibs.indexOf(list) < 0) return true
+    if (sibs.indexOf(list) < sibs.length - 1 || !LIST_ITEMS.has(container.type ?? '')) return false
+    cur = container
+  }
+}
+
 /** Context of a text node inside its block, read from the JSON tree being saved. */
 function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JSONContent | undefined, code: Set<string>): EscapeContext {
   const kids = parent?.content ?? []
@@ -227,9 +289,13 @@ function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JS
   const type = parent?.type
   const block = type === 'paragraph' ? (CELLS.has(grand?.type ?? '') ? 'cell' : 'paragraph') : type === 'heading' ? 'heading' : 'other'
   const inLink = markTypes(node).includes('link')
+  // The paragraph starts a stock list item: its first line could read as a checkbox.
+  const listType = grand?.type === 'listItem' && grand.content?.[0] === parent ? parents.get(grand)?.type : undefined
+  const inBulletItem = block === 'paragraph' && listType === 'bulletList'
+  const inOrderedItem = block === 'paragraph' && listType === 'orderedList'
   // Unknown position: assume the worst (line start, more output after, partners everywhere).
   if (i < 0) {
-    return { block, inLink, inList: true, lineStart: true, firstLine: true, hasNext: true, starBefore: true, starAfter: true, underBefore: true, underAfter: true, highlightAfter: true }
+    return { block, inLink, inList: true, inBulletItem: true, lineStart: true, firstLine: true, hasNext: true, starBefore: true, starAfter: true, underBefore: true, underAfter: true, highlightAfter: true }
   }
   const prevChar = charBefore(kids, i)
   const nextChar = charAfter(kids, i)
@@ -244,6 +310,16 @@ function contextOf(node: JSONContent, parent: JSONContent | undefined, grand: JS
     block,
     inLink,
     inList: LIST_ITEMS.has(grand?.type ?? ''),
+    inBulletItem,
+    inOrderedItem,
+    itemFollowed: inBulletItem ? itemFollowed(grand!) : undefined,
+    // The reference itself comes next, not a mark delimiter (a link's `[`) in front of it.
+    nextFootnote:
+      nextChar === '[' &&
+      markTypes(kids[i + 1]).join() === markTypes(node).join() &&
+      (kids[i + 1]?.type === 'footnoteRef' || ((kids[i + 1]?.marks ?? []) as MarkJSON[]).some((m) => m.type === 'footnoteLiteral')),
+    // Kept escapes (`\[`) and code never open a link; other text and unknown nodes might.
+    bracketBefore: before.some((n) => (n.type === 'text' ? !((n.marks ?? []) as MarkJSON[]).some((m) => m.type === 'keptEscape') && plainText(n).includes('[') : !NODE_EDGES[n.type ?? ''])),
     lineStart: prevChar === undefined || prevChar === '\n',
     firstLine: !before.some((n) => n.type === 'hardBreak' || (n.text ?? '').includes('\n')),
     hasNext: nextChar !== undefined,
@@ -270,6 +346,10 @@ function leadingMathItems(node: JSONContent, render: (blocks: JSONContent[]) => 
   // Indent of an item's continuation lines: the marker width (`- ` 2, `1. ` 3, `10. ` 4).
   const start = Number(node.attrs?.start ?? 1)
   let out = kids.map((kid, i) => leadingMathItems(kid, render, node.type === 'orderedList' ? String(start + i).length + 2 : 2))
+  // Several empty paragraphs before a block (Enter at a heading's start in the editor) save like
+  // one: the extra ones would write a blank line after the marker and the block would leave the item.
+  const empties = node.type === 'listItem' ? out.findIndex((k) => !isEmptyParagraph(k)) : -1
+  if (empties > 1 && out[empties].type !== 'paragraph') out = out.slice(empties - 1)
   const [first, second] = out
   if (node.type === 'listItem' && first?.type === 'paragraph' && !first.content?.length && second && second.type !== 'paragraph') {
     const pad = (lines: string[]): string => lines.map((line, i) => (i && line ? ' '.repeat(width) + line : line)).join('\n')
@@ -285,6 +365,13 @@ function leadingMathItems(node: JSONContent, render: (blocks: JSONContent[]) => 
     } else if (second.type === 'horizontalRule') {
       // `- ---` reads as one thematic break (the item would be lost); `- ***` stays an item.
       raw = '***'
+    } else if (second.type === 'heading') {
+      // A heading that starts an item (`- ## H`, see list-item.ts); an empty one keeps its marker
+      // (`- #`). Item text right under it stays right under it, escaped as a paragraph of its own.
+      const head = second.content?.length ? render([second]) : '#'.repeat(Number(second.attrs?.level ?? 1))
+      const text = out[2]?.type === 'paragraph' && out[2].content?.length ? render([out[2]]) : undefined
+      raw = pad(text === undefined ? [head] : [head, ...text.split('\n')])
+      used = text === undefined ? 2 : 3
     } else {
       // Any other block: its own Markdown, continuation lines indented by the marker width.
       // Blank lines stay blank (no whitespace-only line inside a raw HTML block).
@@ -296,6 +383,19 @@ function leadingMathItems(node: JSONContent, render: (blocks: JSONContent[]) => 
       raw = pad((used === 3 ? both : alone).split('\n'))
     }
     out = [{ type: 'paragraph', content: [{ type: 'text', text: raw, marks: [{ type: 'rawHtmlInline' }] }] }, ...out.slice(used)]
+  }
+  // The stock item writes its blocks tight, so a rule right under item text (`- a` / `  ---`)
+  // would read back as a setext underline (the rule is lost). Written as a paragraph, it gets
+  // the blank line the item puts before paragraphs (`- a` / `` / `  ---`).
+  const ruleAfterText = (k: JSONContent, i: number, all: JSONContent[]): boolean =>
+    k.type === 'horizontalRule' && all[i - 1]?.type === 'paragraph' && !!all[i - 1].content?.length
+  // Same for link reference definitions: written tight under item text or a nested list, they
+  // would read back as a lazy continuation line (the definition turns into text).
+  const defAfterOpen = (k: JSONContent, i: number, all: JSONContent[]): boolean =>
+    k.type === 'rawBlock' && k.attrs?.kind === 'definition' && i > 0 && !CLOSED_BLOCKS.has(all[i - 1].type ?? '')
+  const asText = (text: string): JSONContent => ({ type: 'paragraph', content: [{ type: 'text', text, marks: [{ type: 'rawHtmlInline' }] }] })
+  if (LIST_ITEMS.has(node.type ?? '') && out.some((k, i, all) => ruleAfterText(k, i, all) || defAfterOpen(k, i, all))) {
+    out = out.map((k, i, all) => (ruleAfterText(k, i, all) ? asText('---') : defAfterOpen(k, i, all) ? asText(render([k])) : k))
   }
   return out.every((k, i) => k === kids[i]) && out.length === kids.length ? node : { ...node, content: out }
 }
@@ -432,10 +532,77 @@ function installEscaping(editor: Editor): void {
     }
   }
 
+  // Safety net for bare brackets: a block whose bare render re-parses differently from the
+  // render with every bracket escaped writes every bracket escaped (F3 form). Only blocks with a
+  // bracket in text are checked, two renders and two parses each; this runs on save only.
+  // Limit: other blocks are re-parsed alone, so only an item start sees its container.
+  const strict = new WeakSet<JSONContent>()
+  const hasBracket = (n: JSONContent): boolean => n.type === 'text' && !isCode(n) && /[[\]]/.test(n.text ?? '')
+  const settleBrackets = (block: JSONContent): void => {
+    const kids = block.content ?? []
+    if (!kids.some((k) => k.type === 'text')) {
+      for (const kid of kids) settleBrackets(kid)
+      return
+    }
+    if (code.has(block.type ?? '') || !kids.some(hasBracket)) return
+    const parent = parents.get(block)
+    const index = parent?.content?.indexOf(block) ?? 0
+    // An item's first paragraph is read in its list (a checkbox only forms there): render a list
+    // with this item and the next one (a lone `[x]` reads as a task only when an item follows).
+    const list = parent?.type === 'listItem' && parent.content?.[0] === block ? parents.get(parent) : undefined
+    const items = list?.content ?? []
+    const at = items.indexOf(parent!)
+    // The last item also gets the first item of a list right after its own (they merge on save).
+    const after = list && at === items.length - 1 ? listAfter(list) : undefined
+    const tail = (): string =>
+      after?.content?.length ? '\n\n' + manager.renderNodeToMarkdown({ ...after, content: after.content.slice(0, 1) }, parents.get(after), 1, 0) : ''
+    const render =
+      list && at >= 0
+        ? (): string => manager.renderNodeToMarkdown({ ...list, content: items.slice(at, at + 2) }, parents.get(list), 0, 0) + tail()
+        : (): string => manager.renderNodeToMarkdown(block, parent, index, 0)
+    // Any failure keeps the escapes: saving must never fail because of this check.
+    try {
+      const loose = render()
+      strict.add(block)
+      const escaped = render()
+      // `\[` reads back as a kept escape, `[` as plain text: the same text for this check.
+      // The document's kept link definitions go along, so a bare `[r]` that would use one is caught.
+      const read = (md: string): string => inlineSignature(manager.parse(defs ? md + '\n\n' + defs : md), KEPT_ONLY)
+      if (loose === escaped || read(loose) === read(escaped)) strict.delete(block)
+    } catch {
+      strict.add(block)
+    }
+  }
+
+  // Link definitions the document keeps (raw blocks), read once per top-level save: nested
+  // serialize calls (render below) see the whole document's labels.
+  let depth = 0
+  let defs = ''
+  let labels: ReadonlySet<string> = new Set()
+  const collectDefinitions = (input: unknown): void => {
+    const texts: string[] = []
+    const visit = (n: JSONContent): void => {
+      if (n.type === 'rawBlock' && n.attrs?.kind === 'definition') texts.push((n.content ?? []).map((c) => c.text ?? '').join(''))
+      else for (const kid of n.content ?? []) visit(kid)
+    }
+    if (input && typeof input === 'object') visit(input as JSONContent)
+    defs = texts.join('\n\n')
+    labels = new Set(texts.flatMap(definitionLabels))
+  }
+
   const serialize = manager.serialize.bind(manager)
   manager.serialize = (input) => {
+    if (depth === 0) collectDefinitions(input)
+    depth++
+    try {
+      return serializeDoc(input)
+    } finally {
+      depth--
+    }
+  }
+  const serializeDoc = (input: Parameters<typeof serialize>[0]): string => {
     const render = (blocks: JSONContent[]): string => manager.serialize({ type: 'doc', content: blocks }).replace(/^\n+|\n+$/g, '')
-    const doc = input && typeof input === 'object' ? nestedEmphasis(markedAtoms(leadingMathItems(input, render))) : input
+    const doc = input && typeof input === 'object' ? nestedEmphasis(markedAtoms(leadingMathItems(oneLineHeadings(input), render))) : input
     const walk = (n: JSONContent): void => {
       for (const kid of n.content ?? []) {
         parents.set(kid, n)
@@ -447,6 +614,7 @@ function installEscaping(editor: Editor): void {
       codeOf.set(doc, code)
       walk(doc)
       settleStars(doc)
+      settleBrackets(doc)
     }
     return serialize(doc)
   }
@@ -457,6 +625,8 @@ function installEscaping(editor: Editor): void {
     return escapeMarkdownText(text, {
       ...contextOf(node, parent, parent ? parents.get(parent) : undefined, code),
       bare: bare.get(node),
+      labels,
+      allBrackets: parent ? strict.has(parent) : false,
       dollars: dollarsOf(node, parent)
     })
   }

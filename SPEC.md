@@ -50,6 +50,9 @@ schema: 1
 - Raw HTML (blocks, including `<details>` up to its closing tag, and inline tags) is shown as text and saved verbatim. It is never rendered.
 - Footnotes (`[^a]` and `[^a]: text`) stay in place with their labels. A footnote definition with several paragraphs is kept as raw text.
 - `~x~` stays literal (no rendered subscript) and `[[…]]` is not escaped.
+- Brackets in text (`[1]`, `a[i]`, `[Option]`) stay bare. A backslash is added only where bare brackets would read back as something else: `]` before `(` or `[`, `[` before `^`, a line that would read as a link definition, a checkbox at the start of a bullet item, a label that matches a link definition in the file. Bracket escapes the file already has are kept.
+- Link reference definitions (`[1]: https://… "Title"`) are kept in place, byte for byte, shown as raw text. Links that use them save inline; the definition stays.
+- A heading that starts a list item (`- # H`) stays a heading in the item. A rule after item text keeps its blank line. A setext heading inside an item saves as ATX (`- ## a`); a heading never stores a line break (lines are joined with a space).
 - Callout markers (`> [!NOTE]`, `> [!TIP]`, `> [!WARNING]` and so on) are saved as written. The German default title for an empty title is display only and never written.
 - Code language tags (`python`, `ts`, …) are kept, also for languages without colors.
 - Formulas are saved in the form they were loaded in. `\( \)` and `\[ \]` inside a file are kept as written (escaped text, not converted). On paste they become formulas (`$…$`, `$$…$$`).
