@@ -158,3 +158,26 @@ resolves: only the latest result is applied.
   favorite via the palette; the sidebar shows it; rename B; the sidebar shows the new title;
   delete B; the sidebar block disappears; config holds the id. No note file changed by the
   favorite toggle (mtime unchanged).
+
+## Builder check rulings
+
+1. `saveState` in `main.ts` sends the whole `UiState`; main replaces `config.data.ui`. The payload
+   and `chooseVault` carry `recentNotes` and `favorites` (`?? []`). `config.ts` normalises both
+   after the `loaded.ui` spread, like `recent`.
+2. Recording happens only in `tabs.onActiveChange`, when the tab has an id and is not a template.
+   `activate` also fires on closing a tab (the neighbour) and on clicking the active tab; that
+   counts, repeats are no-ops. `onPathsChanged` only refreshes the path hint of the active tab's
+   entries (rename, move, reconcile change `tab.path` without `onActiveChange`), no reordering.
+3. `resolveNotes` and `noteId` use `allNotes()` only (no templates, unlike `findById`), the same
+   head regex and id sanitising as `findById`, and never touch `known` (no `readNote`).
+4. `NoteMemory` is loaded from `state` right after `loadState`, before the first `tabs.open`
+   (background opens already trigger `saveState`).
+5. The `Ctrl+P` quick list is built synchronously from the `NoteMemory` cache. Rows whose path is
+   not in `explorer.allNotes()` are hidden.
+6. In `search.ts`, section headers are a separate row type; `focus` indexes note rows only. The
+   "Titel eingeben …" text is the empty-state line, the input placeholder stays "Notiz öffnen …".
+7. `tests/commands.test.ts`: `fakeCtx` gets `favorite: false` and mocks for `toggleFavorite` and
+   `openRecent`; the command count goes from 36 to 38.
+8. A note without an id is never recorded and is not excluded from the recent section. The
+   explorer note menu builds after `noteId(path)` resolves (an open tab's `id` is used directly);
+   with no id the favorite entry is left out.
