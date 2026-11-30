@@ -26,7 +26,7 @@ Uninstall "Notizen" afterwards (Settings → Apps); your notes stay where they a
 |---|---|
 | `Ctrl+N` | New note (in the selected folder) |
 | `Ctrl+Alt+N` | Quick capture into a dump list, works anywhere in Windows |
-| `Ctrl+P` | Open note by title |
+| `Ctrl+P` | Open note by title (empty query: recent notes and favorites) |
 | `Ctrl+Shift+F` | Full-text search |
 | `Ctrl+Shift+P` | Command palette: search and run any action |
 | `Ctrl+Tab` / `Ctrl+W` | Switch / close tab |
@@ -92,6 +92,8 @@ npm run dist                            # build the installer into dist\
 | `src/main/index.ts` | Window, tray, shortcuts, shutdown handling, IPC |
 | `src/shared/links.ts`, `src/shared/link-rewrite.ts` | Link resolving and rewriting, no Electron, fully tested |
 | `src/renderer/src/link-picker.ts` | Link picker (`Ctrl+K`, `[[`, link button) |
+| `src/renderer/src/note-memory.ts` | Recent notes and favorites: lists, recording, id resolving. No DOM |
+| `src/renderer/src/favorites-panel.ts` | Sidebar favorites block |
 | `src/renderer/src/tabs.ts` | Tabs + autosave queue |
 | `src/renderer/src/editor/extensions.ts` | Editor features (one list, also used by tests) |
 | `src/renderer/src/commands.ts` | Command registry: titles, shortcuts, actions. Toolbar tooltips read it |
