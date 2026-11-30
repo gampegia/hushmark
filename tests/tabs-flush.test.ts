@@ -67,3 +67,38 @@ describe('flushSync', () => {
     expect(tab.editor.view.dom.querySelector('input.math-source')).toBeNull()
   })
 })
+
+describe('Leere Formel', () => {
+  /**
+   * Opens a note `a` and inserts an empty block formula before it, its field open. Before, not
+   * after: at the end TipTap's trailing node adds an empty paragraph, which saves as `a\n\n`.
+   */
+  async function withEmptyFormula() {
+    notes.set('P/E.md', { path: 'P/E.md', id: 'id-e', title: 'E', created: '', updated: '', body: 'a' })
+    const tab = (await tabs.open('P/E.md'))!
+    tab.editor.commands.insertContentAt(0, { type: 'blockMath', attrs: { latex: '' } })
+    tab.editor.commands.setNodeSelection(0)
+    expect(tab.editor.view.dom.querySelector('textarea.math-source')).not.toBeNull()
+    expect(tab.dirty).toBe(true)
+    return tab
+  }
+
+  it('autosave never writes an empty formula', async () => {
+    const tab = await withEmptyFormula()
+    await tabs.save(tab)
+    const calls = fakeApi.saveNote.mock.calls as unknown as [{ body: string }][]
+    expect(calls.length).toBeGreaterThan(0)
+    const body = calls[calls.length - 1][0].body
+    expect(body).toBe('a')
+    expect(body).not.toContain('$$')
+  })
+
+  it('the blocking save never writes an empty formula', async () => {
+    await withEmptyFormula()
+    tabs.flushSync()
+    const calls = fakeApi.saveNoteSync.mock.calls
+    expect(calls.length).toBe(1)
+    expect(calls[0][0].body).toBe('a')
+    expect(calls[0][0].body).not.toContain('$$')
+  })
+})

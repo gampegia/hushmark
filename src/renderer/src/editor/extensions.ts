@@ -24,6 +24,7 @@ import { KeptEscape, MathBlock, MathInline, TexSource } from './nodes/math'
 import { HeadingListItem } from './nodes/list-item'
 import { NumericOrderedList } from './nodes/ordered-list'
 import { RawBlock, RawHtmlInline, TightDocument, linkDefinitionTokenizer } from './nodes/raw-html'
+import { slashCommands, type SlashHooks } from './slash'
 import { RESCAN_DELAY, createTypingTracker } from './typing'
 
 export interface ExtensionOptions {
@@ -36,6 +37,8 @@ export interface ExtensionOptions {
   onLinkTrigger?: (range: { from: number; to: number }) => void
   /** True while the note is a dump list: checked entries then move to "## Erledigt". Default: never. */
   isDumpList?: () => boolean
+  /** Slash menu hooks. The slash plugin is always installed; without hooks it tracks and decorates only. */
+  slash?: SlashHooks
 }
 
 const KATEX_OPTIONS = { throwOnError: false, trust: false }
@@ -226,6 +229,7 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     // Link reference definitions are kept as raw blocks (linkDefinitionTokenizer).
     Markdown.configure({ marked: new Marked({ extensions: [linkDefinitionTokenizer] as never }) as unknown as typeof marked }), // option is typed as the default export
     markdownSafety(), // after Markdown: installs the text escaping on editor.markdown
+    slashCommands(opts.slash),
     noteLinks(opts),
     aiPaste(),
     dumpListMove(opts.isDumpList ?? (() => false))

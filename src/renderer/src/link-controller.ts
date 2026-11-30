@@ -1,7 +1,9 @@
 // Notiz-Links in der Oberfläche: öffnen (Web, Notiz, kaputt), über den Link-Picker setzen/ändern, Kontextmenü.
 import type { Editor } from '@tiptap/core'
+import { closeHistory } from '@tiptap/pm/history'
 import { createNoteIndex, noteHref, resolveLink, type NoteIndex } from '../../shared/links'
-import type { EditorLinkHost } from './editor/note-editor'
+import type { EditRange } from './commands'
+import { rangeReads, type EditorLinkHost } from './editor/note-editor'
 import { refreshLinkStyles } from './editor/extensions'
 import { applyLink, linkAt, removeLink } from './editor/link-commands'
 import type { Explorer } from './explorer'
@@ -33,17 +35,7 @@ export class LinkController {
       kind: (href) => resolveLink(href, getPath(), this.index).kind,
       open: (href, newTab) => void this.open(href, getPath(), newTab),
       menu: (editor, href, x, y) => this.menu(editor, getPath(), href, x, y),
-      trigger: (editor, range) => {
-        // Läuft mitten in der Texteingabe: ein Fehler hier darf das Tippen nicht stören
-        let at: { x: number; y: number } | undefined
-        try {
-          const c = editor.view.coordsAtPos(range.to)
-          at = { x: c.left, y: c.bottom }
-        } catch {
-          at = undefined // Picker in der Mitte
-        }
-        void this.edit(editor, getPath(), range, at)
-      }
+      trigger: (editor, range) => void this.edit(editor, getPath(), range, this.pickerAt(editor, range.to))
     }
   }
 
@@ -65,9 +57,15 @@ export class LinkController {
 
   /**
    * Link über den Picker setzen oder ändern (Link-Button, Ctrl+K, "[[", Kontextmenü).
-   * replace: Bereich, der durch den Link ersetzt wird (getipptes "[["); at: Position des Pickers.
+   * replace: Bereich, der durch den Link ersetzt wird (getipptes "[["), nur wenn er dann noch
+   * `expect` lautet (Standard "[["); at: Position des Pickers.
    */
-  async edit(editor: Editor, fromPath: string, replace?: { from: number; to: number }, at?: { x: number; y: number }): Promise<void> {
+  async edit(
+    editor: Editor,
+    fromPath: string,
+    replace?: { from: number; to: number; expect?: string },
+    at?: { x: number; y: number }
+  ): Promise<void> {
     const existing = replace ? null : linkAt(editor)
     const target = existing ? resolveLink(existing.href, fromPath, this.index) : null
     const current: LinkPick | undefined =
@@ -93,14 +91,38 @@ export class LinkController {
       link = { href: noteHref(fromPath, pick.path, fragment), text: await this.titleOf(pick.path) }
       if (editor.isDestroyed) return
     }
-    // Steht dort nicht mehr "[[" (Tab inzwischen neu geladen), nichts Fremdes ersetzen: am Cursor einfügen
-    const { doc } = editor.state
-    if (replace && (replace.to > doc.content.size || doc.textBetween(replace.from, replace.to) !== '[[')) {
-      const { head } = editor.state.selection
-      replace = { from: head, to: head }
+    // Steht dort nicht mehr "[[" bzw. expect (Tab inzwischen neu geladen), nichts Fremdes ersetzen: am Cursor einfügen
+    let range: EditRange | undefined
+    if (replace) {
+      if (rangeReads(editor, replace, replace.expect ?? '[[')) {
+        range = { from: replace.from, to: replace.to }
+        // The replaced text stays its own undo step: one Ctrl+Z brings it back
+        editor.view.dispatch(closeHistory(editor.state.tr))
+      } else {
+        const { head } = editor.state.selection
+        range = { from: head, to: head }
+      }
     }
-    applyLink(editor, link, replace)
+    applyLink(editor, link, range)
     editor.commands.focus()
+  }
+
+  /** Picker at range.to; replaces range when it still reads what it reads now. */
+  async editAt(editor: Editor, fromPath: string, range: EditRange): Promise<void> {
+    const { doc } = editor.state
+    const expect = range.to <= doc.content.size ? doc.textBetween(range.from, range.to) : ''
+    await this.edit(editor, fromPath, { ...range, expect }, this.pickerAt(editor, range.to))
+  }
+
+  /** Screen position for the picker below `pos`; undefined (centered picker) without layout. */
+  private pickerAt(editor: Editor, pos: number): { x: number; y: number } | undefined {
+    // Runs in the middle of typing: an error here must not disturb the input
+    try {
+      const c = editor.view.coordsAtPos(pos)
+      return { x: c.left, y: c.bottom }
+    } catch {
+      return undefined
+    }
   }
 
   // Titel der Zielnotiz: im offenen Tab der aktuelle (evtl. ungespeicherte), sonst aus der Datei.

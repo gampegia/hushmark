@@ -50,3 +50,9 @@ it('Tooltips kommen aus der Befehlsliste', () => {
     'Nummerierte Liste (Ctrl+Shift+7)', 'Checkliste (Ctrl+Shift+9)', 'Code (Ctrl+E)', 'Codeblock (Ctrl+Alt+C)', 'Zitat (Ctrl+Shift+B)',
     'Link (Ctrl+K)', 'Bild (oder einfach Ctrl+V / hineinziehen)', 'Trennlinie'])
 })
+
+it('heading buttons keep their text label', () => {
+  const label = (n: number) => root.querySelector<HTMLButtonElement>(`button.rb[title^="Überschrift ${n} "]`)!.textContent
+  expect([1, 2, 3].map(label)).toEqual(['H1', 'H2', 'H3'])
+  expect(root.querySelector('button.rb[title^="Fett"] svg')).not.toBeNull()
+})

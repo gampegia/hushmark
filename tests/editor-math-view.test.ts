@@ -4,8 +4,11 @@ import type { Editor } from '@tiptap/core'
 import katex from 'katex'
 import { closeHistory } from '@tiptap/pm/history'
 import { NodeSelection } from '@tiptap/pm/state'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mountEditor } from './helpers/round-trip'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mountEditor, roundTrip } from './helpers/round-trip'
+import { commandById } from '../src/renderer/src/commands'
+import { markdownForSave } from '../src/renderer/src/editor/nodes/math'
+import { MATH_FLUSH } from '../src/renderer/src/editor/nodes/math-view'
 
 // KaTeX checks the document mode once on import and refuses quirks mode. The app page has a
 // doctype; happy-dom reports no compatMode, so set it before the imports run.
@@ -410,5 +413,165 @@ describe('Formelansicht: PR-4-Review', () => {
     key(input, 'Enter')
     expect(ed.getMarkdown()).toBe('A $a + b + c$ B')
     ed.destroy()
+  })
+})
+
+describe('Leere Formel', () => {
+  let ed: Editor
+  let host: HTMLElement
+  const extra: Editor[] = []
+  const types = (e: Editor): string[] => {
+    const out: string[] = []
+    e.state.doc.descendants((n) => {
+      out.push(n.type.name)
+    })
+    return out
+  }
+  /** Inserts an empty block formula between the paragraphs `a` and `b` and node-selects it. */
+  const empty = (e: Editor): HTMLTextAreaElement => {
+    const at = e.state.doc.child(0).nodeSize
+    e.commands.insertContentAt(at, { type: 'blockMath', attrs: { latex: '' } })
+    e.commands.setNodeSelection(at)
+    return e.view.dom.querySelector<HTMLTextAreaElement>('textarea.math-source')!
+  }
+  const mount = (md: string): Editor => {
+    const e = mountEditor(md)
+    document.body.append(e.view.dom.parentElement!)
+    extra.push(e)
+    return e
+  }
+
+  beforeEach(() => {
+    ed = mountEditor('a\n\nb')
+    host = ed.view.dom.parentElement!
+    document.body.append(host)
+  })
+  afterEach(() => {
+    ed.destroy()
+    host.remove()
+    for (const e of extra.splice(0)) {
+      e.view.dom.parentElement?.remove()
+      e.destroy()
+    }
+  })
+
+  it('the helper opens an empty field', () => {
+    const f = empty(ed)
+    expect(f).not.toBeNull()
+    expect(f.value).toBe('')
+    expect(types(ed)).toContain('blockMath')
+  })
+
+  it('an untouched empty formula is removed on Escape', () => {
+    const f = empty(ed)
+    key(f, 'Escape')
+    expect(ed.getMarkdown()).toBe('a\n\nb')
+    expect(types(ed)).not.toContain('blockMath')
+    expect(ed.view.dom.querySelector('textarea.math-source')).toBeNull()
+  })
+
+  it('an untouched empty formula is removed on blur', () => {
+    const f = empty(ed)
+    f.dispatchEvent(new Event('blur'))
+    expect(types(ed)).not.toContain('blockMath')
+    expect(ed.getMarkdown()).toBe('a\n\nb')
+  })
+
+  it('an untouched empty formula is removed on Ctrl+Enter', () => {
+    const f = empty(ed)
+    key(f, 'Enter', { ctrlKey: true })
+    expect(types(ed)).not.toContain('blockMath')
+    expect(ed.getMarkdown()).toBe('a\n\nb')
+  })
+
+  it('an untouched empty formula is removed when the arrow leaves it', () => {
+    const f = empty(ed)
+    f.setSelectionRange(0, 0)
+    key(f, 'ArrowUp')
+    expect(types(ed)).not.toContain('blockMath')
+    expect(ed.getMarkdown()).toBe('a\n\nb')
+  })
+
+  it('an untouched empty formula is removed by the window-close flush', () => {
+    const f = empty(ed)
+    f.dispatchEvent(new Event(MATH_FLUSH))
+    expect(types(ed)).not.toContain('blockMath')
+  })
+
+  it('an untouched empty formula is removed when the selection moves away', () => {
+    empty(ed)
+    ed.commands.setTextSelection(1)
+    expect(types(ed)).not.toContain('blockMath')
+    expect(ed.getMarkdown()).toBe('a\n\nb')
+  })
+
+  it('text typed into an empty formula then Escape removes it', () => {
+    const f = empty(ed)
+    f.value = 'x'
+    f.dispatchEvent(new Event('input'))
+    key(f, 'Escape')
+    expect(types(ed)).not.toContain('blockMath')
+    expect(ed.getMarkdown()).toBe('a\n\nb')
+  })
+
+  it('Escape on a filled formula keeps it', () => {
+    const e = mount('a\n\n$$\nx\n$$\n\nb')
+    const f = openBlock(e)
+    key(f, 'Escape')
+    expect(types(e)).toContain('blockMath')
+    expect(e.getMarkdown()).toBe('a\n\n$$\nx\n$$\n\nb')
+  })
+
+  it('Ctrl+Z in an untouched empty formula undoes the insert, not a removal', () => {
+    const e = mount('foo /fo')
+    commandById('insert.formula').edit!(e, { editLink: () => {} }, { from: 4, to: 8 })
+    const f = e.view.dom.querySelector<HTMLTextAreaElement>('textarea.math-source')!
+    expect(f).not.toBeNull()
+    key(f, 'z', { ctrlKey: true })
+    expect(e.getMarkdown()).toBe('foo /fo')
+    expect(types(e)).not.toContain('blockMath')
+  })
+
+  it('an empty formula brought back by redo is dropped when the selection leaves it', () => {
+    const e = mount('foo /fo')
+    commandById('insert.formula').edit!(e, { editLink: () => {} }, { from: 4, to: 8 })
+    key(e.view.dom.querySelector<HTMLTextAreaElement>('textarea.math-source')!, 'z', { ctrlKey: true })
+    expect(e.getMarkdown()).toBe('foo /fo')
+    e.commands.redo()
+    expect(types(e)).toContain('blockMath')
+    expect(e.view.dom.querySelector('textarea.math-source')).toBeNull() // redo does not open the field
+    e.commands.setTextSelection(1)
+    expect(types(e)).not.toContain('blockMath')
+    expect(markdownForSave(e)).not.toContain('$$')
+  })
+
+  it('a filled formula still saves', () => {
+    const f = empty(ed)
+    f.value = 'x^2'
+    f.dispatchEvent(new Event('input'))
+    key(f, 'Enter', { ctrlKey: true })
+    expect(types(ed)).toContain('blockMath')
+    expect(ed.getMarkdown()).toContain('$$\nx^2\n$$')
+    expect(markdownForSave(ed)).toBe(ed.getMarkdown())
+  })
+
+  it('markdownForSave drops an empty formula, otherwise equals getMarkdown', () => {
+    empty(ed)
+    expect(types(ed)).toContain('blockMath')
+    expect(markdownForSave(ed)).toBe('a\n\nb')
+    expect(roundTrip(markdownForSave(ed))).toBe('a\n\nb')
+    const plain = mount('a $x$ b\n\n$$\ny\n$$')
+    expect(markdownForSave(plain)).toBe(plain.getMarkdown())
+  })
+
+  it('markdownForSave drops a blank inline formula', () => {
+    const e = mount('a $x$ b')
+    e.commands.setNodeSelection(posOf(e, 'inlineMath'))
+    e.commands.command(({ tr }) => {
+      tr.setNodeMarkup(posOf(e, 'inlineMath'), undefined, { latex: ' ', delim: '$' })
+      return true
+    })
+    expect(markdownForSave(e)).not.toContain('$')
+    expect(markdownForSave(e)).toMatch(/^a +b$/)
   })
 })

@@ -1,9 +1,15 @@
 // @vitest-environment happy-dom
 // Command registry: ids, titles, availability, actions, template step, tooltips.
-import { describe, expect, it, vi } from 'vitest'
+import type { Editor } from '@tiptap/core'
+import { NodeSelection } from '@tiptap/pm/state'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Tab } from '../src/renderer/src/tabs'
+
+// KaTeX refuses quirks mode on import; happy-dom reports no compatMode (see editor-math-view.test.ts).
+vi.hoisted(() => Object.defineProperty(document, 'compatMode', { value: 'CSS1Compat', configurable: true }))
 ;(window as any).api = {}
-const { COMMANDS, GROUP_ORDER, commandById, commandTitle, tooltip } = await import('../src/renderer/src/commands')
+const { COMMANDS, GROUP_ORDER, SLASH_IDS, commandById, commandTitle, tooltip } = await import('../src/renderer/src/commands')
+const { mountEditor: mount } = await import('./helpers/round-trip')
 type Ctx = import('../src/renderer/src/commands').CommandContext
 
 function fakeCtx(over: Partial<Ctx> = {}): Ctx {
@@ -17,7 +23,9 @@ function fakeCtx(over: Partial<Ctx> = {}): Ctx {
 }
 
 const chain = vi.fn()
-const tab = { editor: { isDestroyed: false, chain } } as unknown as Tab
+// Caret at the doc level: no textblock, no table (block inserts are available)
+const state = { selection: { $from: { parent: { isTextblock: false }, depth: 0 } } }
+const tab = { editor: { isDestroyed: false, chain, state } } as unknown as Tab
 
 describe('command registry', () => {
   it('ids are unique and groups follow GROUP_ORDER', () => {
@@ -25,7 +33,7 @@ describe('command registry', () => {
     const g = COMMANDS.map((c) => GROUP_ORDER.indexOf(c.group))
     expect(g).toEqual([...g].sort((a, b) => a - b))
     expect(g).not.toContain(-1)
-    expect(COMMANDS).toHaveLength(38)
+    expect(COMMANDS).toHaveLength(41)
   })
 
   it('titles and shortcuts as in the spec', () => {
@@ -131,5 +139,152 @@ describe('command registry', () => {
     expect(tooltip(commandById('insert.link'))).toBe('Link (Ctrl+K)')
     expect(tooltip(commandById('insert.hr'))).toBe('Trennlinie')
     expect(tooltip(commandById('insert.image'))).toBe('Bild (oder einfach Ctrl+V / hineinziehen)')
+  })
+})
+
+describe('editor commands with a range', () => {
+  const host = { editLink: vi.fn() }
+  const editors: Editor[] = []
+  const mountEditor = (md: string): Editor => {
+    const e = mount(md)
+    editors.push(e)
+    return e
+  }
+  afterEach(() => {
+    for (const e of editors.splice(0)) {
+      e.view.dom.remove()
+      e.destroy()
+    }
+    host.editLink.mockClear()
+  })
+  // A heading at the end gets a trailing empty paragraph (trailing node), which serialises as a blank line.
+  const md = (e: Editor): string => e.getMarkdown().trimEnd()
+
+  it('slash ids exist, have edit, in spec order', () => {
+    expect(SLASH_IDS).toEqual(['format.h1', 'format.h2', 'format.h3', 'format.bulletList', 'format.orderedList', 'format.taskList',
+      'format.quote', 'insert.callout', 'format.codeBlock', 'insert.formula', 'insert.table', 'insert.hr', 'insert.link', 'insert.image'])
+    for (const id of SLASH_IDS) expect(typeof commandById(id).edit).toBe('function')
+  })
+
+  it('new commands: titles, icons, group', () => {
+    expect(['insert.table', 'insert.formula', 'insert.callout'].map((i) => [commandById(i).title, commandById(i).icon, commandById(i).group]))
+      .toEqual([['Tabelle', 'table', 'Einfügen'], ['Formel', 'sigma', 'Einfügen'], ['Hinweisbox', 'callout', 'Einfügen']])
+    expect(commandById('format.h1').icon).toBe('heading1')
+    expect(commandById('format.h2').icon).toBe('heading2')
+    expect(commandById('format.h3').icon).toBe('heading3')
+    // appended after insert.hr, no shortcut
+    const ids = COMMANDS.map((c) => c.id)
+    expect(ids.slice(ids.indexOf('insert.hr'), ids.indexOf('insert.hr') + 4)).toEqual(['insert.hr', 'insert.table', 'insert.formula', 'insert.callout'])
+    for (const i of ['insert.table', 'insert.formula', 'insert.callout']) expect(commandById(i).shortcut).toBeUndefined()
+  })
+
+  it('edit with a range deletes it in the same step', () => {
+    const e = mountEditor('foo /h1') // "/h1" = 5..8
+    expect(commandById('format.h1').edit!(e, host, { from: 4, to: 8 })).toBe(true)
+    expect(md(e)).toBe('# foo')
+  })
+
+  it('edit with a range is its own undo step', () => {
+    const e = mountEditor('foo')
+    e.commands.insertContentAt(4, ' /h1') // typing, same history group window
+    commandById('format.h1').edit!(e, host, { from: 4, to: 8 })
+    expect(md(e)).toBe('# foo')
+    e.commands.undo()
+    expect(md(e)).toBe('foo /h1')
+    expect(e.state.doc.firstChild!.type.name).toBe('paragraph')
+  })
+
+  it('dry run changes nothing and reports can()', () => {
+    const e = mountEditor('- foo /q')
+    const before = e.getMarkdown()
+    const doc = e.state.doc
+    expect(commandById('format.quote').edit!(e, host, { from: 7, to: 9 }, true)).toBe(false)
+    expect(commandById('format.h1').edit!(mountEditor('foo /q'), host, { from: 4, to: 7 }, true)).toBe(true)
+    expect(commandById('insert.link').edit!(e, host, { from: 7, to: 9 }, true)).toBe(true)
+    expect(commandById('insert.image').edit!(e, host, { from: 7, to: 9 }, true)).toBe(true)
+    expect(host.editLink).not.toHaveBeenCalled()
+    expect(e.getMarkdown()).toBe(before)
+    expect(e.state.doc).toBe(doc)
+  })
+
+  it('without a range the toolbar call works as before', () => {
+    const e = mountEditor('foo')
+    commandById('format.h2').edit!(e, host)
+    expect(md(e)).toBe('## foo')
+  })
+
+  it('insert.table: 3 x 3 with header row, caret in the first header cell', () => {
+    const e = mountEditor('/ta')
+    commandById('insert.table').edit!(e, host, { from: 1, to: 4 })
+    const $f = e.state.selection.$from
+    expect($f.node(-1).type.name).toBe('tableHeader')
+    expect($f.index(-2)).toBe(0)
+    expect(e.getMarkdown().match(/\| --- /g)).toHaveLength(3)
+    expect(e.getMarkdown()).not.toContain('/ta')
+  })
+
+  it('insert.callout: NOTE, empty title, caret in the body paragraph', () => {
+    const e = mountEditor('/hi')
+    commandById('insert.callout').edit!(e, host, { from: 1, to: 4 })
+    const callout = e.state.doc.firstChild!
+    expect(callout.type.name).toBe('callout')
+    expect(callout.attrs.type).toBe('NOTE')
+    expect(callout.firstChild!.type.name).toBe('calloutTitle')
+    expect(callout.firstChild!.content.size).toBe(0)
+    const $f = e.state.selection.$from
+    expect($f.parent.type.name).toBe('paragraph')
+    expect($f.node(-1)).toBe(callout)
+    expect($f.index(-1)).toBe(1)
+    expect(e.getMarkdown().startsWith('> [!NOTE]')).toBe(true)
+    expect(e.getMarkdown()).not.toContain('/hi')
+  })
+
+  it('insert.formula: empty block formula, node selected, field open', () => {
+    const e = mountEditor('/fo')
+    document.body.append(e.view.dom)
+    commandById('insert.formula').edit!(e, host, { from: 1, to: 4 })
+    expect(e.state.selection).toBeInstanceOf(NodeSelection)
+    const node = (e.state.selection as NodeSelection).node
+    expect(node.type.name).toBe('blockMath')
+    expect(node.attrs.latex).toBe('')
+    expect(e.view.dom.querySelector('textarea.math-source')).not.toBeNull()
+  })
+
+  it('palette: table, callout and formula are not available with the caret in a table cell', () => {
+    const blocks = ['insert.table', 'insert.callout', 'insert.formula']
+    const avail = (e: Editor) => blocks.map((i) => commandById(i).available(fakeCtx({ tab: { editor: e } as unknown as Tab, tabCount: 1 })))
+    const e = mountEditor('| a | b |\n| --- | --- |\n| c | d |\n\nfoo')
+    let cell = -1
+    e.state.doc.descendants((n, p) => {
+      if (cell < 0 && n.isText && n.text === 'c') cell = p + 1
+    })
+    e.commands.setTextSelection(cell)
+    expect(e.state.selection.$from.node(-1).type.name).toBe('tableCell')
+    expect(avail(e)).toEqual([false, false, false])
+    e.commands.setTextSelection(e.state.doc.content.size - 1) // in "foo"
+    expect(e.state.selection.$from.parent.type.name).toBe('paragraph')
+    expect(avail(e)).toEqual([true, true, true])
+    // insert.hr keeps its pre-existing palette behaviour (out of scope)
+    e.commands.setTextSelection(cell)
+    expect(commandById('insert.hr').available(fakeCtx({ tab: { editor: e } as unknown as Tab, tabCount: 1 }))).toBe(true)
+  })
+
+  it('palette: block inserts are not available in a code block or callout title', () => {
+    const blocks = ['insert.table', 'insert.callout', 'insert.formula']
+    const avail = (e: Editor) => blocks.map((i) => commandById(i).available(fakeCtx({ tab: { editor: e } as unknown as Tab, tabCount: 1 })))
+    const code = mountEditor('```\nfoo\n```')
+    code.commands.setTextSelection(2)
+    expect(code.state.selection.$from.parent.type.name).toBe('codeBlock')
+    expect(avail(code)).toEqual([false, false, false])
+    const callout = mountEditor('> [!NOTE] Titel\n> foo')
+    callout.commands.setTextSelection(2)
+    expect(callout.state.selection.$from.parent.type.name).toBe('calloutTitle')
+    expect(avail(callout)).toEqual([false, false, false])
+  })
+
+  it('insert.link passes the range to the host', () => {
+    const e = mountEditor('/li')
+    commandById('insert.link').edit!(e, host, { from: 1, to: 4 })
+    expect(host.editLink).toHaveBeenCalledWith(e, { from: 1, to: 4 })
   })
 })

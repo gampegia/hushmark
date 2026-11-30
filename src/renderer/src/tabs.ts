@@ -15,7 +15,9 @@ import {
 import { appendEntry, type DumpKind } from '../../shared/dump'
 import { planRewrite, rewriteLinks, type RewritePlan } from '../../shared/link-rewrite'
 import { createNoteIndex, type NoteIndex } from '../../shared/links'
+import { markdownForSave } from './editor/nodes/math'
 import { MATH_FLUSH } from './editor/nodes/math-view'
+import type { SlashHooks } from './editor/slash'
 import { createNoteEditor, placeCursorToken, type EditorLinkHost } from './editor/note-editor'
 import { icon } from './icons'
 import { NavHistory } from './nav-history'
@@ -76,6 +78,8 @@ export class Tabs {
   onEditorTransaction: () => void = () => {}
   /** Aktueller Notiz-Index (setzt main.ts); Grundlage für das Umschreiben von Links in ungespeicherten Tabs */
   noteIndex: () => NoteIndex = () => createNoteIndex([])
+  /** Slash menu hooks, set by main.ts before any tab opens */
+  slashHooks: SlashHooks | null = null
   /** Link-Anbindung für neue Editoren (setzt main.ts mit dem LinkController) */
   linkHost: ((getPath: () => string) => EditorLinkHost) | null = null
   /** Umbenennen/Verschieben/Löschen laufen nacheinander, nie gleichzeitig (siehe exclusive) */
@@ -149,7 +153,8 @@ export class Tabs {
       getPath: () => tab.path,
       onChange: () => this.markDirty(tab),
       links: this.linkHost?.(() => tab.path),
-      isDumpList: () => tab.dump !== null
+      isDumpList: () => tab.dump !== null,
+      slash: this.slashHooks ?? undefined
     })
     tab.editor.on('transaction', () => {
       if (tab === this.active) this.onEditorTransaction()
@@ -360,7 +365,7 @@ export class Tabs {
     return this.enqueue(tab, async () => {
       if (!tab.dirty || !this.tabs.includes(tab)) return
       tab.dirty = false
-      const body = tab.editor.getMarkdown()
+      const body = markdownForSave(tab.editor)
       const title = tab.titleInput.value.trim()
       try {
         const r = await api.saveNote({ path: tab.path, id: tab.id, title, body })
@@ -407,7 +412,7 @@ export class Tabs {
         path: tab.path,
         id: tab.id,
         title: tab.titleInput.value.trim(),
-        body: tab.editor.getMarkdown()
+        body: markdownForSave(tab.editor)
       })
       if (r) {
         tab.dirty = false
@@ -469,7 +474,7 @@ export class Tabs {
       path: tab.path,
       id: tab.id,
       title: tab.titleInput.value.trim(),
-      body: tab.editor.getMarkdown()
+      body: markdownForSave(tab.editor)
     })
     tab.path = r.path
     tab.id = r.id
