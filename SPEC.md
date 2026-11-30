@@ -224,6 +224,19 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - "Neue Notiz aus Vorlage …" turns the same box into a second step that lists the templates plus "Neue Vorlage …"
 - Recently used command ids are kept in the UI state (at most 20)
 - Opening and closing the palette never changes a note: no edit, no autosave, undo history untouched
+- The palette also offers "Tabelle", "Formel" and "Hinweisbox" (group Einfügen), the same commands as the slash menu
+
+### Slash commands
+- Trigger: typing `/` opens a menu at the caret. The `/` must be typed (not pasted, not an IME composition), the selection must be empty, and the character before it must be the start of the block, a space, a tab, a non-breaking space or a line break. So `https://`, `1/2` and `a/b` never open it. It works in paragraphs and headings, not in code blocks, tables, callout titles or footnotes, and not with a code mark active
+- Commands, in this order: Überschrift 1, Überschrift 2, Überschrift 3, Aufzählung, Nummerierte Liste, Checkliste, Zitat, Hinweisbox, Codeblock, Formel, Tabelle, Trennlinie, Link …, Bild …. Titles, icons and shortcuts come from the command registry
+- The text after the `/` is the query and filters the list like the palette (case- and accent-insensitive, English keywords included: `/h2`, `/todo`, `/table`). With a query the best match comes first
+- Keys: `↑` / `↓` move the focus and wrap. `Enter` or `Tab` runs the focused command. `Esc` closes the menu and keeps `/query` as typed; that `/` does not reopen the menu. A click on a row runs it, hovering does not move the focus, and the menu never takes focus from the note
+- The menu closes silently, keeping the text as typed, when: a space is typed and nothing matches, the query is longer than 30 characters, the `/` is deleted, the caret or selection leaves `/query`, the editor loses focus, the tab switches or closes, or the note is replaced. `Enter` with no match closes the menu and works as a normal `Enter`. While nothing matches the menu is hidden but still tracking, so `Backspace` can bring it back
+- Running a command replaces `/query` in the same step as the command, so one `Ctrl+Z` restores `/query` and the previous block. Block commands act on the current block and remove a space (or tab, non-breaking space, hard break) directly before a `/query` that ends the block. Link and image keep it
+- Table: 3 × 3 with a header row, caret in the first header cell. Hinweisbox: `NOTE` with an empty body, caret in the body. Formel: block formula, the source field opens right away; closing it while empty removes the formula, so an empty formula is never saved
+- Link opens the link picker and Bild opens the file chooser. The chosen link or images replace `/query`. Cancel leaves `/query` as typed
+- A command is hidden where it cannot run or would not survive save and reload. Hidden in list items: Überschrift 1-3, Trennlinie. Also in task items: Formel. Hidden in callout bodies: Trennlinie. Hidden in quotes: Zitat. Hidden in a heading: the command for the same level. A command that cannot run at the caret (dry run) is hidden too
+- Opening, filtering and closing the menu never change the note: no edit, no autosave, no undo step
 
 ---
 

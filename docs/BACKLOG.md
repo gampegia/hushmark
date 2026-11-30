@@ -8,6 +8,7 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 | # | Item | Status | Branch | Spec / plan |
 |---|---|---|---|---|
 | L2 | Recently opened / favorites | review | `feature/recent-favorites` | [spec](superpowers/specs/2026-11-30-recent-favorites-design.md) / [plan](superpowers/plans/2026-11-30-recent-favorites.md) |
+| L4 | Slash commands (`/`) | review | `feature/slash-commands` | [spec](superpowers/specs/2026-11-30-slash-commands-design.md) / [plan](superpowers/plans/2026-11-30-slash-commands.md) |
 
 ## Next (requested by the user)
 
@@ -29,7 +30,6 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 | # | Item | Notes |
 |---|---|---|
 | L1 | Focus mode | Hide sidebar/tabs, dim everything except the current paragraph. Design a practical version. |
-| L4 | Slash commands (`/`) | Insert heading, table, link, checklist … while typing. |
 
 ## Follow-ups from F1 (not blocking)
 

@@ -33,6 +33,7 @@ Uninstall "Notizen" afterwards (Settings → Apps); your notes stay where they a
 | `Ctrl+1/2/3` | Heading 1–3 |
 | `Ctrl+B/I/E` | Bold / italic / code |
 | `Ctrl+K` | Insert link (note or web address) |
+| `/` | Slash menu: insert heading, list, table, formula, link, image … at the caret |
 | `[[` | Link picker while typing |
 | `Ctrl+Shift+H` | Highlight (yellow) |
 | Click a link | Open (note in same tab, web link in browser) |
@@ -99,6 +100,9 @@ npm run dist                            # build the installer into dist\
 | `src/renderer/src/commands.ts` | Command registry: titles, shortcuts, actions. Toolbar tooltips read it |
 | `src/renderer/src/command-match.ts` | Palette matching, no DOM, fully tested |
 | `src/renderer/src/palette.ts` | Command palette (`Ctrl+Shift+P`) |
+| `src/renderer/src/editor/slash.ts` | Slash menu editor plugin: trigger, query, close rules, keys |
+| `src/renderer/src/slash-items.ts` | Slash menu commands, availability per context, filtering |
+| `src/renderer/src/slash-menu.ts` | Slash menu popup |
 | `src/renderer/src/ribbon.ts` | Formatting toolbar: add the command in `commands.ts`, then its id in `GROUPS` |
 | `src/renderer/src/editor/syntax/` | Markdown scanners: formulas, callouts, footnotes, raw HTML, escaping |
 | `src/renderer/src/editor/paste/` | Paste handling: HTML cleanup and TeX recovery, Markdown detection |
