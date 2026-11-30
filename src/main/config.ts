@@ -1,7 +1,7 @@
 // App-Einstellungen (nicht die Notizen!) in %APPDATA%\Notizen\config.json
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { UiState } from '../shared/api'
+import type { NoteRef, UiState } from '../shared/api'
 import { atomicWrite } from './atomic'
 
 export interface Bounds {
@@ -33,7 +33,27 @@ export interface Config {
   capture: CaptureConfig
 }
 
-export const DEFAULT_UI: UiState = { tabs: [], active: null, expanded: [], sidebarWidth: 260, recent: [] }
+export const DEFAULT_UI: UiState = { tabs: [], active: null, expanded: [], sidebarWidth: 260, recent: [], recentNotes: [], favorites: [] }
+
+/** Only well-formed refs survive (non-empty string id, string path); first occurrence of an id wins. */
+export function noteRefs(raw: unknown): NoteRef[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const out: NoteRef[] = []
+  for (const r of raw) {
+    if (!r || typeof r !== 'object') continue
+    const { id, path } = r as Record<string, unknown>
+    if (typeof id !== 'string' || !id || typeof path !== 'string' || seen.has(id)) continue
+    seen.add(id)
+    out.push({ id, path })
+  }
+  return out
+}
+
+/** UI state after switching the notes folder: defaults, but the global lists stay. */
+export function uiForNewVault(ui: UiState): UiState {
+  return { ...DEFAULT_UI, recent: ui.recent ?? [], recentNotes: ui.recentNotes ?? [], favorites: ui.favorites ?? [] }
+}
 
 /** Only string entries survive, so a broken file cannot crash the load. */
 function strings(raw: unknown): string[] {
@@ -78,7 +98,9 @@ export class ConfigStore {
     this.data = {
       ...defaults,
       ...loaded,
-      ui: { ...DEFAULT_UI, ...(loaded.ui ?? {}), recent: strings(loaded.ui?.recent) },
+      ui: { ...DEFAULT_UI, ...(loaded.ui ?? {}), recent: strings(loaded.ui?.recent),
+        recentNotes: noteRefs(loaded.ui?.recentNotes),
+        favorites: noteRefs(loaded.ui?.favorites) },
       capture: normalizeCapture(loaded.capture)
     }
   }

@@ -18,10 +18,10 @@ import { existsSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { INBOX_DIR, type SaveRequest, type UiState } from '../shared/api'
+import { INBOX_DIR, type NoteRef, type SaveRequest, type UiState } from '../shared/api'
 import { CaptureService } from './capture-service'
 import { createCaptureWindow, type CaptureWindow } from './capture-window'
-import { ConfigStore, DEFAULT_UI } from './config'
+import { ConfigStore, uiForNewVault } from './config'
 import { DumpIndex } from './dump-lists'
 import { TabAppendBridge } from './tab-append'
 import { Vault } from './vault'
@@ -275,7 +275,7 @@ function registerIpc(): void {
     })
     if (r.canceled || !r.filePaths[0]) return null
     config.data.vaultPath = r.filePaths[0]
-    config.data.ui = { ...DEFAULT_UI, recent: config.data.ui.recent ?? [] }
+    config.data.ui = uiForNewVault(config.data.ui)
     config.save()
     openVault(r.filePaths[0])
     return vault.root
@@ -310,6 +310,8 @@ function registerIpc(): void {
   h('createTemplate', (name: string) => vault.createTemplate(name))
   h('search', (q: string) => vault.search(q))
   h('findById', (id: string) => vault.findById(id))
+  h('resolveNotes', (refs: NoteRef[]) => vault.resolveNotes(refs))
+  h('noteId', (p: string) => vault.noteId(p))
   h('reveal', (p: string) => shell.showItemInFolder(vault.abs(p)))
   h('openExternal', async (url: string) => {
     if (/^(https?|mailto):/i.test(url)) await shell.openExternal(url)
