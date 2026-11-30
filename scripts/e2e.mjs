@@ -698,7 +698,7 @@ check(slashText.includes('Datum 1/2 und https://x.ch/a'), 'Slash: 1/2 und URL bl
 check(slashText.includes('/xy'), 'Slash: /xy bleibt gespeichert')
 check(slashText.includes('| --- | --- | --- |') && !slashText.includes('/ta'), 'Slash: Tabelle eingefügt, /ta entfernt')
 
-// ---------- 9c. Zuletzt geöffnet und Favoriten ----------
+// ---------- 9d. Zuletzt geöffnet und Favoriten ----------
 for (const [title, body] of [['Verlauf A', 'Text A'], ['Verlauf B', 'Text B']]) {
   await win.click('#new-note')
   await sleep(300)
