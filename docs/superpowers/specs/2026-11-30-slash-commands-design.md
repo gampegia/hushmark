@@ -59,7 +59,10 @@ sense, and every way of leaving it without choosing keeps the text exactly as ty
    current block like the toolbar button does. When the `/query` ends the block and a space comes
    right before the `/`, block commands remove that space too: `foo /h1` becomes heading `foo`,
    not `foo ` (a trailing space would be saved once and dropped on the next load, which breaks
-   goal 7). Link and image keep the space.
+   goal 7). Block inserts (table, divider, callout, formula) split a block when the `/query` sits
+   in its middle, so they always remove the spaces, tabs, NBSP and hard breaks directly before the
+   `/` and directly after the query: `## foo /tabl bar` becomes heading `foo`, the table, heading
+   `bar`. Link and image keep the space.
    Link and image are asynchronous (see "Commands" below); for them the `/query` stays until the
    user has chosen, and is then replaced in the same transaction as the insert.
 6. **Mouse.** A click on a row runs it. Hovering a row does not move the keyboard focus (no
@@ -73,6 +76,8 @@ sense, and every way of leaving it without choosing keeps the text exactly as ty
    in list items, task items and callout bodies (unstable trailing lines); headings are hidden in
    list items (`toggleHeading` lifts the block out of the list, which is surprising); quote in a
    list item fails `can()`. The plan's matrix decides the rest and pins it in tests.
+   The command palette hides table, callout and formula while the caret is in a table cell, code
+   block or callout title (same context check as the slash trigger).
 
 ## Commands
 

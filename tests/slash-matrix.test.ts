@@ -43,6 +43,8 @@ const CONTEXTS: readonly Context[] = [
   { name: 'hardBreak', md: 'foo', lead: '', prep: (e) => void e.commands.setHardBreak() },
   { name: 'nbsp', md: 'foo', lead: '\u00a0' },
   { name: 'midBlock', md: 'foo bar', lead: ' ' },
+  // final review I1: block insert mid-heading must not leave a trailing space on "## foo"
+  { name: 'headingMid', md: '## foo bar', lead: ' ' },
   { name: 'calloutSecond', md: '> [!NOTE]\n> a\n>\n> foo', lead: ' ' }
 ]
 
@@ -66,6 +68,7 @@ const OFFERED: Record<string, readonly string[]> = {
   hardBreak: ALL,
   nbsp: ALL,
   midBlock: ALL,
+  headingMid: without('format.h2', 'format.bulletList', 'format.orderedList', 'format.taskList'),
   calloutSecond: without('insert.hr')
 }
 
@@ -105,6 +108,10 @@ const host = {
 }
 
 const queryOf = (id: string) => id.split('.')[1].slice(0, 4)
+
+/** Block inserts split a mid-block "foo /query bar" into "foo", the block, "bar" (no blank left on either side). */
+const MID = new Set(['midBlock', 'headingMid'])
+const BLOCK_INSERT = new Set(['insert.callout', 'insert.formula', 'insert.table', 'insert.hr'])
 
 /** Editor in the context with lead + '/' + query typed; returns it with its open session. */
 const open = (ctx: Context, query: string) => {
@@ -205,6 +212,11 @@ describe.each(CONTEXTS)('slash in $name', (ctx) => {
     expect(md2, 'save 2').toBe(md1)
     expect(md3, 'save 3').toBe(md1)
     expect(md1).not.toContain('/' + query)
+    if (MID.has(ctx.name) && BLOCK_INSERT.has(id)) {
+      expect(md1, 'no blank after foo').not.toMatch(/foo[ \t\u00a0]/)
+      expect(md1, 'no blank before bar').not.toMatch(/(^|[^#])[ \t\u00a0]bar/m)
+      expect(md1).toContain('bar')
+    }
     const back = track(mountEditor(md1))
     expect(EXPECT[id](back.state.doc), md1).toBe(true)
   })

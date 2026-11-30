@@ -3,10 +3,14 @@
 import type { Editor } from '@tiptap/core'
 import { SLASH_IDS, commandById, type Command, type EditorHost } from './commands'
 import { matchCommands } from './command-match'
-import { closeSlash, slashReplaceRange, type SlashHooks, type SlashKey, type SlashSession } from './editor/slash'
+import { closeSlash, slashReplaceRange, type SlashHooks, type SlashKey, type SlashRangeKind, type SlashSession } from './editor/slash'
 
-/** Inline commands keep the space before '/' (block commands strip it at the block end). */
+/** Inline commands keep the space before '/' (block toggles strip it at the block end). */
 export const SLASH_INLINE: ReadonlySet<string> = new Set(['insert.link', 'insert.image'])
+/** Block inserts strip the blanks before '/' and after the query (see slashReplaceRange). */
+export const SLASH_INSERT: ReadonlySet<string> = new Set(['insert.callout', 'insert.formula', 'insert.table', 'insert.hr'])
+
+const kindOf = (cmd: Command): SlashRangeKind => (SLASH_INLINE.has(cmd.id) ? 'inline' : SLASH_INSERT.has(cmd.id) ? 'insert' : 'toggle')
 
 /**
  * Ids hidden while the '/' sits inside a node of this type (any ancestor counts, the textblock too).
@@ -40,7 +44,7 @@ function denied(editor: Editor, s: SlashSession): Set<string> {
   return out
 }
 
-const rangeFor = (editor: Editor, s: SlashSession, cmd: Command) => slashReplaceRange(editor.state, s, !SLASH_INLINE.has(cmd.id))
+const rangeFor = (editor: Editor, s: SlashSession, cmd: Command) => slashReplaceRange(editor.state, s, kindOf(cmd))
 
 /** Commands that can run here (deny list, then a dry run with the query removed), in SLASH_IDS order. */
 export function slashAvailable(editor: Editor, s: SlashSession, host: EditorHost): Command[] {
@@ -54,7 +58,7 @@ export function slashMatches(editor: Editor, s: SlashSession, host: EditorHost):
   return matchCommands(items, s.query, []).map((m) => m.cmd)
 }
 
-/** Closes the session, then runs cmd.edit with the replace range (block commands per slashReplaceRange). */
+/** Closes the session, then runs cmd.edit with the replace range (per slashReplaceRange and kindOf). */
 export function runSlash(editor: Editor, s: SlashSession, cmd: Command, host: EditorHost): void {
   const range = rangeFor(editor, s, cmd)
   closeSlash(editor)

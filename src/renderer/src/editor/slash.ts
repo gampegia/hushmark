@@ -2,6 +2,7 @@
 // The plugin only tracks, decorates and hands keys to hooks; the menu model and popup live elsewhere.
 import { Extension, type AnyExtension, type Editor } from '@tiptap/core'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
+import type { Node as PMNode, ResolvedPos } from '@tiptap/pm/model'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { EditRange } from '../commands'
 
@@ -20,7 +21,7 @@ type SlashMeta = { open: number } | { close: true }
 export const slashKey = new PluginKey<SlashSession | null>('slashCommands')
 
 const MAX_QUERY = 30
-const BLANK = new Set([' ', '\t', ' '])
+const BLANK = new Set([' ', '\t', '\u00a0'])
 const TEXTBLOCKS = new Set(['paragraph', 'heading'])
 const NO_SLASH_IN = new Set(['table', 'footnoteDef', 'footnoteGroup'])
 const KEYS = new Set<string>(['ArrowUp', 'ArrowDown', 'Enter', 'Tab'])
@@ -35,30 +36,47 @@ export function closeSlash(editor: Editor): void {
   editor.view.dispatch(editor.state.tr.setMeta(slashKey, { close: true } satisfies SlashMeta).setMeta('addToHistory', false))
 }
 
+/** How a command treats the blanks around `/query`: inline keeps them, toggle acts on the block, insert adds a block. */
+export type SlashRangeKind = 'inline' | 'toggle' | 'insert'
+
+const isBlank = (node: PMNode | null | undefined, atEnd: boolean): boolean =>
+  !!node && (node.type.name === 'hardBreak' || (node.isText && BLANK.has(atEnd ? node.text!.slice(-1) : node.text![0])))
+
 /**
- * Range a command replaces: from..to; block commands also take the run of spaces, tabs, NBSP and
- * hard breaks before '/' when `to` is the end of the textblock (a trailing hard break does not round-trip).
+ * Range a command replaces: from..to, widened over runs of spaces, tabs, NBSP and hard breaks
+ * (they would be saved once and dropped on reload). Toggle commands take the run before '/' when
+ * `to` ends the textblock; insert commands take the run before '/' and the run after the query
+ * (a mid-block insert splits the block, each half would keep its blank). Inline: from..to only.
  */
-export function slashReplaceRange(state: EditorState, s: SlashSession, block: boolean): EditRange {
-  let from = s.from
-  const $to = state.doc.resolve(s.to)
-  if (block && s.to === $to.end()) {
+export function slashReplaceRange(state: EditorState, s: SlashSession, kind: SlashRangeKind): EditRange {
+  let { from, to } = s
+  const $to = state.doc.resolve(to)
+  if (kind === 'insert' || (kind === 'toggle' && to === $to.end())) {
     const start = $to.start()
-    while (from > start) {
-      const before = state.doc.resolve(from).nodeBefore
-      if (!before || !(before.type.name === 'hardBreak' || (before.isText && BLANK.has(before.text!.slice(-1))))) break
-      from--
-    }
+    while (from > start && isBlank(state.doc.resolve(from).nodeBefore, true)) from--
   }
-  return { from, to: s.to }
+  if (kind === 'insert') {
+    const end = $to.end()
+    while (to < end && isBlank(state.doc.resolve(to).nodeAfter, false)) to++
+  }
+  return { from, to }
+}
+
+/**
+ * Context where a block may be inserted (and '/' may open): not inside a table or footnote, and a
+ * caret's textblock is a paragraph or heading (not a code block or callout title).
+ */
+export function blockInsertAllowed($pos: ResolvedPos): boolean {
+  if ($pos.parent.isTextblock && !TEXTBLOCKS.has($pos.parent.type.name)) return false
+  for (let d = $pos.depth; d > 0; d--) if (NO_SLASH_IN.has($pos.node(d).type.name)) return false
+  return true
 }
 
 function canOpen(view: EditorView, from: number, to: number, text: string): boolean {
   if (text !== '/' || from !== to || view.composing) return false
   const { state } = view
   const $from = state.doc.resolve(from)
-  if (!TEXTBLOCKS.has($from.parent.type.name)) return false
-  for (let d = $from.depth; d > 0; d--) if (NO_SLASH_IN.has($from.node(d).type.name)) return false
+  if (!$from.parent.isTextblock || !blockInsertAllowed($from)) return false
   if ((state.storedMarks ?? $from.marks()).some((m) => m.type.spec.code)) return false
   if ($from.parentOffset === 0) return true
   const before = $from.nodeBefore
@@ -113,7 +131,7 @@ export function slashCommands(hooks?: SlashHooks): AnyExtension {
           // The session starts in the same transaction as the typed '/'.
           handleTextInput(view, from, to, text) {
             if (!canOpen(view, from, to, text)) return false
-            view.dispatch(view.state.tr.insertText('/', from, to).setMeta(slashKey, { open: from } satisfies SlashMeta))
+            view.dispatch(view.state.tr.insertText('/', from, to).setMeta(slashKey, { open: from } satisfies SlashMeta).scrollIntoView())
             return true
           },
           handleKeyDown(view, event) {

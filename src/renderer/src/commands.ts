@@ -7,6 +7,7 @@ import { NodeSelection, TextSelection, type Selection, type Transaction } from '
 import type { Node as PMNode } from '@tiptap/pm/model'
 import type { Matchable } from './command-match'
 import { dirOf, insertImageFiles, rangeReads } from './editor/note-editor'
+import { blockInsertAllowed } from './editor/slash'
 import type { IconName } from './icons'
 import type { Tab } from './tabs'
 import { el } from './ui'
@@ -140,12 +141,17 @@ function insertBlock(
 const always = (): boolean => true
 const hasTab = (ctx: CommandContext): boolean => ctx.tab !== null
 const hasNote = (ctx: CommandContext): boolean => ctx.activeNote !== null
+/** Tab, and the selection is not in a table cell, code block or callout title (the block would be lost or break the cell). */
+const canInsertBlock = (ctx: CommandContext): boolean =>
+  !!ctx.tab && !ctx.tab.editor.isDestroyed && blockInsertAllowed(ctx.tab.editor.state.selection.$from)
 
 /** Editor command: available with a tab, run applies `edit` to the tab's live editor. */
-function editorCmd(c: Omit<Command, 'available' | 'run' | 'edit'> & { edit: NonNullable<Command['edit']> }): Command {
+function editorCmd(
+  c: Omit<Command, 'available' | 'run' | 'edit'> & { edit: NonNullable<Command['edit']> } & Partial<Pick<Command, 'available'>>
+): Command {
   return {
-    ...c,
     available: hasTab,
+    ...c,
     run: (ctx) => {
       if (ctx.tab && !ctx.tab.editor.isDestroyed) c.edit(ctx.tab.editor, ctx.app)
     }
@@ -230,16 +236,19 @@ export const COMMANDS: readonly Command[] = [
   editorCmd({ id: 'insert.hr', title: 'Trennlinie', group: 'Einfügen', icon: 'hr', keywords: ['divider', 'rule', 'hr', 'linie'], edit: (e, _h, r, dry) => at(e, r, dry).setHorizontalRule().run() }),
   editorCmd({
     id: 'insert.table', title: 'Tabelle', group: 'Einfügen', icon: 'table', keywords: ['table', 'tabelle', 'grid', 'raster'],
+    available: canInsertBlock,
     edit: (e, _h, r, dry) => at(e, r, dry).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
   }),
   editorCmd({
     id: 'insert.formula', title: 'Formel', group: 'Einfügen', icon: 'sigma', keywords: ['formula', 'formel', 'math', 'latex', 'gleichung'],
+    available: canInsertBlock,
     // Selecting the node opens its source field (math view).
     edit: (e, _h, r, dry) =>
       insertBlock(at(e, r, dry), { type: 'blockMath', attrs: { latex: '' } }, (tr, _node, pos) => NodeSelection.create(tr.doc, pos)).run()
   }),
   editorCmd({
     id: 'insert.callout', title: 'Hinweisbox', group: 'Einfügen', icon: 'callout', keywords: ['callout', 'hinweis', 'note', 'box', 'tipp', 'warnung'],
+    available: canInsertBlock,
     edit: (e, _h, r, dry) =>
       insertBlock(
         at(e, r, dry),

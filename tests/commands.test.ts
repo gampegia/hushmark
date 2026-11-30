@@ -23,7 +23,9 @@ function fakeCtx(over: Partial<Ctx> = {}): Ctx {
 }
 
 const chain = vi.fn()
-const tab = { editor: { isDestroyed: false, chain } } as unknown as Tab
+// Caret at the doc level: no textblock, no table (block inserts are available)
+const state = { selection: { $from: { parent: { isTextblock: false }, depth: 0 } } }
+const tab = { editor: { isDestroyed: false, chain, state } } as unknown as Tab
 
 describe('command registry', () => {
   it('ids are unique and groups follow GROUP_ORDER', () => {
@@ -246,6 +248,38 @@ describe('editor commands with a range', () => {
     expect(node.type.name).toBe('blockMath')
     expect(node.attrs.latex).toBe('')
     expect(e.view.dom.querySelector('textarea.math-source')).not.toBeNull()
+  })
+
+  it('palette: table, callout and formula are not available with the caret in a table cell', () => {
+    const blocks = ['insert.table', 'insert.callout', 'insert.formula']
+    const avail = (e: Editor) => blocks.map((i) => commandById(i).available(fakeCtx({ tab: { editor: e } as unknown as Tab, tabCount: 1 })))
+    const e = mountEditor('| a | b |\n| --- | --- |\n| c | d |\n\nfoo')
+    let cell = -1
+    e.state.doc.descendants((n, p) => {
+      if (cell < 0 && n.isText && n.text === 'c') cell = p + 1
+    })
+    e.commands.setTextSelection(cell)
+    expect(e.state.selection.$from.node(-1).type.name).toBe('tableCell')
+    expect(avail(e)).toEqual([false, false, false])
+    e.commands.setTextSelection(e.state.doc.content.size - 1) // in "foo"
+    expect(e.state.selection.$from.parent.type.name).toBe('paragraph')
+    expect(avail(e)).toEqual([true, true, true])
+    // insert.hr keeps its pre-existing palette behaviour (out of scope)
+    e.commands.setTextSelection(cell)
+    expect(commandById('insert.hr').available(fakeCtx({ tab: { editor: e } as unknown as Tab, tabCount: 1 }))).toBe(true)
+  })
+
+  it('palette: block inserts are not available in a code block or callout title', () => {
+    const blocks = ['insert.table', 'insert.callout', 'insert.formula']
+    const avail = (e: Editor) => blocks.map((i) => commandById(i).available(fakeCtx({ tab: { editor: e } as unknown as Tab, tabCount: 1 })))
+    const code = mountEditor('```\nfoo\n```')
+    code.commands.setTextSelection(2)
+    expect(code.state.selection.$from.parent.type.name).toBe('codeBlock')
+    expect(avail(code)).toEqual([false, false, false])
+    const callout = mountEditor('> [!NOTE] Titel\n> foo')
+    callout.commands.setTextSelection(2)
+    expect(callout.state.selection.$from.parent.type.name).toBe('calloutTitle')
+    expect(avail(callout)).toEqual([false, false, false])
   })
 
   it('insert.link passes the range to the host', () => {

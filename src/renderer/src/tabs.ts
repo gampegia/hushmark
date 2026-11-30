@@ -78,9 +78,9 @@ export class Tabs {
   onEditorTransaction: () => void = () => {}
   /** Aktueller Notiz-Index (setzt main.ts); Grundlage für das Umschreiben von Links in ungespeicherten Tabs */
   noteIndex: () => NoteIndex = () => createNoteIndex([])
-  /** Link-Anbindung für neue Editoren (setzt main.ts mit dem LinkController) */
   /** Slash menu hooks, set by main.ts before any tab opens */
   slashHooks: SlashHooks | null = null
+  /** Link-Anbindung für neue Editoren (setzt main.ts mit dem LinkController) */
   linkHost: ((getPath: () => string) => EditorLinkHost) | null = null
   /** Umbenennen/Verschieben/Löschen laufen nacheinander, nie gleichzeitig (siehe exclusive) */
   private exclusiveQueue: Promise<unknown> = Promise.resolve()

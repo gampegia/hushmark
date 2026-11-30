@@ -356,12 +356,12 @@ describe('replace range', () => {
     const e = make('foo')
     caretEnd(e)
     type(e, '  /h1')
-    expect(slashReplaceRange(e.state, slashSession(e.state)!, true)).toEqual({ from: 4, to: 9 })
+    expect(slashReplaceRange(e.state, slashSession(e.state)!, 'toggle')).toEqual({ from: 4, to: 9 })
 
     const f = make('foo')
     caretEnd(f)
     type(f, ' \t\u00a0/h1')
-    expect(slashReplaceRange(f.state, slashSession(f.state)!, true)).toEqual({ from: 4, to: 10 })
+    expect(slashReplaceRange(f.state, slashSession(f.state)!, 'toggle')).toEqual({ from: 4, to: 10 })
   })
 
   it('block command at the block end also takes hard breaks before "/" (a trailing break does not round-trip)', () => {
@@ -372,8 +372,8 @@ describe('replace range', () => {
     e.commands.setHardBreak()
     type(e, '/h1')
     // foo = 1..4, break 4, space 5, break 6, "/h1" 7..10
-    expect(slashReplaceRange(e.state, slashSession(e.state)!, true)).toEqual({ from: 4, to: 10 })
-    expect(slashReplaceRange(e.state, slashSession(e.state)!, false)).toEqual({ from: 7, to: 10 })
+    expect(slashReplaceRange(e.state, slashSession(e.state)!, 'toggle')).toEqual({ from: 4, to: 10 })
+    expect(slashReplaceRange(e.state, slashSession(e.state)!, 'inline')).toEqual({ from: 7, to: 10 })
   })
 
   it('not at the block end, or inline: only "/query"', () => {
@@ -381,21 +381,62 @@ describe('replace range', () => {
     e.commands.setTextSelection(4)
     type(e, ' /h1')
     const s = slashSession(e.state)!
-    expect(slashReplaceRange(e.state, s, true)).toEqual({ from: 5, to: 8 })
+    expect(slashReplaceRange(e.state, s, 'toggle')).toEqual({ from: 5, to: 8 })
 
     const f = make('foo')
     caretEnd(f)
     type(f, ' /h1')
     const t = slashSession(f.state)!
-    expect(slashReplaceRange(f.state, t, false)).toEqual({ from: 5, to: 8 })
-    expect(slashReplaceRange(f.state, t, true)).toEqual({ from: 4, to: 8 })
+    expect(slashReplaceRange(f.state, t, 'inline')).toEqual({ from: 5, to: 8 })
+    expect(slashReplaceRange(f.state, t, 'toggle')).toEqual({ from: 4, to: 8 })
+  })
+
+  it('block insert mid-block takes the blanks before "/" and after the query', () => {
+    const e = make('foo bar')
+    e.commands.setTextSelection(4)
+    type(e, ' /tabl')
+    // "foo" 1..4, space 4, "/tabl" 5..10, space 10, "bar" 11..14
+    const s = slashSession(e.state)!
+    expect(slashReplaceRange(e.state, s, 'insert')).toEqual({ from: 4, to: 11 })
+    expect(slashReplaceRange(e.state, s, 'toggle')).toEqual({ from: 5, to: 10 })
+    expect(slashReplaceRange(e.state, s, 'inline')).toEqual({ from: 5, to: 10 })
+
+    const f = make('foo')
+    caretEnd(f)
+    type(f, ' \t/hr')
+    f.commands.setHardBreak()
+    type(f, '\u00a0bar')
+    // "foo" 1..4, space 4, tab 5, "/hr" 6..9, break 9, NBSP 10, "bar" 11..14
+    const t = { from: 6, to: 9, query: 'hr' }
+    expect(slashReplaceRange(f.state, t, 'insert')).toEqual({ from: 4, to: 11 })
+  })
+
+  it('block insert at the block end takes only the blanks before "/"', () => {
+    const e = make('foo')
+    caretEnd(e)
+    type(e, ' /tabl')
+    expect(slashReplaceRange(e.state, slashSession(e.state)!, 'insert')).toEqual({ from: 4, to: 10 })
+  })
+
+  it('undo after a mid-block insert restores "foo /tabl bar"', () => {
+    const e = make('foo bar')
+    e.commands.setTextSelection(4)
+    type(e, ' /tabl')
+    const s = slashSession(e.state)!
+    commandById('insert.table')!.edit!(e, host, slashReplaceRange(e.state, s, 'insert'))
+    const doc = e.state.doc
+    expect(doc.firstChild!.textContent).toBe('foo')
+    expect(doc.child(1).type.name).toBe('table')
+    expect(doc.lastChild!.textContent).toBe('bar')
+    e.commands.undo()
+    expect(e.getMarkdown()).toBe('foo /tabl bar')
   })
 
   it('a "/" at the block start has nothing before it to take', () => {
     const e = make('')
     caretEnd(e)
     type(e, '/h1')
-    expect(slashReplaceRange(e.state, slashSession(e.state)!, true)).toEqual({ from: 1, to: 4 })
+    expect(slashReplaceRange(e.state, slashSession(e.state)!, 'toggle')).toEqual({ from: 1, to: 4 })
   })
 
   it('undo after a slash command restores /query', () => {
@@ -403,7 +444,7 @@ describe('replace range', () => {
     caretEnd(e)
     type(e, ' /h1')
     const s = slashSession(e.state)!
-    commandById('format.h1')!.edit!(e, host, slashReplaceRange(e.state, s, true))
+    commandById('format.h1')!.edit!(e, host, slashReplaceRange(e.state, s, 'toggle'))
     expect(e.getMarkdown().trimEnd()).toBe('# foo')
     e.commands.undo()
     expect(e.getMarkdown()).toBe('foo /h1')
@@ -419,7 +460,7 @@ describe('replace range', () => {
       caretEnd(e)
       type(e, ' /h1')
       const s = slashSession(e.state)!
-      commandById('format.h1')!.edit!(e, host, slashReplaceRange(e.state, s, true))
+      commandById('format.h1')!.edit!(e, host, slashReplaceRange(e.state, s, 'toggle'))
       expect(e.getMarkdown().trimEnd()).toBe('# foo')
       for (let i = 0; i < 5; i++) {
         e.commands.undo()
