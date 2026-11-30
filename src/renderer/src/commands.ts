@@ -1,7 +1,10 @@
 // Command registry: every action the palette offers, in group order.
 // Editor commands carry `edit`, the TipTap chain the toolbar uses too.
 // Side effects go through ctx.app, so this module never touches Tabs, Explorer or window.api.
-import type { Editor } from '@tiptap/core'
+import type { ChainedCommands, Editor, JSONContent } from '@tiptap/core'
+import { closeHistory } from '@tiptap/pm/history'
+import { NodeSelection, TextSelection, type Selection, type Transaction } from '@tiptap/pm/state'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import type { Matchable } from './command-match'
 import { dirOf, insertImageFiles } from './editor/note-editor'
 import type { IconName } from './icons'
@@ -11,7 +14,10 @@ import { el } from './ui'
 export type CommandGroup = 'Notiz' | 'Navigation' | 'Format' | 'Einfügen' | 'App'
 export const GROUP_ORDER: readonly CommandGroup[] = ['Notiz', 'Navigation', 'Format', 'Einfügen', 'App']
 
-export interface EditorHost { editLink(editor: Editor): void }
+/** Document range a command replaces, e.g. the typed `/query` of the slash menu. */
+export interface EditRange { from: number; to: number }
+
+export interface EditorHost { editLink(editor: Editor, range?: EditRange): void }
 
 export interface AppActions extends EditorHost {
   newNote(): void
@@ -63,8 +69,12 @@ export interface Command {
   /** extra tooltip text */
   hint?: string
   icon?: IconName
-  /** Editor commands only: the TipTap chain, shared with the toolbar */
-  edit?(editor: Editor, host: EditorHost): void
+  /**
+   * Editor commands only: the TipTap chain, shared with the toolbar. With `range`, that range is
+   * deleted in the same transaction (own undo step). `dry` only asks `editor.can()`, nothing changes.
+   * Returns the chain's result.
+   */
+  edit?(editor: Editor, host: EditorHost, range?: EditRange, dry?: boolean): boolean
   available(ctx: CommandContext): boolean
   run(ctx: CommandContext): void
   /** Second palette step (templates); when set, run is not called */
@@ -78,6 +88,50 @@ export function pickImage(e: Editor): void {
   input.multiple = true
   input.onchange = () => insertImageFiles(e, [...(input.files ?? [])])
   input.click()
+}
+
+/**
+ * Start of every editor command chain: `editor.chain().focus()`, or `editor.can().chain()` when dry.
+ * With a range: close the history group (the typed query stays its own undo step), then delete it.
+ */
+export function at(editor: Editor, range?: EditRange, dry?: boolean): ChainedCommands {
+  // A can() chain is never dispatched, so deleting on its transaction is safe and lets the
+  // following commands see the document without the range (stock deleteRange skips it when dry).
+  if (dry) return range ? editor.can().chain().command(({ tr }) => (tr.delete(range.from, range.to), true)) : editor.can().chain()
+  const chain = editor.chain().focus()
+  return range ? chain.command(({ tr }) => (closeHistory(tr), true)).deleteRange(range) : chain
+}
+
+/**
+ * Inserts a block at the selection, then places the selection in or on it via `select`
+ * (given the transaction, the inserted node and its position).
+ */
+function insertBlock(
+  chain: ChainedCommands,
+  content: JSONContent,
+  select: (tr: Transaction, node: PMNode, pos: number) => Selection
+): ChainedCommands {
+  let start = 0
+  let steps = 0
+  return chain
+    .command(({ tr }) => {
+      start = tr.selection.from
+      steps = tr.steps.length
+      return true
+    })
+    .insertContent(content)
+    .command(({ tr, dispatch }) => {
+      if (!dispatch) return true
+      const from = tr.mapping.slice(steps).map(start, -1)
+      let found = -1
+      tr.doc.nodesBetween(from, tr.doc.content.size, (node, pos) => {
+        if (found < 0 && pos >= from && node.type.name === content.type) found = pos
+        return found < 0
+      })
+      if (found < 0) return false
+      tr.setSelection(select(tr, tr.doc.nodeAt(found)!, found))
+      return true
+    })
 }
 
 const always = (): boolean => true
@@ -101,9 +155,9 @@ function cmd(c: Omit<Command, 'available'> & Partial<Pick<Command, 'available'>>
 
 const heading = (level: 1 | 2 | 3): Command =>
   editorCmd({
-    id: `format.h${level}`, title: `Überschrift ${level}`, group: 'Format', shortcut: `Ctrl+${level}`,
+    id: `format.h${level}`, title: `Überschrift ${level}`, group: 'Format', shortcut: `Ctrl+${level}`, icon: `heading${level}`,
     keywords: ['heading', 'titel', `h${level}`],
-    edit: (e) => e.chain().focus().toggleHeading({ level }).run()
+    edit: (e, _h, r, dry) => at(e, r, dry).toggleHeading({ level }).run()
   })
 
 export const COMMANDS: readonly Command[] = [
@@ -153,24 +207,44 @@ export const COMMANDS: readonly Command[] = [
   cmd({ id: 'nav.closeTab', title: 'Tab schliessen', group: 'Navigation', shortcut: 'Ctrl+W', icon: 'x', keywords: ['close', 'tab', 'schliessen'], available: hasTab, run: (ctx) => ctx.app.closeTab() }),
 
   // Format
-  editorCmd({ id: 'format.bold', title: 'Fett', group: 'Format', shortcut: 'Ctrl+B', icon: 'bold', keywords: ['bold', 'strong'], edit: (e) => e.chain().focus().toggleBold().run() }),
-  editorCmd({ id: 'format.italic', title: 'Kursiv', group: 'Format', shortcut: 'Ctrl+I', icon: 'italic', keywords: ['italic', 'emphasis'], edit: (e) => e.chain().focus().toggleItalic().run() }),
-  editorCmd({ id: 'format.strike', title: 'Durchgestrichen', group: 'Format', shortcut: 'Ctrl+Shift+S', icon: 'strike', keywords: ['strikethrough', 'strike'], edit: (e) => e.chain().focus().toggleStrike().run() }),
-  editorCmd({ id: 'format.highlight', title: 'Markieren', group: 'Format', shortcut: 'Ctrl+Shift+H', icon: 'highlight', keywords: ['highlight', 'mark', 'gelb'], edit: (e) => e.chain().focus().toggleHighlight().run() }),
-  editorCmd({ id: 'format.code', title: 'Code', group: 'Format', shortcut: 'Ctrl+E', icon: 'code', keywords: ['code', 'inline'], edit: (e) => e.chain().focus().toggleCode().run() }),
+  editorCmd({ id: 'format.bold', title: 'Fett', group: 'Format', shortcut: 'Ctrl+B', icon: 'bold', keywords: ['bold', 'strong'], edit: (e, _h, r, dry) => at(e, r, dry).toggleBold().run() }),
+  editorCmd({ id: 'format.italic', title: 'Kursiv', group: 'Format', shortcut: 'Ctrl+I', icon: 'italic', keywords: ['italic', 'emphasis'], edit: (e, _h, r, dry) => at(e, r, dry).toggleItalic().run() }),
+  editorCmd({ id: 'format.strike', title: 'Durchgestrichen', group: 'Format', shortcut: 'Ctrl+Shift+S', icon: 'strike', keywords: ['strikethrough', 'strike'], edit: (e, _h, r, dry) => at(e, r, dry).toggleStrike().run() }),
+  editorCmd({ id: 'format.highlight', title: 'Markieren', group: 'Format', shortcut: 'Ctrl+Shift+H', icon: 'highlight', keywords: ['highlight', 'mark', 'gelb'], edit: (e, _h, r, dry) => at(e, r, dry).toggleHighlight().run() }),
+  editorCmd({ id: 'format.code', title: 'Code', group: 'Format', shortcut: 'Ctrl+E', icon: 'code', keywords: ['code', 'inline'], edit: (e, _h, r, dry) => at(e, r, dry).toggleCode().run() }),
   heading(1),
   heading(2),
   heading(3),
-  editorCmd({ id: 'format.bulletList', title: 'Aufzählung', group: 'Format', shortcut: 'Ctrl+Shift+8', icon: 'list', keywords: ['bullet', 'list', 'liste'], edit: (e) => e.chain().focus().toggleBulletList().run() }),
-  editorCmd({ id: 'format.orderedList', title: 'Nummerierte Liste', group: 'Format', shortcut: 'Ctrl+Shift+7', icon: 'listOrdered', keywords: ['numbered', 'ordered', 'list', 'liste'], edit: (e) => e.chain().focus().toggleOrderedList().run() }),
-  editorCmd({ id: 'format.taskList', title: 'Checkliste', group: 'Format', shortcut: 'Ctrl+Shift+9', icon: 'listChecks', keywords: ['checkbox', 'todo', 'task', 'aufgabe'], edit: (e) => e.chain().focus().toggleTaskList().run() }),
-  editorCmd({ id: 'format.quote', title: 'Zitat', group: 'Format', shortcut: 'Ctrl+Shift+B', icon: 'quote', keywords: ['quote', 'blockquote'], edit: (e) => e.chain().focus().toggleBlockquote().run() }),
-  editorCmd({ id: 'format.codeBlock', title: 'Codeblock', group: 'Format', shortcut: 'Ctrl+Alt+C', icon: 'codeBlock', keywords: ['code block', 'codeblock', 'pre'], edit: (e) => e.chain().focus().toggleCodeBlock().run() }),
+  editorCmd({ id: 'format.bulletList', title: 'Aufzählung', group: 'Format', shortcut: 'Ctrl+Shift+8', icon: 'list', keywords: ['bullet', 'list', 'liste'], edit: (e, _h, r, dry) => at(e, r, dry).toggleBulletList().run() }),
+  editorCmd({ id: 'format.orderedList', title: 'Nummerierte Liste', group: 'Format', shortcut: 'Ctrl+Shift+7', icon: 'listOrdered', keywords: ['numbered', 'ordered', 'list', 'liste'], edit: (e, _h, r, dry) => at(e, r, dry).toggleOrderedList().run() }),
+  editorCmd({ id: 'format.taskList', title: 'Checkliste', group: 'Format', shortcut: 'Ctrl+Shift+9', icon: 'listChecks', keywords: ['checkbox', 'todo', 'task', 'aufgabe'], edit: (e, _h, r, dry) => at(e, r, dry).toggleTaskList().run() }),
+  editorCmd({ id: 'format.quote', title: 'Zitat', group: 'Format', shortcut: 'Ctrl+Shift+B', icon: 'quote', keywords: ['quote', 'blockquote'], edit: (e, _h, r, dry) => at(e, r, dry).toggleBlockquote().run() }),
+  editorCmd({ id: 'format.codeBlock', title: 'Codeblock', group: 'Format', shortcut: 'Ctrl+Alt+C', icon: 'codeBlock', keywords: ['code block', 'codeblock', 'pre'], edit: (e, _h, r, dry) => at(e, r, dry).toggleCodeBlock().run() }),
 
   // Einfügen
-  editorCmd({ id: 'insert.link', title: 'Link …', group: 'Einfügen', shortcut: 'Ctrl+K', icon: 'link', keywords: ['link', 'url', 'verknüpfung'], edit: (e, host) => host.editLink(e) }),
-  editorCmd({ id: 'insert.image', title: 'Bild …', group: 'Einfügen', hint: 'oder einfach Ctrl+V / hineinziehen', icon: 'image', keywords: ['image', 'bild', 'picture', 'foto'], edit: (e) => pickImage(e) }),
-  editorCmd({ id: 'insert.hr', title: 'Trennlinie', group: 'Einfügen', icon: 'hr', keywords: ['divider', 'rule', 'hr', 'linie'], edit: (e) => e.chain().focus().setHorizontalRule().run() }),
+  editorCmd({ id: 'insert.link', title: 'Link …', group: 'Einfügen', shortcut: 'Ctrl+K', icon: 'link', keywords: ['link', 'url', 'verknüpfung'], edit: (e, host, r, dry) => (dry || (r ? host.editLink(e, r) : host.editLink(e)), true) }),
+  editorCmd({ id: 'insert.image', title: 'Bild …', group: 'Einfügen', hint: 'oder einfach Ctrl+V / hineinziehen', icon: 'image', keywords: ['image', 'bild', 'picture', 'foto'], edit: (e, _h, _r, dry) => (dry || pickImage(e), true) }),
+  editorCmd({ id: 'insert.hr', title: 'Trennlinie', group: 'Einfügen', icon: 'hr', keywords: ['divider', 'rule', 'hr', 'linie'], edit: (e, _h, r, dry) => at(e, r, dry).setHorizontalRule().run() }),
+  editorCmd({
+    id: 'insert.table', title: 'Tabelle', group: 'Einfügen', icon: 'table', keywords: ['table', 'tabelle', 'grid', 'raster'],
+    edit: (e, _h, r, dry) => at(e, r, dry).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+  }),
+  editorCmd({
+    id: 'insert.formula', title: 'Formel', group: 'Einfügen', icon: 'sigma', keywords: ['formula', 'formel', 'math', 'latex', 'gleichung'],
+    // Selecting the node opens its source field (math view).
+    edit: (e, _h, r, dry) =>
+      insertBlock(at(e, r, dry), { type: 'blockMath', attrs: { latex: '' } }, (tr, _node, pos) => NodeSelection.create(tr.doc, pos)).run()
+  }),
+  editorCmd({
+    id: 'insert.callout', title: 'Hinweisbox', group: 'Einfügen', icon: 'callout', keywords: ['callout', 'hinweis', 'note', 'box', 'tipp', 'warnung'],
+    edit: (e, _h, r, dry) =>
+      insertBlock(
+        at(e, r, dry),
+        { type: 'callout', attrs: { type: 'NOTE' }, content: [{ type: 'calloutTitle' }, { type: 'paragraph' }] },
+        // caret in the body paragraph: callout start + 1, past the empty title (2), into the paragraph (+1)
+        (tr, node, pos) => TextSelection.create(tr.doc, pos + 1 + node.child(0).nodeSize + 1)
+      ).run()
+  }),
 
   // App
   cmd({ id: 'app.capture', title: 'Schnell erfassen', group: 'App', shortcut: 'Ctrl+Alt+N', keywords: ['capture', 'dump', 'inbox', 'quick'], run: (ctx) => ctx.app.openCapture() }),
@@ -181,6 +255,12 @@ export const COMMANDS: readonly Command[] = [
     available: (ctx) => ctx.autostart !== null, run: (ctx) => ctx.app.toggleAutostart()
   }),
   cmd({ id: 'app.newTemplate', title: 'Neue Vorlage …', group: 'App', icon: 'template', keywords: ['template', 'vorlage', 'new'], run: (ctx) => ctx.app.newTemplate() })
+]
+
+/** Slash menu entries for an empty query, in this order. */
+export const SLASH_IDS: readonly string[] = [
+  'format.h1', 'format.h2', 'format.h3', 'format.bulletList', 'format.orderedList', 'format.taskList', 'format.quote',
+  'insert.callout', 'format.codeBlock', 'insert.formula', 'insert.table', 'insert.hr', 'insert.link', 'insert.image'
 ]
 
 const BY_ID = new Map(COMMANDS.map((c) => [c.id, c]))

@@ -65,7 +65,7 @@ export class Ribbon {
       root.append(el('div', 'rb-sep'))
       for (const def of group) {
         const cmd = commandById(def.id)
-        const btn = el('button', 'rb', cmd.icon ? icon(cmd.icon, 17) : def.text)
+        const btn = el('button', 'rb', def.text ?? (cmd.icon ? icon(cmd.icon, 17) : ''))
         btn.title = tooltip(cmd)
         btn.addEventListener('mousedown', (e) => e.preventDefault()) // Fokus im Editor behalten
         btn.addEventListener('click', () => this.editor && cmd.edit!(this.editor, { editLink: (e) => this.onLink(e) }))
