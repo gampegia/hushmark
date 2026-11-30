@@ -24,7 +24,7 @@ const sidebar = $('sidebar')
 const memory = new NoteMemory((refs) => api.resolveNotes(refs))
 const favorites = new FavoritesPanel($('favorites'), {
   open: (p) => void tabs.open(p),
-  remove: (ref) => memory.toggleFavorite(ref)
+  remove: (ref) => memory.removeFavorite(ref.id)
 })
 const treePaths = () => new Set(explorer.allNotes().map((n) => n.path))
 const renderFavorites = () => favorites.render(memory.shownFavorites(treePaths()), tabs.active?.path ?? null)
@@ -101,7 +101,7 @@ explorer.favoriteEntry = async (node) => {
   const id = tabs.find(node.path)?.id || (await api.noteId(node.path))
   if (!id) return null
   return {
-    label: memory.isFavorite(id) ? 'Aus Favoriten entfernen' : 'Zu Favoriten',
+    label: memory.isFavorite(id) ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen',
     icon: 'star',
     action: () => memory.toggleFavorite({ id, path: node.path })
   }

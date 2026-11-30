@@ -25,6 +25,13 @@ Text
 }
 
 describe('resolveNotes / noteId', () => {
+  it('reads the id only from the frontmatter block', () => {
+    writeFileSync(join(dir, 'Body.md'), 'Kein Frontmatter\nid: FREMD\n')
+    writeFileSync(join(dir, 'Crlf.md'), '---\r\nid: ID_C\r\ntitle: T\r\n---\r\n\r\nid: FALSCH\r\n')
+    expect(vault.noteId('Body.md')).toBeNull()
+    expect(vault.noteId('Crlf.md')).toBe('ID_C')
+  })
+
   it('hint hit', () => {
     note('A.md', 'ID_A')
     expect(vault.resolveNotes([{ id: 'ID_A', path: 'A.md' }])).toEqual([{ id: 'ID_A', path: 'A.md' }])

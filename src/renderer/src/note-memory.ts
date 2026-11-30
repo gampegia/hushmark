@@ -112,6 +112,13 @@ export class NoteMemory {
     this.onChange()
   }
 
+  removeFavorite(id: string): void {
+    if (!this.isFavorite(id)) return
+    this.favorites = this.favorites.filter((f) => f.id !== id)
+    this.markDirty()
+    this.onChange()
+  }
+
   isMissing(id: string): boolean {
     return this.missing.has(id)
   }

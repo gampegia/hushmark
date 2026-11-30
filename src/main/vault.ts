@@ -606,7 +606,9 @@ export class Vault {
       fd = openSync(file, 'r')
       const buf = Buffer.alloc(2000)
       const n = readSync(fd, buf, 0, 2000, 0)
-      return buf.toString('utf8', 0, n).match(/^id:\s*["']?([A-Za-z0-9_-]+)["']?\s*$/m)?.[1] ?? null
+      // Only the frontmatter block counts: a body line `id: x` is not the note's id
+      const head = /^\uFEFF?---\r?\n([\s\S]*?)(?:\r?\n---|$)/.exec(buf.toString('utf8', 0, n))?.[1] ?? ''
+      return head.match(/^id:[ \t]*["']?([A-Za-z0-9_-]+)["']?[ \t]*\r?$/m)?.[1] ?? null
     } catch {
       return null
     } finally {
