@@ -49,6 +49,10 @@ and `docs/BACKLOG.md`, then continues. Nothing else from older sessions is neede
 
 ## Open items
 
+- State on 2026-11-30: F1 to F3, F3 follow-ups, L2, L3, L4, L5 merged (last PR #12, main c01c9ae). No worker session running.
+- Next: (1) `fix/e2e-flakes`, small, one worker on sonnet; (2) L1 focus mode through the full process. At most two workers at once.
+- Usage rules: sonnet for UI/CSS/docs/e2e tasks and their reviews, opus only for parser/serializer work and final reviews, one fix round per task. Review worker PRs with a fresh subagent (diff only), not in the manager context. Hand the manager over to a fresh session at >= 50 % context.
+
 - User check after F3: copy a real ChatGPT and a real Claude answer (formula plus code block) with Ctrl+C and with the copy button, paste into Hushmark, save, reopen. The paste fixtures were built from memory.
-- Old worktree folders to delete by hand when nothing uses them: `C:/Users/glm87/Documents/GITHUB/.hushmark-worktrees/quick-capture`, `.../note-links-base`, `.../markdown-rendering`.
+- Old worktree folders to delete by hand when nothing uses them: everything under `C:/Users/glm87/Documents/GITHUB/.hushmark-worktrees/` except folders listed by `git worktree list`.
 - F3 follow-ups are listed in `docs/BACKLOG.md`.
