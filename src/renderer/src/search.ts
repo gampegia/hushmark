@@ -2,6 +2,7 @@
 import type { SearchHit, TreeNode } from '../../shared/api'
 import type { Explorer } from './explorer'
 import { icon } from './icons'
+import type { QuickRows } from './note-memory'
 import type { Tabs } from './tabs'
 import { api, el, escapeHtml } from './ui'
 
@@ -22,7 +23,12 @@ export function matchNotes(notes: TreeNode[], query: string, limit = 50): TreeNo
   return notes.filter((n) => terms.every((t) => n.path.toLowerCase().includes(t))).slice(0, limit)
 }
 
-export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title'): void {
+export interface SearchOptions {
+  /** rows for the empty title query; omitted = old behaviour */
+  quick?: () => QuickRows
+}
+
+export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title', opts: SearchOptions = {}): void {
   if (document.querySelector('.search-box')) return
   const overlay = el('div', 'overlay')
   const box = el('div', 'search-box')
@@ -40,6 +46,9 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title')
   document.body.append(overlay)
 
   let hits: SearchHit[] = []
+  // Quick list only: section headers (shown before hits[start]) and starred rows
+  let sections: { label: string; start: number }[] = []
+  let starred = new Set<number>()
   let focus = 0
   let timer: number | undefined
   let seq = 0
@@ -56,10 +65,12 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title')
       return
     }
     hits.forEach((h, i) => {
+      for (const sec of sections) if (sec.start === i) results.append(el('div', 'search-section', sec.label))
       const row = el('div', `search-hit ${i === focus ? 'focus' : ''}`)
+      row.dataset.path = h.path
       const folder = h.path.includes('/') ? h.path.slice(0, h.path.lastIndexOf('/')) : ''
       row.innerHTML =
-        `<div><span class="hit-title">${escapeHtml(h.title || 'Unbenannt')}</span>` +
+        `<div>${starred.has(i) ? `<span class="hit-star">${icon('star', 12)}</span>` : ''}<span class="hit-title">${escapeHtml(h.title || 'Unbenannt')}</span>` +
         `<span class="hit-path">${escapeHtml(folder)}</span></div>` +
         (h.snippet ? `<div class="hit-snippet">${escapeHtml(h.snippet)}</div>` : '')
       row.onclick = () => pick(i)
@@ -78,9 +89,26 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title')
   const run = () => {
     const q = input.value.trim().toLowerCase()
     focus = 0
+    sections = []
+    starred = new Set()
     if (mode === 'title') {
       hits = matchNotes(explorer.allNotes(), q).map((n) => ({ path: n.path, title: n.name, snippet: '' }))
-      if (!q) hits = []
+      if (!q) {
+        hits = []
+        const rows = opts.quick?.()
+        if (rows) {
+          const add = (label: string, list: QuickRows['recent']) => {
+            if (!list.length) return
+            sections.push({ label, start: hits.length })
+            for (const n of list) {
+              if (n.star) starred.add(hits.length)
+              hits.push({ path: n.path, title: n.path.slice(n.path.lastIndexOf('/') + 1).replace(/\.md$/i, ''), snippet: '' })
+            }
+          }
+          add('Zuletzt geöffnet', rows.recent)
+          add('Favoriten', rows.favorites)
+        }
+      }
       render()
     } else {
       clearTimeout(timer)
