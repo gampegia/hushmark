@@ -112,6 +112,10 @@ export interface UiState {
   recentNotes?: NoteRef[]
   /** Favorite notes in the order added */
   favorites?: NoteRef[]
+  /** Focus mode: hides sidebar, tabs and toolbar */
+  focusMode?: boolean
+  /** Paragraph dimming while focus mode is on (default true) */
+  focusDim?: boolean
 }
 
 export interface LinkUpdateResult {

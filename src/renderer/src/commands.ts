@@ -41,6 +41,8 @@ export interface AppActions extends EditorHost {
   toggleAutostart(): void
   toggleFavorite(): void
   openRecent(): void
+  toggleFocusMode(): void
+  toggleFocusDim(): void
 }
 
 export interface CommandContext {
@@ -55,6 +57,10 @@ export interface CommandContext {
   autostart: boolean | null
   /** active note is a favorite */
   favorite: boolean
+  /** focus mode active (chrome hidden) */
+  focusMode: boolean
+  /** paragraph dimming enabled while focus mode is on */
+  focusDim: boolean
   app: AppActions
 }
 
@@ -259,6 +265,19 @@ export const COMMANDS: readonly Command[] = [
   }),
 
   // App
+  cmd({
+    id: 'app.focusMode', group: 'App', shortcut: 'Ctrl+Shift+D', icon: 'focus',
+    title: (ctx) => (ctx.focusMode ? 'Fokus-Modus beenden' : 'Fokus-Modus'),
+    keywords: ['focus', 'fokus', 'zen', 'ruhe', 'ablenkungsfrei', 'distraction', 'schreiben'],
+    run: (ctx) => ctx.app.toggleFocusMode()
+  }),
+  cmd({
+    id: 'app.focusDim', group: 'App',
+    title: (ctx) => `Absatz-Fokus: ${ctx.focusDim ? 'an' : 'aus'}`,
+    keywords: ['absatz', 'dim', 'dimmen', 'paragraph', 'fokus', 'focus', 'hervorheben'],
+    available: (ctx) => ctx.focusMode,
+    run: (ctx) => ctx.app.toggleFocusDim()
+  }),
   cmd({ id: 'app.capture', title: 'Schnell erfassen', group: 'App', shortcut: 'Ctrl+Alt+N', keywords: ['capture', 'dump', 'inbox', 'quick'], run: (ctx) => ctx.app.openCapture() }),
   cmd({ id: 'app.revealVault', title: 'Notizordner im Explorer öffnen', group: 'App', icon: 'folder', keywords: ['vault', 'ordner', 'explorer'], run: (ctx) => ctx.app.reveal('') }),
   cmd({ id: 'app.chooseVault', title: 'Anderen Notizordner wählen …', group: 'App', keywords: ['vault', 'ordner', 'wechseln', 'switch'], run: (ctx) => ctx.app.chooseVault() }),

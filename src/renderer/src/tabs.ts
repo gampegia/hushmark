@@ -17,6 +17,7 @@ import { planRewrite, rewriteLinks, type RewritePlan } from '../../shared/link-r
 import { createNoteIndex, type NoteIndex } from '../../shared/links'
 import { markdownForSave } from './editor/nodes/math'
 import { MATH_FLUSH } from './editor/nodes/math-view'
+import { refreshFocusDim } from './editor/focus-dim'
 import type { SlashHooks } from './editor/slash'
 import { createNoteEditor, dirOf, placeCursorToken, type EditorLinkHost } from './editor/note-editor'
 import { icon } from './icons'
@@ -89,6 +90,8 @@ export class Tabs {
   noteIndex: () => NoteIndex = () => createNoteIndex([])
   /** Slash menu hooks, set by main.ts before any tab opens */
   slashHooks: SlashHooks | null = null
+  /** True while focus mode paragraph dimming is active (set by main.ts) */
+  isFocusDim: () => boolean = () => false
   /** Link-Anbindung für neue Editoren (setzt main.ts mit dem LinkController) */
   linkHost: ((getPath: () => string) => EditorLinkHost) | null = null
   /** Umbenennen/Verschieben/Löschen laufen nacheinander, nie gleichzeitig (siehe exclusive) */
@@ -107,6 +110,11 @@ export class Tabs {
 
   find(path: string): Tab | undefined {
     return this.tabs.find((t) => t.path === path)
+  }
+
+  /** Recomputes focus-dimming decorations on all open tabs without dirtying or scrolling them. */
+  refreshFocusDim(): void {
+    for (const t of this.tabs) refreshFocusDim(t.editor)
   }
 
   // ---------- Öffnen / Schliessen ----------
@@ -163,7 +171,8 @@ export class Tabs {
       onChange: () => this.markDirty(tab),
       links: this.linkHost?.(() => tab.path),
       isDumpList: () => tab.dump !== null,
-      slash: this.slashHooks ?? undefined
+      slash: this.slashHooks ?? undefined,
+      isFocusDim: () => this.isFocusDim()
     })
     tab.editor.on('transaction', () => {
       if (tab === this.active) this.onEditorTransaction()

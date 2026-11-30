@@ -826,6 +826,101 @@ for (let i = 0; i < 50; i++) {
 check(favHidden, 'Favoriten-Block verschwindet, wenn die Notiz gelöscht ist')
 check((readConfig().ui?.favorites ?? []).some((f) => f.id === favId), 'ui.favorites behält die ID nach dem Löschen')
 
+// ---------- 9e. Fokus-Modus (L1) ----------
+await createNote(win, 'Fokus')
+await win.keyboard.type('Erster Absatz')
+await win.keyboard.press('Enter')
+await win.keyboard.type('Zweiter Absatz')
+await win.keyboard.press('Enter')
+await win.keyboard.type('- Punkt eins')
+await win.keyboard.press('Enter')
+await win.keyboard.type('Punkt zwei')
+await waitForFile(() => findMd('Fokus.md'), (t) => t.includes('Punkt zwei'))
+const focusFile = findMd('Fokus.md')
+const focusBefore = readFileSync(focusFile, 'utf8')
+const focusMtime = statSync(focusFile).mtimeMs
+
+await win.keyboard.press('Control+Shift+D')
+await win.waitForSelector('#app.focus-mode.focus-dim')
+check(
+  (await win.locator('#sidebar').isHidden()) &&
+    (await win.locator('#tabbar').isHidden()) &&
+    (await win.locator('#ribbon').isHidden()) &&
+    (await win.locator('#focus-exit').isVisible()),
+  'Fokus-Modus versteckt Seitenleiste, Tabs und Leiste und zeigt Beenden-Button'
+)
+await win.waitForFunction(() => {
+  const active = document.querySelector('.note-view.active .tiptap li.focus-active')
+  const firstP = document.querySelector('.note-view.active .tiptap > p')
+  const firstLi = document.querySelector('.note-view.active .tiptap > ul > li:first-child')
+  return (
+    active?.textContent?.includes('Punkt zwei') &&
+    parseFloat(getComputedStyle(active).opacity) > 0.95 &&
+    parseFloat(getComputedStyle(firstP).opacity) < 0.45 &&
+    parseFloat(getComputedStyle(firstLi).opacity) < 0.45
+  )
+})
+check(true, 'Fokus-Modus: aktueller Listenpunkt hell, übrige Blöcke und Listenpunkte gedimmt')
+
+// Caret auf Zweiter Absatz bewegen
+await win.keyboard.press('ArrowUp')
+await win.keyboard.press('ArrowUp')
+await win.waitForFunction(() => {
+  const active = document.querySelector('.note-view.active .tiptap p.focus-active')
+  const firstP = document.querySelector('.note-view.active .tiptap > p')
+  return (
+    active?.textContent?.includes('Zweiter Absatz') &&
+    parseFloat(getComputedStyle(active).opacity) > 0.95 &&
+    parseFloat(getComputedStyle(firstP).opacity) < 0.45
+  )
+})
+await win.screenshot({ path: join(shots, '11-fokus.png') })
+await sleep(900) // negative check: focus mode and caret movement never save the note
+check(
+  readFileSync(focusFile, 'utf8') === focusBefore && statSync(focusFile).mtimeMs === focusMtime,
+  'Fokus-Modus ändert Datei und Änderungszeit nicht'
+)
+
+// Absatz-Fokus über die Palette ausschalten (Chrome bleibt versteckt, alle Absätze hell)
+await openPalette(win, 'absatz')
+await win.waitForSelector('.palette-row.focus')
+check((await win.locator('.palette-row.focus .palette-title').innerText()).trim() === 'Absatz-Fokus: an', 'Palette bietet „Absatz-Fokus: an“ im Fokus-Modus')
+await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
+await win.waitForSelector('#app.focus-mode:not(.focus-dim)')
+await win.waitForFunction(() => {
+  const firstP = document.querySelector('.note-view.active .tiptap > p')
+  return parseFloat(getComputedStyle(firstP).opacity) > 0.95
+})
+check(await win.locator('#sidebar').isHidden(), 'Absatz-Fokus aus: Seitenleiste bleibt im Fokus-Modus versteckt')
+
+let focusCfg
+await waitFor(() => {
+  focusCfg = readConfig().ui
+  return focusCfg?.focusMode === true && focusCfg?.focusDim === false
+})
+check(
+  focusCfg?.focusMode === true && focusCfg?.focusDim === false && (focusCfg?.sidebarWidth ?? 0) >= 180,
+  `Fokus-Zustand in der Konfiguration gespeichert, sidebarWidth bleibt erhalten (${focusCfg?.sidebarWidth})`
+)
+
+// Beenden per Button, Wiedereinstieg über Ribbon-Button, Beenden per Ctrl+Shift+D
+await win.click('#focus-exit')
+await win.waitForSelector('#app:not(.focus-mode)')
+check(
+  (await win.locator('#sidebar').isVisible()) && (await win.locator('#focus-exit').isHidden()),
+  'Klick auf „Fokus beenden“ zeigt Seitenleiste wieder'
+)
+check(
+  await win.evaluate(() => !!document.activeElement?.closest('.note-view.active .tiptap')),
+  'Fokus bleibt nach Verlassen des Fokus-Modus im Editor'
+)
+await win.click('#ribbon .focus-toggle')
+await win.waitForSelector('#app.focus-mode')
+await win.keyboard.press('Control+Shift+D')
+await win.waitForSelector('#app:not(.focus-mode)')
+check(await win.locator('#sidebar').isVisible(), 'Ribbon-Button und Ctrl+Shift+D schalten Fokus-Modus um')
+
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
 await win.click('.menu-item:has-text("Löschen")')

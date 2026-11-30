@@ -5,6 +5,7 @@ import { COMMANDS, type CommandContext, type EditorHost } from './commands'
 import { flushEditorDOM } from './editor/note-editor'
 import { Explorer } from './explorer'
 import { FavoritesPanel } from './favorites-panel'
+import { FocusController } from './focus-controller'
 import { icon } from './icons'
 import { LinkController } from './link-controller'
 import { NoteMemory } from './note-memory'
@@ -23,6 +24,8 @@ const ribbon = new Ribbon($('ribbon'))
 const explorer = new Explorer($('tree'), tabs)
 const links = new LinkController(tabs, explorer)
 const sidebar = $('sidebar')
+let sidebarWidth = 260
+const focusExit = $('focus-exit') as HTMLButtonElement
 const memory = new NoteMemory((refs) => api.resolveNotes(refs))
 const favorites = new FavoritesPanel($('favorites'), {
   open: (p) => void tabs.open(p),
@@ -45,20 +48,31 @@ let autostart: boolean | null = null
 // ---------- UI-Zustand merken (offene Tabs, aufgeklappte Ordner, Breite) ----------
 
 let stateTimer: number | undefined
+function buildState() {
+  if (sidebar.offsetWidth > 0) sidebarWidth = sidebar.offsetWidth
+  return {
+    tabs: tabs.openPaths,
+    active: tabs.active?.path ?? null,
+    expanded: [...explorer.expanded],
+    sidebarWidth,
+    recent: recentCommands,
+    recentNotes: memory.recent,
+    favorites: memory.favorites,
+    focusMode: focus.mode,
+    focusDim: focus.dim
+  }
+}
 function saveState(): void {
   if (switchingVault) return
   clearTimeout(stateTimer)
   stateTimer = window.setTimeout(() => {
-    void api.saveState({
-      tabs: tabs.openPaths,
-      active: tabs.active?.path ?? null,
-      expanded: [...explorer.expanded],
-      sidebarWidth: sidebar.offsetWidth,
-      recent: recentCommands,
-      recentNotes: memory.recent,
-      favorites: memory.favorites
-    })
+    void api.saveState(buildState())
   }, 300)
+}
+async function flushState(): Promise<void> {
+  if (switchingVault) return
+  clearTimeout(stateTimer)
+  await api.saveState(buildState())
 }
 
 let refreshTimer: number | undefined
@@ -118,10 +132,23 @@ const editorHost: EditorHost = {
   }
 }
 const slash = new SlashMenu(() => editorHost)
+const focus = new FocusController($('app'), focusExit, {
+  closePopups: () => {
+    closeMenu()
+    slash.close()
+  },
+  refreshDim: () => tabs.refreshFocusDim(),
+  focusEditor: () => {
+    if (tabs.active && !tabs.active.editor.isDestroyed) tabs.active.editor.view.focus()
+  },
+  onChange: saveState
+})
 tabs.slashHooks = slash.hooks
+tabs.isFocusDim = () => focus.dimming
 ribbon.onLink = (e) => editorHost.editLink(e)
 ribbon.onBack = () => void tabs.back()
 ribbon.onForward = () => void tabs.forward()
+ribbon.onFocusMode = () => focus.toggleMode()
 
 api.onTreeChanged(refreshTreeSoon)
 api.onExternalChange((p) => void tabs.reloadIfOpen(p))
@@ -154,6 +181,9 @@ $('new-note-menu').onclick = (e) => {
 }
 $('new-folder').innerHTML = icon('folderPlus', 17)
 $('new-folder').onclick = () => void explorer.newFolder()
+focusExit.innerHTML = `${icon('focusExit', 14)}<span>Fokus beenden</span>`
+focusExit.addEventListener('mousedown', (e) => e.preventDefault())
+focusExit.onclick = () => focus.toggleMode()
 
 // ---------- App-Aktionen (Vault-Menü, Tastenkürzel, Befehlspalette) ----------
 
@@ -163,6 +193,7 @@ function saveAll(): void {
 
 async function chooseVault(): Promise<void> {
   await tabs.flushAll()
+  await flushState()
   const p = await api.chooseVault()
   if (p) {
     switchingVault = true
@@ -218,6 +249,8 @@ function paletteContext(): CommandContext {
     canForward: !!history?.canForward,
     autostart,
     favorite: !!tabs.active?.id && memory.isFavorite(tabs.active.id),
+    focusMode: focus.mode,
+    focusDim: focus.dim,
     app: {
       newNote: () => void explorer.newNote(),
       newFolder: () => void explorer.newFolder(),
@@ -248,6 +281,8 @@ function paletteContext(): CommandContext {
         if (t?.id && !isTemplatePath(t.path)) memory.toggleFavorite({ id: t.id, path: t.path })
       },
       openRecent: () => search('title'),
+      toggleFocusMode: () => focus.toggleMode(),
+      toggleFocusDim: () => focus.toggleDim(),
       editLink: editorHost.editLink
     }
   }
@@ -261,7 +296,8 @@ resizer.addEventListener('mousedown', (e) => {
   e.preventDefault()
   resizer.classList.add('dragging')
   const move = (ev: MouseEvent) => {
-    sidebar.style.width = `${Math.max(180, Math.min(520, ev.clientX))}px`
+    sidebarWidth = Math.max(180, Math.min(520, ev.clientX))
+    sidebar.style.width = `${sidebarWidth}px`
   }
   const up = () => {
     resizer.classList.remove('dragging')
@@ -306,6 +342,8 @@ document.addEventListener('keydown', (e) => {
         saveState()
       }
     })
+  } else if (k === 'd' && e.shiftKey && !e.altKey) {
+    if (!e.repeat) focus.toggleMode()
   } else if (k === 'n' && !e.shiftKey && !e.altKey) void explorer.newNote()
   else if (k === 'p' && !e.shiftKey) search('title')
   else if (k === 'f' && e.shiftKey) search('text')
@@ -338,7 +376,9 @@ async function start(): Promise<void> {
   memory.load(state)
   autostart = await api.getAutostart()
   explorer.expanded = new Set(state.expanded)
-  if (state.sidebarWidth) sidebar.style.width = `${state.sidebarWidth}px`
+  sidebarWidth = state.sidebarWidth || 260
+  sidebar.style.width = `${sidebarWidth}px`
+  focus.load(state.focusMode === true, state.focusDim !== false)
   await explorer.refresh()
   ribbon.setEditor(null)
 

@@ -33,7 +33,17 @@ export interface Config {
   capture: CaptureConfig
 }
 
-export const DEFAULT_UI: UiState = { tabs: [], active: null, expanded: [], sidebarWidth: 260, recent: [], recentNotes: [], favorites: [] }
+export const DEFAULT_UI: UiState = {
+  tabs: [],
+  active: null,
+  expanded: [],
+  sidebarWidth: 260,
+  recent: [],
+  recentNotes: [],
+  favorites: [],
+  focusMode: false,
+  focusDim: true
+}
 
 /** Only well-formed refs survive (non-empty string id, string path); first occurrence of an id wins. */
 export function noteRefs(raw: unknown): NoteRef[] {
@@ -50,9 +60,16 @@ export function noteRefs(raw: unknown): NoteRef[] {
   return out
 }
 
-/** UI state after switching the notes folder: defaults, but the global lists stay. */
+/** UI state after switching the notes folder: defaults, but the global lists and focus preferences stay. */
 export function uiForNewVault(ui: UiState): UiState {
-  return { ...DEFAULT_UI, recent: ui.recent ?? [], recentNotes: ui.recentNotes ?? [], favorites: ui.favorites ?? [] }
+  return {
+    ...DEFAULT_UI,
+    recent: ui.recent ?? [],
+    recentNotes: ui.recentNotes ?? [],
+    favorites: ui.favorites ?? [],
+    focusMode: ui.focusMode === true,
+    focusDim: ui.focusDim !== false
+  }
 }
 
 /** Only string entries survive, so a broken file cannot crash the load. */
@@ -98,9 +115,15 @@ export class ConfigStore {
     this.data = {
       ...defaults,
       ...loaded,
-      ui: { ...DEFAULT_UI, ...(loaded.ui ?? {}), recent: strings(loaded.ui?.recent),
+      ui: {
+        ...DEFAULT_UI,
+        ...(loaded.ui ?? {}),
+        recent: strings(loaded.ui?.recent),
         recentNotes: noteRefs(loaded.ui?.recentNotes),
-        favorites: noteRefs(loaded.ui?.favorites) },
+        favorites: noteRefs(loaded.ui?.favorites),
+        focusMode: loaded.ui?.focusMode === true,
+        focusDim: loaded.ui?.focusDim !== false
+      },
       capture: normalizeCapture(loaded.capture)
     }
   }

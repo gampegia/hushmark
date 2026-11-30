@@ -15,6 +15,7 @@ import { Markdown } from '@tiptap/markdown'
 import { Marked, type marked } from 'marked'
 import type { LinkKind } from '../../../shared/links'
 import { dumpListMove } from './dump-move'
+import { focusDimExtension } from './focus-dim'
 import { aiPaste } from './nodes/ai-paste'
 import { markdownSafety } from './nodes/markdown-safety'
 import { Callout, CalloutKeys, CalloutTitle, QuoteBlockquote } from './nodes/callout'
@@ -39,6 +40,8 @@ export interface ExtensionOptions {
   isDumpList?: () => boolean
   /** Slash menu hooks. The slash plugin is always installed; without hooks it tracks and decorates only. */
   slash?: SlashHooks
+  /** True while focus mode paragraph dimming is active. Default: never. */
+  isFocusDim?: () => boolean
 }
 
 const KATEX_OPTIONS = { throwOnError: false, trust: false }
@@ -232,6 +235,7 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     slashCommands(opts.slash),
     noteLinks(opts),
     aiPaste(),
-    dumpListMove(opts.isDumpList ?? (() => false))
+    dumpListMove(opts.isDumpList ?? (() => false)),
+    focusDimExtension(opts.isFocusDim ?? (() => false))
   ]
 }

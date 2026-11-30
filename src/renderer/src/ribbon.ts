@@ -47,6 +47,7 @@ export class Ribbon {
   onLink: (editor: Editor) => void = () => {}
   onBack: () => void = () => {}
   onForward: () => void = () => {}
+  onFocusMode: () => void = () => {}
 
   constructor(root: HTMLElement) {
     // Zurück/Vor im Verlauf des Tabs
@@ -76,6 +77,13 @@ export class Ribbon {
     root.append(el('div', 'rb-spacer'))
     this.status = el('span', 'save-status')
     root.append(this.status)
+    const focusCmd = commandById('app.focusMode')
+    const focusBtn = el('button', 'focus-toggle', icon('focus', 15))
+    focusBtn.title = focusCmd.shortcut ? `Fokus-Modus (${focusCmd.shortcut})` : 'Fokus-Modus'
+    focusBtn.setAttribute('aria-label', 'Fokus-Modus')
+    focusBtn.addEventListener('mousedown', (e) => e.preventDefault())
+    focusBtn.addEventListener('click', () => this.onFocusMode())
+    root.append(focusBtn)
     this.setStatus('saved')
   }
 

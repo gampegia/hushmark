@@ -56,3 +56,19 @@ it('heading buttons keep their text label', () => {
   expect([1, 2, 3].map(label)).toEqual(['H1', 'H2', 'H3'])
   expect(root.querySelector('button.rb[title^="Fett"] svg')).not.toBeNull()
 })
+
+it('focus mode button sits at the right end, keeps focus on mousedown, and works without an editor', () => {
+  const btn = root.querySelector<HTMLButtonElement>('button.focus-toggle')!
+  expect(btn).not.toBeNull()
+  expect(btn.classList.contains('rb')).toBe(false)
+  expect(btn.title).toBe('Fokus-Modus (Ctrl+Shift+D)')
+  expect(root.lastElementChild).toBe(btn)
+  const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+  btn.dispatchEvent(down)
+  expect(down.defaultPrevented).toBe(true)
+
+  ribbon.onFocusMode = vi.fn()
+  ribbon.setEditor(null)
+  btn.click()
+  expect(ribbon.onFocusMode).toHaveBeenCalledOnce()
+})
