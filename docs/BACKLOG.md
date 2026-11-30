@@ -7,8 +7,6 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 
 | # | Item | Status | Branch | Spec / plan |
 |---|---|---|---|---|
-| L2 | Recently opened / favorites | review | `feature/recent-favorites` | [spec](superpowers/specs/2026-11-30-recent-favorites-design.md) / [plan](superpowers/plans/2026-11-30-recent-favorites.md) |
-| L4 | Slash commands (`/`) | review | `feature/slash-commands` | [spec](superpowers/specs/2026-11-30-slash-commands-design.md) / [plan](superpowers/plans/2026-11-30-slash-commands.md) |
 
 ## Next (requested by the user)
 
@@ -24,12 +22,15 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 | F3 | Markdown rendering: formulas, AI paste, code colors, callouts, footnotes, no damage on save | [#4](https://github.com/gampegia/hushmark/pull/4) |
 | L3 | Command palette (`Ctrl+Shift+P`) | [#6](https://github.com/gampegia/hushmark/pull/6) |
 | L5 | Claude integration: Claude Code skill, local MCP server, user guide | [#8](https://github.com/gampegia/hushmark/pull/8) |
+| F3+ | F3 follow-ups: bare brackets, headings in items, link definitions | [#10](https://github.com/gampegia/hushmark/pull/10) |
+| L2 | Recently opened / favorites | [#11](https://github.com/gampegia/hushmark/pull/11) |
+| L4 | Slash commands (`/`) | [#12](https://github.com/gampegia/hushmark/pull/12) |
 
 ## Later (agreed ideas)
 
 | # | Item | Notes |
 |---|---|---|
-| L1 | Focus mode | Hide sidebar/tabs, dim everything except the current paragraph. Design a practical version. |
+| L1 | Focus mode (next) | Hide sidebar/tabs, dim everything except the current paragraph. Design a practical version. |
 
 ## Follow-ups from F1 (not blocking)
 
@@ -39,9 +40,11 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 - No "changed outside" toast when typing during an external-change reload.
 - e2e window takes focus; stray OS keystrokes can make it flaky (`showInactive()` in test mode).
 
-## Follow-ups from L3 and L5 (not blocking)
+## Follow-ups from L2 to L5 (not blocking)
 
-- e2e step "Palette: Fett wirkt auf die Auswahl und wird gespeichert" is flaky (failed 2 of 4 runs on 2026-11-28, passes on rerun).
+- e2e flakes (fix before more e2e steps pile up): "Palette: Fett wirkt auf die Auswahl und wird gespeichert" fails in most runs on main since 2026-11-30 (lost keystrokes); "Palette: favorit fokussiert …" and the L2 favorites section timed out once. Keystroke timing; wait for state instead of typing blind.
+- Slash commands: an empty heading or quote left empty saves as nothing (stock toolbar behaviour); `Pfad: /` + Enter without a space runs the focused command (menu is visibly open). Popup look not checked by a person.
+- Favorites: the tab tooltip keeps the old path after a save-time rename (pre-existing in tabs.ts); quick list with a favorites section unit-tested only.
 - User check: register the MCP server in Claude Desktop / Claude Code (see `docs/claude-integration.md`) and try one append. Not yet tested with the installer build (`npm run dist`).
 
 ## Follow-ups from F3 (not blocking)
