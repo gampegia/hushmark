@@ -1,7 +1,7 @@
 // Math formulas: `$…$` / `$$…$$` on one line as inline math, `$$` line blocks as block math.
 // Built on the official nodes (KaTeX node view, commands); the Markdown parts are ours so
 // prices stay text and every formula saves in the form it was loaded. `\$` in a file stays `\$`.
-import { InputRule, Mark, type MarkdownToken } from '@tiptap/core'
+import { InputRule, Mark, type Editor, type JSONContent, type MarkdownToken } from '@tiptap/core'
 import { BlockMath, InlineMath } from '@tiptap/extension-mathematics'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
@@ -161,6 +161,31 @@ export const MathBlock = BlockMath.extend({
     return []
   }
 })
+
+const MATH_TYPES = new Set(['inlineMath', 'blockMath'])
+
+const isEmptyMath = (node: JSONContent): boolean =>
+  MATH_TYPES.has(node.type ?? '') && String(node.attrs?.latex ?? '').trim() === ''
+
+/** Copy of `node` without empty formulas; a block left with no content gets an empty paragraph. */
+function withoutEmptyMath(node: JSONContent): JSONContent {
+  if (!node.content) return node
+  const content = node.content.filter((c) => !isEmptyMath(c)).map(withoutEmptyMath)
+  const lostBlock = content.length === 0 && node.content.some((c) => c.type === 'blockMath')
+  return { ...node, content: lostBlock ? [{ type: 'paragraph' }] : content }
+}
+
+/** Markdown for a file write: getMarkdown(), minus inline or block formulas whose latex is empty or blank. */
+export function markdownForSave(editor: Editor): string {
+  let found = false
+  editor.state.doc.descendants((node) => {
+    if (found) return false
+    if (MATH_TYPES.has(node.type.name) && String(node.attrs.latex ?? '').trim() === '') found = true
+    return !found
+  })
+  if (!found || !editor.markdown) return editor.getMarkdown()
+  return editor.markdown.serialize(withoutEmptyMath(editor.getJSON()))
+}
 
 // Escapes kept as written. `\$` stays `\$` (a price or `\$x\$` stays text); a lone `\(`, `\)`,
 // `\[` or `\]` keeps its backslash (`\[1\]` stays as the file has it). A TeX span `\( … \)` or

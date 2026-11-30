@@ -127,18 +127,39 @@ export function createMathView(display: boolean): NodeViewRenderer {
       editor.view.dispatch(state.tr.insert(at, lines.map((l) => paragraph.create(null, state.schema.text(l)))))
     }
 
+    /** True when the saved source is empty or blank: such a formula never stays in the document. */
+    const isEmpty = (): boolean => (current.attrs.latex as string).trim() === ''
+
+    /** Closes the field and deletes the formula; with a `side`, the cursor goes where it was. */
+    function remove(side: -1 | 1 | 0): void {
+      const el = source
+      source = null
+      el?.remove()
+      dom.classList.remove('math-editing')
+      const pos = getPos()
+      const { state } = editor.view
+      // The formula may already be gone (undo, reload): only this node at this position is deleted.
+      if (pos === undefined || state.doc.nodeAt(pos) !== current) return
+      const tr = state.tr.delete(pos, pos + current.nodeSize)
+      if (side !== 0) tr.setSelection(Selection.near(tr.doc.resolve(pos), side))
+      editor.view.dispatch(tr)
+      if (side !== 0) editor.view.focus()
+    }
+
     /**
      * Saves the field's source. Refused sources keep the field open, marked invalid; with `keep`
      * (window close) they go into the document as text instead, so nothing typed is lost.
+     * An empty source deletes the formula on every path, also when it was empty before.
      */
     function commit(side: -1 | 1 | 0, keep = false): void {
       const el = source
       if (!el) return
-      // An unchanged source always closes, even one that would be refused now.
-      if (el.value === current.attrs.latex) return close(side)
       const pos = getPos()
       const delim = current.attrs.delim === '$$' ? '$$' : '$'
       const result = prepare(el.value, display, delim, display ? '' : nextChar(pos))
+      if ('latex' in result && result.latex === '') return remove(side)
+      // An unchanged source always closes, even one that would be refused now.
+      if (el.value === current.attrs.latex) return close(side)
       if ('error' in result) {
         if (keep) return keepAsText(el, pos)
         el.classList.add('math-invalid')
@@ -152,11 +173,8 @@ export function createMathView(display: boolean): NodeViewRenderer {
       el.remove()
       dom.classList.remove('math-editing')
       const { state } = editor.view
-      const tr = latex === '' ? state.tr.delete(pos, pos + current.nodeSize) : state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, latex })
-      if (side !== 0) {
-        const at = latex === '' ? pos : side > 0 ? pos + current.nodeSize : pos
-        tr.setSelection(Selection.near(tr.doc.resolve(at), side))
-      }
+      const tr = state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, latex })
+      if (side !== 0) tr.setSelection(Selection.near(tr.doc.resolve(side > 0 ? pos + current.nodeSize : pos), side))
       editor.view.dispatch(tr)
       if (side !== 0) editor.view.focus()
     }
@@ -178,7 +196,8 @@ export function createMathView(display: boolean): NodeViewRenderer {
       }
       if (e.key === 'Escape') {
         e.preventDefault()
-        return close(1)
+        // The old source to keep is empty: the formula goes, the cursor stays where it was.
+        return isEmpty() ? remove(1) : close(1)
       }
       if (e.key === 'Enter' && (!display || mod)) {
         e.preventDefault()
@@ -272,12 +291,14 @@ export function createMathView(display: boolean): NodeViewRenderer {
         dom.classList.add('ProseMirror-selectednode')
         if (!HISTORY_SELECT.getState(editor.state)) open()
       },
-      // Runs inside ProseMirror's update; commit(0) dispatches there. ProseMirror allows a dispatch
+      // Runs inside ProseMirror's update; commit(0) and remove(0) dispatch there. ProseMirror allows a dispatch
       // from a node view hook (the state is already applied), and the field is detached first.
+      // An empty formula selected without its field (brought back by redo) is dropped here too.
       deselectNode() {
         selected = false
         dom.classList.remove('ProseMirror-selectednode')
-        commit(0)
+        if (source) commit(0)
+        else if (isEmpty()) remove(0)
       },
       stopEvent: (e) => e.target instanceof Element && e.target.closest('.math-source') !== null,
       ignoreMutation: () => true,
