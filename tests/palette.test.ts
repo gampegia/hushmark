@@ -30,12 +30,12 @@ function fakeCtx(over: Partial<Ctx> = {}): Ctx {
     newTemplate: vi.fn(), renameNote: vi.fn(), deleteNote: vi.fn(), reveal: vi.fn(), createDumpList: vi.fn(), saveAll: vi.fn(),
     openSearch: vi.fn(), back: vi.fn(), forward: vi.fn(), cycleTab: vi.fn(), closeTab: vi.fn(), openCapture: vi.fn(),
     chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn(), toggleFavorite: vi.fn(), openRecent: vi.fn(),
-    toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), setTheme: vi.fn(),
+    toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), toggleFocusTypewriter: vi.fn(), setTheme: vi.fn(),
     backlinks: vi.fn(async () => []), openBacklink: vi.fn(), exportNote: vi.fn()
   }
   return {
     tab: null, activeNote: null, tabCount: 0, canBack: false, canForward: false,
-    autostart: false, favorite: false, focusMode: false, focusDim: true, theme: 'system', app, ...over
+    autostart: false, favorite: false, focusMode: false, focusDim: true, focusTypewriter: false, theme: 'system', app, ...over
   }
 }
 

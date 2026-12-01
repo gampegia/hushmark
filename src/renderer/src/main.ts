@@ -64,6 +64,7 @@ function buildState() {
     favorites: memory.favorites,
     focusMode: focus.mode,
     focusDim: focus.dim,
+    focusTypewriter: focus.typewriter,
     theme: currentTheme
   }
 }
@@ -165,6 +166,7 @@ const focus = new FocusController($('app'), focusExit, {
 })
 tabs.slashHooks = slash.hooks
 tabs.isFocusDim = () => focus.dimming
+tabs.isFocusTypewriter = () => focus.typewriterActive
 ribbon.onLink = (e) => editorHost.editLink(e)
 ribbon.onBack = () => void tabs.back()
 ribbon.onForward = () => void tabs.forward()
@@ -308,6 +310,7 @@ function paletteContext(): CommandContext {
     favorite: !!tabs.active?.id && memory.isFavorite(tabs.active.id),
     focusMode: focus.mode,
     focusDim: focus.dim,
+    focusTypewriter: focus.typewriter,
     theme: currentTheme,
     app: {
       newNote: () => void explorer.newNote(),
@@ -341,6 +344,7 @@ function paletteContext(): CommandContext {
       openRecent: () => search('title'),
       toggleFocusMode: () => focus.toggleMode(),
       toggleFocusDim: () => focus.toggleDim(),
+      toggleFocusTypewriter: () => focus.toggleTypewriter(),
       setTheme,
       backlinks: (p) => api.backlinks(p),
       openBacklink: (p, newTab) => {
@@ -447,7 +451,7 @@ async function start(): Promise<void> {
   sidebarWidth = state.sidebarWidth || 260
   sidebar.style.width = `${sidebarWidth}px`
   currentTheme = normalizeTheme(state.theme)
-  focus.load(state.focusMode === true, state.focusDim !== false)
+  focus.load(state.focusMode === true, state.focusDim !== false, state.focusTypewriter === true)
   await explorer.refresh()
   ribbon.setEditor(null)
 

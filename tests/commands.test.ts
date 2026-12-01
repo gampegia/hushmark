@@ -19,12 +19,12 @@ function fakeCtx(over: Partial<Ctx> = {}): Ctx {
     newTemplate: vi.fn(), renameNote: vi.fn(), deleteNote: vi.fn(), reveal: vi.fn(), createDumpList: vi.fn(), saveAll: vi.fn(),
     openSearch: vi.fn(), back: vi.fn(), forward: vi.fn(), cycleTab: vi.fn(), closeTab: vi.fn(), openCapture: vi.fn(),
     chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn(), toggleFavorite: vi.fn(), openRecent: vi.fn(),
-    toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), setTheme: vi.fn(),
+    toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), toggleFocusTypewriter: vi.fn(), setTheme: vi.fn(),
     backlinks: vi.fn(async () => []), openBacklink: vi.fn(), exportNote: vi.fn()
   }
   return {
     tab: null, activeNote: null, tabCount: 0, canBack: false, canForward: false,
-    autostart: false, favorite: false, focusMode: false, focusDim: true, theme: 'system', app, ...over
+    autostart: false, favorite: false, focusMode: false, focusDim: true, focusTypewriter: false, theme: 'system', app, ...over
   }
 }
 
@@ -39,7 +39,7 @@ describe('command registry', () => {
     const g = COMMANDS.map((c) => GROUP_ORDER.indexOf(c.group))
     expect(g).toEqual([...g].sort((a, b) => a - b))
     expect(g).not.toContain(-1)
-    expect(COMMANDS).toHaveLength(49)
+    expect(COMMANDS).toHaveLength(50)
   })
 
   it('titles and shortcuts as in the spec', () => {
@@ -107,12 +107,13 @@ describe('command registry', () => {
     expect(ctx.app.openRecent).toHaveBeenCalled()
   })
 
-  it('focus mode commands: always available toggle, paragraph dim only while focus mode is on', () => {
+  it('focus mode commands: always available toggle, paragraph dim and typewriter only while focus mode is on', () => {
     const mode = commandById('app.focusMode')
     const dim = commandById('app.focusDim')
-    const off = fakeCtx({ focusMode: false, focusDim: true })
-    const on = fakeCtx({ focusMode: true, focusDim: true })
-    const noDim = fakeCtx({ focusMode: true, focusDim: false })
+    const tw = commandById('app.focusTypewriter')
+    const off = fakeCtx({ focusMode: false, focusDim: true, focusTypewriter: false })
+    const on = fakeCtx({ focusMode: true, focusDim: true, focusTypewriter: false })
+    const noDim = fakeCtx({ focusMode: true, focusDim: false, focusTypewriter: true })
 
     expect([mode.group, mode.shortcut, mode.icon]).toEqual(['App', 'Ctrl+Shift+D', 'focus'])
     expect(mode.available(off)).toBe(true)
@@ -128,6 +129,22 @@ describe('command registry', () => {
     expect(commandTitle(dim, noDim)).toBe('Absatz-Fokus: aus')
     dim.run(on)
     expect(on.app.toggleFocusDim).toHaveBeenCalledOnce()
+
+    expect([tw.group, tw.shortcut]).toEqual(['App', undefined])
+    expect(tw.available(off)).toBe(false)
+    expect(tw.available(on)).toBe(true)
+    expect(commandTitle(tw, on)).toBe('Schreibmaschinen-Modus: aus')
+    expect(commandTitle(tw, noDim)).toBe('Schreibmaschinen-Modus: an')
+    tw.run(on)
+    expect(on.app.toggleFocusTypewriter).toHaveBeenCalledOnce()
+
+    const items = COMMANDS.filter((c) => c.available(on)).map((c) => ({
+      id: c.id,
+      title: commandTitle(c, on),
+      keywords: c.keywords
+    }))
+    expect(matchCommands(items, 'typewriter', [])[0]?.id).toBe('app.focusTypewriter')
+    expect(matchCommands(items, 'schreibmaschine', [])[0]?.id).toBe('app.focusTypewriter')
   })
 
   it('theme commands: always available, mark active mode, call setTheme', () => {

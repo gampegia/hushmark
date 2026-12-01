@@ -45,6 +45,7 @@ export interface AppActions extends EditorHost {
   openRecent(): void
   toggleFocusMode(): void
   toggleFocusDim(): void
+  toggleFocusTypewriter(): void
   setTheme(mode: ThemeMode): void
   backlinks(path: string): Promise<Backlink[]>
   openBacklink(path: string, newTab: boolean): void
@@ -67,6 +68,8 @@ export interface CommandContext {
   focusMode: boolean
   /** paragraph dimming enabled while focus mode is on */
   focusDim: boolean
+  /** typewriter scrolling enabled while focus mode is on */
+  focusTypewriter: boolean
   /** active theme preference */
   theme: ThemeMode
   app: AppActions
@@ -343,6 +346,13 @@ export const COMMANDS: readonly Command[] = [
     keywords: ['absatz', 'dim', 'dimmen', 'paragraph', 'fokus', 'focus', 'hervorheben'],
     available: (ctx) => ctx.focusMode,
     run: (ctx) => ctx.app.toggleFocusDim()
+  }),
+  cmd({
+    id: 'app.focusTypewriter', group: 'App',
+    title: (ctx) => `Schreibmaschinen-Modus: ${ctx.focusTypewriter ? 'an' : 'aus'}`,
+    keywords: ['typewriter', 'schreibmaschine', 'zentrieren', 'center', 'scroll', 'scrollen', 'fokus', 'focus'],
+    available: (ctx) => ctx.focusMode,
+    run: (ctx) => ctx.app.toggleFocusTypewriter()
   }),
   cmd({
     id: 'app.themeSystem', group: 'App', icon: 'monitor',

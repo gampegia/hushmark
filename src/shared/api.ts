@@ -132,6 +132,8 @@ export interface UiState {
   focusMode?: boolean
   /** Paragraph dimming while focus mode is on (default true) */
   focusDim?: boolean
+  /** Typewriter scrolling while focus mode is on (default false) */
+  focusTypewriter?: boolean
   /** Color theme preference (default 'system') */
   theme?: ThemeMode
 }

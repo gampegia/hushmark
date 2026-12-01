@@ -85,11 +85,11 @@ describe('ConfigStore', () => {
     const ui = {
       tabs: ['a.md'], active: 'a.md', expanded: ['P'], sidebarWidth: 300, recent: ['nav.open'],
       recentNotes: [{ id: 'A', path: 'a.md' }], favorites: [{ id: 'B', path: 'b.md' }],
-      focusMode: true, focusDim: false, theme: 'dark' as const
+      focusMode: true, focusDim: false, focusTypewriter: true, theme: 'dark' as const
     }
     expect(uiForNewVault(ui)).toEqual({
       ...DEFAULT_UI, recent: ['nav.open'], recentNotes: [{ id: 'A', path: 'a.md' }], favorites: [{ id: 'B', path: 'b.md' }],
-      focusMode: true, focusDim: false, theme: 'dark'
+      focusMode: true, focusDim: false, focusTypewriter: true, theme: 'dark'
     })
     expect(uiForNewVault({ tabs: [], active: null, expanded: [], sidebarWidth: 260 })).toEqual(DEFAULT_UI)
     expect(
@@ -113,19 +113,22 @@ describe('ConfigStore', () => {
     expect(new ConfigStore(join(dir, 'num'), 'D:/v').data.ui.theme).toBe('system')
   })
 
-  it('ui focusMode defaults to false, focusDim defaults to true, and malformed values normalize', () => {
+  it('ui focusMode and focusTypewriter default to false, focusDim defaults to true, and malformed values normalize', () => {
     const fresh = new ConfigStore(join(dir, 'new'), 'D:/v').data.ui
     expect(fresh.focusMode).toBe(false)
     expect(fresh.focusDim).toBe(true)
+    expect(fresh.focusTypewriter).toBe(false)
 
-    writeConfig('valid', { ui: { focusMode: true, focusDim: false } })
+    writeConfig('valid', { ui: { focusMode: true, focusDim: false, focusTypewriter: true } })
     const valid = new ConfigStore(join(dir, 'valid'), 'D:/v').data.ui
     expect(valid.focusMode).toBe(true)
     expect(valid.focusDim).toBe(false)
+    expect(valid.focusTypewriter).toBe(true)
 
-    writeConfig('bad', { ui: { focusMode: 'yes', focusDim: 0 } })
+    writeConfig('bad', { ui: { focusMode: 'yes', focusDim: 0, focusTypewriter: 'yes' } })
     const bad = new ConfigStore(join(dir, 'bad'), 'D:/v').data.ui
     expect(bad.focusMode).toBe(false)
     expect(bad.focusDim).toBe(true)
+    expect(bad.focusTypewriter).toBe(false)
   })
 })

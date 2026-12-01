@@ -9,6 +9,7 @@ export interface FocusHost {
 export class FocusController {
   mode = false
   dim = true
+  typewriter = false
 
   constructor(
     private app: HTMLElement,
@@ -21,10 +22,16 @@ export class FocusController {
     return this.mode && this.dim
   }
 
+  /** True when both focus mode and typewriter scrolling are active. */
+  get typewriterActive(): boolean {
+    return this.mode && this.typewriter
+  }
+
   /** Applies persisted state at startup without triggering save or stealing focus. */
-  load(mode: boolean, dim: boolean): void {
+  load(mode: boolean, dim: boolean, typewriter = false): void {
     this.mode = mode
     this.dim = dim
+    this.typewriter = typewriter
     this.apply()
   }
 
@@ -45,9 +52,16 @@ export class FocusController {
     this.host.onChange()
   }
 
+  toggleTypewriter(): void {
+    this.typewriter = !this.typewriter
+    this.apply()
+    this.host.onChange()
+  }
+
   private apply(): void {
     this.app.classList.toggle('focus-mode', this.mode)
     this.app.classList.toggle('focus-dim', this.dimming)
+    this.app.classList.toggle('focus-typewriter', this.typewriterActive)
     this.exitBtn.hidden = !this.mode
     this.host.refreshDim()
   }
