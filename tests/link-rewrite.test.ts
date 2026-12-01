@@ -73,4 +73,119 @@ describe('link-rewrite', () => {
       expect(rewriteLinks(String.raw`[A \[b\]](Work/Todo.md)`, 'Root.md', p)).toBe('[C](Work/Todo.md)')
     })
   })
+
+  describe('indented code blocks', () => {
+    const mv = planRewrite(PATHS, { moves: [{ from: 'Work/Todo.md', to: 'Work/X.md' }] })
+    const keep = (md: string) => expect(rewriteLinks(md, 'Root.md', mv)).toBe(md)
+    const rw = (md: string) => rewriteLinks(md, 'Root.md', mv)
+
+    it('skips 4-space and tab indented code blocks in all block-start positions', () => {
+      keep('    [a](Work/Todo.md)\n')
+      keep('\t[a](Work/Todo.md)\n')
+      keep('---\ntitle: T\n---\n    [a](Work/Todo.md)\n')
+      keep('---\ntitle: T\n---\n\n    [a](Work/Todo.md)\n')
+      keep('Text\n\n    [a](Work/Todo.md)\n')
+      keep('# Heading\n    [a](Work/Todo.md)\n')
+      keep('---\n    [a](Work/Todo.md)\n')
+      keep('***\n    [a](Work/Todo.md)\n')
+      keep('```\nx\n```\n    [a](Work/Todo.md)\n')
+    })
+
+    it('skips indented code blocks inside blockquotes and list items', () => {
+      keep('>     [a](Work/Todo.md)\n')
+      keep('>\t\t[a](Work/Todo.md)\n')
+      keep('- item\n\n      [a](Work/Todo.md)\n')
+      keep('-     [a](Work/Todo.md)\n')
+    })
+
+    it('an indented fence line does not open a fenced code block', () => {
+      expect(rw('    ```\n[a](Work/Todo.md)\n    ```\n')).toBe('    ```\n[a](Work/X.md)\n    ```\n')
+    })
+
+    it('still rewrites 3-space indent, continuations, and single-tab blockquote', () => {
+      expect(rw('   [a](Work/Todo.md)\n')).toBe('   [a](Work/X.md)\n')
+      expect(rw('Paragraph\n    [a](Work/Todo.md)\n')).toBe('Paragraph\n    [a](Work/X.md)\n')
+      expect(rw('- item\n\n  [a](Work/Todo.md)\n')).toBe('- item\n\n  [a](Work/X.md)\n')
+      expect(rw('- item\n\n    [a](Work/Todo.md)\n')).toBe('- item\n\n    [a](Work/X.md)\n')
+      expect(rw('>\t[a](Work/Todo.md)\n')).toBe('>\t[a](Work/X.md)\n')
+      expect(rw('# Heading [a](Work/Todo.md)\n    [b](Work/Todo.md)\n')).toBe('# Heading [a](Work/X.md)\n    [b](Work/Todo.md)\n')
+    })
+
+    it('closes fenced code blocks inside list-nested blockquotes', () => {
+      expect(rw('10. > ```\n    > code\n    > ```\n\n[Real](Work/Todo.md)\n')).toBe(
+        '10. > ```\n    > code\n    > ```\n\n[Real](Work/X.md)\n'
+      )
+      expect(rw('- > ```\n  > code\n\n[Real](Work/Todo.md)\n')).toBe('- > ```\n  > code\n\n[Real](Work/X.md)\n')
+    })
+
+    it('does not close a fenced code block on a 4-space-indented fence line', () => {
+      expect(rw('```markdown\n    ```\n[Fake](Work/Todo.md)\n```\n\n[Real](Work/Todo.md)\n')).toBe(
+        '```markdown\n    ```\n[Fake](Work/Todo.md)\n```\n\n[Real](Work/X.md)\n'
+      )
+      keep('> ```\n> [a](Work/Todo.md)\n>     ```\n> [b](Work/Todo.md)\n> ```\n')
+    })
+
+    it('does not leak outer listStack indent into a list-nested blockquote', () => {
+      expect(rw('- > quote\n  >\n  >   [Real](Work/Todo.md)\n')).toBe('- > quote\n  >\n  >   [Real](Work/X.md)\n')
+      expect(rw('10. > quote\n    >\n    >   [Real](Work/Todo.md)\n')).toBe('10. > quote\n    >\n    >   [Real](Work/X.md)\n')
+      keep('- > quote\n  >\n  >     [Code](Work/Todo.md)\n')
+      expect(rw('- > item\n\n    [Real](Work/Todo.md)\n')).toBe('- > item\n\n    [Real](Work/X.md)\n')
+      keep('> - item\n\n    [Code](Work/Todo.md)\n')
+    })
+
+    it('treats setext H2 underlines (- and --) as ending a paragraph before indented code', () => {
+      keep('Heading\n--\n    [Code](Work/Todo.md)\n')
+      keep('Heading\n-\n    [Code](Work/Todo.md)\n')
+    })
+  })
+
+  describe('nested links and inline constructs in labels', () => {
+    const mv = planRewrite(PATHS, { moves: [{ from: 'Work/Todo.md', to: 'Work/X.md' }] })
+    const keep = (md: string) => expect(rewriteLinks(md, 'Root.md', mv)).toBe(md)
+    const rw = (md: string) => rewriteLinks(md, 'Root.md', mv)
+
+    it('innermost link wins and deactivates outer non-image openers', () => {
+      expect(rw('[outer [inner](Work/Todo.md)](Work/Todo.md)')).toBe('[outer [inner](Work/X.md)](Work/Todo.md)')
+      expect(rw('[unclosed [inner](Work/Todo.md)')).toBe('[unclosed [inner](Work/X.md)')
+    })
+
+    it('links may contain images', () => {
+      expect(rw('[![alt](img.png)](Work/Todo.md)')).toBe('[![alt](img.png)](Work/X.md)')
+    })
+
+    it('confirmed image skips links inside its alt text, unconfirmed keeps them', () => {
+      keep('![see [Todo](Work/Todo.md)](img.png)')
+      expect(rw('![see [Todo](Work/Todo.md)')).toBe('![see [Todo](Work/X.md)')
+    })
+
+    it('respects backtick code spans inside link labels', () => {
+      expect(rw('[a `]` b](Work/Todo.md)')).toBe('[a `]` b](Work/X.md)')
+      expect(rw('[a `[` b](Work/Todo.md)')).toBe('[a `[` b](Work/X.md)')
+    })
+
+    it('does not match brackets across blank lines', () => {
+      keep('[a\n\nb](Work/Todo.md)\n')
+    })
+  })
+
+  describe('linear performance on adversarial inputs', () => {
+    it('scans pathological unbalanced delimiters in linear time', () => {
+      const cases = [
+        '['.repeat(50_000),
+        '!['.repeat(25_000),
+        ']'.repeat(50_000),
+        '` '.repeat(25_000),
+        '[a](x'.repeat(10_000),
+        '[a](x'.repeat(10_000) + ')',
+        '[a](x "'.repeat(10_000),
+        '[a](x ('.repeat(10_000),
+        '['.repeat(20_000) + '[x](Work/Todo.md)'.repeat(2_000)
+      ]
+      const t0 = performance.now()
+      for (const s of cases) findLinks(s)
+      expect(performance.now() - t0).toBeLessThan(1000)
+      expect(findLinks('[a](x'.repeat(10_000) + ')')).toHaveLength(1)
+      expect(findLinks('['.repeat(20_000) + '[x](Work/Todo.md)'.repeat(2_000))).toHaveLength(2_000)
+    })
+  })
 })

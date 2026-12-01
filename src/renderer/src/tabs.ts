@@ -25,6 +25,8 @@ import { NavHistory } from './nav-history'
 import { api, el, errorText, toast } from './ui'
 
 const SAVE_DELAY = 500
+const EXTERNAL_CHANGE_TOAST =
+  'Notiz wurde ausserhalb geändert. Deine Version wird gespeichert, die andere liegt im Verlauf (.notes/history).'
 
 export interface Tab {
   path: string
@@ -96,6 +98,8 @@ export class Tabs {
   linkHost: ((getPath: () => string) => EditorLinkHost) | null = null
   /** Umbenennen/Verschieben/Löschen laufen nacheinander, nie gleichzeitig (siehe exclusive) */
   private exclusiveQueue: Promise<unknown> = Promise.resolve()
+  /** Active hold gate while an exclusive rename/move is running, so newly opened tabs wait too. */
+  private saveGate: Promise<void> | null = null
 
   constructor(
     private tabbar: HTMLElement,
@@ -160,7 +164,7 @@ export class Tabs {
       titleInput,
       metaEl,
       dirty: false,
-      queue: Promise.resolve(),
+      queue: this.saveGate ?? Promise.resolve(),
       savedTitle: '',
       missing: false,
       history: new NavHistory(),
@@ -403,6 +407,7 @@ export class Tabs {
         const r = await api.saveNote({ path: tab.path, id: tab.id, title, body })
         if (r.path !== tab.path) {
           tab.path = r.path
+          this.renderTabLabel(tab)
           this.onPathsChanged()
         }
         tab.id = r.id
@@ -448,7 +453,10 @@ export class Tabs {
       })
       if (r) {
         tab.dirty = false
-        tab.path = r.path
+        if (r.path !== tab.path) {
+          tab.path = r.path
+          this.renderTabLabel(tab)
+        }
         tab.id = r.id
         tab.updated = r.updated
       }
@@ -508,9 +516,14 @@ export class Tabs {
       title: tab.titleInput.value.trim(),
       body: markdownForSave(tab.editor)
     })
+    const moved = r.path !== tab.path
     tab.path = r.path
     tab.id = r.id
     tab.updated = r.updated
+    if (moved) {
+      this.renderTabLabel(tab)
+      this.onPathsChanged()
+    }
     this.renderMeta(tab)
   }
 
@@ -530,18 +543,28 @@ export class Tabs {
   private async holdQueues(tabs: Tab[]): Promise<() => void> {
     let release!: () => void
     const gate = new Promise<void>((res) => (release = res))
-    await Promise.all(
-      tabs.map((t) => {
-        void this.save(t)
-        return new Promise<void>((held) => {
-          void this.enqueue(t, () => {
-            held()
-            return gate
+    this.saveGate = gate
+    const done = (): void => {
+      if (this.saveGate === gate) this.saveGate = null
+      release()
+    }
+    try {
+      await Promise.all(
+        tabs.map((t) => {
+          void this.save(t)
+          return new Promise<void>((held) => {
+            void this.enqueue(t, () => {
+              held()
+              return gate
+            })
           })
         })
-      })
-    )
-    return release
+      )
+    } catch (err) {
+      done()
+      throw err
+    }
+    return done
   }
 
   /** Führt eine Dateioperation aus, nachdem alle Tabs gespeichert sind; währenddessen speichert kein Tab
@@ -577,6 +600,7 @@ export class Tabs {
       if (t.path === oldPath || t.path.startsWith(oldPath + '/')) {
         const prevDir = dirOf(t.path)
         t.path = newPath + t.path.slice(oldPath.length)
+        this.renderTabLabel(t)
         // Only reload the editor when the folder changed and the note contains an image:
         // resolveImage depends only on the folder, and rebuilding the doc on a plain title rename
         // would disrupt in-progress typing or selections.
@@ -707,28 +731,33 @@ export class Tabs {
     const tab = this.find(path)
     if (!tab) return
     await this.enqueue(tab, async () => {
+      if (!this.tabs.includes(tab) || tab.path !== path) return
       if (tab.dirty) {
-        toast('Notiz wurde ausserhalb geändert. Deine Version wird gespeichert, die andere liegt im Verlauf (.notes/history).')
+        toast(EXTERNAL_CHANGE_TOAST)
         return
       }
-      await this.reloadTab(tab)
+      if (!(await this.reloadTab(tab)) && this.tabs.includes(tab) && tab.dirty) {
+        toast(EXTERNAL_CHANGE_TOAST)
+      }
     })
   }
 
   /** Datei neu einlesen und anzeigen. Nur für Tabs ohne ungespeicherte Änderungen, innerhalb der Warteschlange. */
-  private async reloadTab(tab: Tab): Promise<void> {
+  private async reloadTab(tab: Tab): Promise<boolean> {
     const n = await api.readNote(tab.path)
+    if (!this.tabs.includes(tab)) return false
     // Die Dump-Art gehört zur Datei, nicht zum Text: auch bei ungespeicherten Änderungen übernehmen
     tab.dump = n.dump ?? null
     // Während des Einlesens weitergetippt: nichts überschreiben
-    if (tab.dirty) return
-    if (n.body.trimEnd() === tab.editor.getMarkdown().trimEnd() && n.title === tab.titleInput.value.trim()) return
+    if (tab.dirty) return false
+    if (n.body.trimEnd() === tab.editor.getMarkdown().trimEnd() && n.title === tab.titleInput.value.trim()) return true
     this.replaceContent(tab, n.body)
     tab.titleInput.value = n.title
     tab.savedTitle = n.title
     tab.updated = n.updated
     this.renderTabLabel(tab)
     this.renderMeta(tab)
+    return true
   }
 
   /** Nach Baumänderung: Tabs, deren Datei verschwunden ist, über die ID wiederfinden */
@@ -768,7 +797,7 @@ export class Tabs {
     const title = tab.titleInput.value.trim() || 'Unbenannt'
     const prefix = isTemplatePath(tab.path) ? 'Vorlage: ' : ''
     tab.tabEl.querySelector('.tab-title')!.textContent = prefix + title
-    tab.tabEl.title = tab.path
+    tab.tabEl.title = tab.missing ? 'Datei wurde ausserhalb gelöscht oder verschoben' : tab.path
   }
 
   private renderMeta(tab: Tab): void {

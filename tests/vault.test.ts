@@ -132,6 +132,22 @@ describe('Vault', () => {
     expect(contents.some((c) => c.includes('extern'))).toBe(true)
   })
 
+  it('preserves external version in history when readNote runs during an aborted reload within 5 minutes of a snapshot', () => {
+    const { path } = vault.createNote('Inbox')
+    const n = vault.readNote(path)
+    // First save creates a snapshot and sets lastSnapshot to now
+    vault.saveNote({ path, id: n.id, title: '', body: 'v1' })
+    // External modification happens right after (within HISTORY_INTERVAL_MS)
+    writeFileSync(join(dir, path), readFileSync(join(dir, path), 'utf8').replace('v1', 'extern-version'))
+    // Simulated reloadIfOpen reads the file, then user edits abort the reload and save local changes
+    vault.readNote(path)
+    vault.saveNote({ path, id: n.id, title: '', body: 'local-edit' })
+    const hist = join(dir, '.notes', 'history', n.id)
+    const contents = readdirSync(hist).map((f) => readFileSync(join(hist, f), 'utf8'))
+    expect(contents.some((c) => c.includes('extern-version'))).toBe(true)
+    expect(readFileSync(join(dir, path), 'utf8')).toContain('local-edit')
+  })
+
   it('Suche findet Titel und Inhalt, Baum versteckt Systemordner', async () => {
     const { path } = vault.createNote('Inbox')
     const n = vault.readNote(path)

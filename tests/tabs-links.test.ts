@@ -16,6 +16,7 @@ const fakeApi = {
     return { ...n }
   }),
   saveNote: vi.fn(async (req: { path: string; id: string; body?: string }) => ({ path: req.path, id: req.id, updated: '' })),
+  saveNoteSync: vi.fn((req: { path: string; id: string; body?: string }) => ({ path: req.path, id: req.id, updated: '' })),
   setTitle: vi.fn(),
   findById: vi.fn(async () => null)
 }
@@ -556,5 +557,258 @@ describe('navigate / back / forward', () => {
 
     await new Promise((r) => setTimeout(r, 80))
     expect(document.activeElement).toBe(input)
+  })
+})
+
+describe('tab tooltip after rename / save-time move', () => {
+  it('commitTitle updates tabEl.title to the new path', async () => {
+    note('Work/Todo.md', 'Text', 'Todo')
+    tabs.noteIndex = () => createNoteIndex(['Work/Todo.md'])
+    const tab = (await tabs.open('Work/Todo.md'))!
+    expect(tab.tabEl.title).toBe('Work/Todo.md')
+    fakeApi.setTitle.mockResolvedValueOnce(
+      rename('Work/Todo.md', 'Work/Aufgaben.md', {
+        change: {
+          moves: [{ from: 'Work/Todo.md', to: 'Work/Aufgaben.md' }],
+          title: { path: 'Work/Todo.md', from: 'Todo', to: 'Aufgaben' }
+        }
+      })
+    )
+    tab.titleInput.value = 'Aufgaben'
+    tab.titleInput.dispatchEvent(new Event('input'))
+    await tabs.commitTitle(tab)
+    expect(tab.path).toBe('Work/Aufgaben.md')
+    expect(tab.tabEl.title).toBe('Work/Aufgaben.md')
+  })
+
+  it('renamePath updates tabEl.title on note move and folder rename', async () => {
+    note('Work/Todo.md', 'Text')
+    const tab = (await tabs.open('Work/Todo.md'))!
+    tabs.renamePath('Work/Todo.md', 'Archive/Todo.md')
+    expect(tab.tabEl.title).toBe('Archive/Todo.md')
+    tabs.renamePath('Archive', 'Old')
+    expect(tab.tabEl.title).toBe('Old/Todo.md')
+  })
+
+  it('save(tab) receiving a moved path updates tabEl.title', async () => {
+    note('Work/Todo.md', 'Text')
+    const tab = (await tabs.open('Work/Todo.md'))!
+    const pathsChanged = vi.fn()
+    tabs.onPathsChanged = pathsChanged
+    fakeApi.saveNote.mockResolvedValueOnce({ path: 'Moved/Todo.md', id: tab.id, updated: '' })
+    tab.editor.chain().focus('end').insertContent('!').run()
+    await tabs.save(tab)
+    expect(tab.path).toBe('Moved/Todo.md')
+    expect(tab.tabEl.title).toBe('Moved/Todo.md')
+    expect(pathsChanged).toHaveBeenCalledOnce()
+  })
+
+  it('saveInQueue receiving a moved path updates tabEl.title and calls onPathsChanged', async () => {
+    note('Work/Todo.md', '- [ ] eins\n', 'Todo')
+    const tab = (await tabs.open('Work/Todo.md'))!
+    const pathsChanged = vi.fn()
+    tabs.onPathsChanged = pathsChanged
+    fakeApi.saveNote.mockResolvedValueOnce({ path: 'Moved/Todo.md', id: tab.id, updated: '' })
+    const res = await tabs.appendToOpen('Work/Todo.md', 'zwei')
+    expect(res).toBe('saved')
+    expect(tab.path).toBe('Moved/Todo.md')
+    expect(tab.tabEl.title).toBe('Moved/Todo.md')
+    expect(pathsChanged).toHaveBeenCalledOnce()
+  })
+
+  it('flushSync receiving a moved path updates tabEl.title without calling onPathsChanged', async () => {
+    note('Work/Todo.md', 'Text')
+    const tab = (await tabs.open('Work/Todo.md'))!
+    const pathsChanged = vi.fn()
+    tabs.onPathsChanged = pathsChanged
+    fakeApi.saveNoteSync.mockReturnValueOnce({ path: 'Moved/Todo.md', id: tab.id, updated: '' })
+    tab.editor.chain().focus('end').insertContent('!').run()
+    tabs.flushSync()
+    expect(tab.path).toBe('Moved/Todo.md')
+    expect(tab.tabEl.title).toBe('Moved/Todo.md')
+    expect(pathsChanged).not.toHaveBeenCalled()
+  })
+
+  it('missing tab keeps its missing tooltip when titleInput fires input', async () => {
+    note('Work/Todo.md', 'Text', 'Todo')
+    const tab = (await tabs.open('Work/Todo.md'))!
+    await tabs.reconcile({ type: 'folder', name: 'Notizen', path: '', children: [] })
+    expect(tab.missing).toBe(true)
+    expect(tab.tabEl.title).toBe('Datei wurde ausserhalb gelöscht oder verschoben')
+    tab.titleInput.value = 'Changed'
+    tab.titleInput.dispatchEvent(new Event('input'))
+    expect(tab.tabEl.title).toBe('Datei wurde ausserhalb gelöscht oder verschoben')
+  })
+})
+
+describe('saveGate for tabs opened during slow rename/relink', () => {
+  it('tab opened during slow relink waits to save until relink finishes and writes rewritten link', async () => {
+    note('Inbox/Idee.md', '[T](../Work/Todo.md) Ende')
+    tabs.noteIndex = () => createNoteIndex(['Inbox/Idee.md', 'Work/Todo.md'])
+    let finish!: (r: LinkUpdateResult) => void
+    const relinking = tabs.relink(() => new Promise((res) => (finish = res)))
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+
+    // Open tab while relink is in flight, edit it, and trigger save
+    const tab = (await tabs.open('Inbox/Idee.md'))!
+    tab.editor.chain().focus('end').insertContent('!').run()
+    void tabs.save(tab)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(fakeApi.saveNote).not.toHaveBeenCalled()
+
+    note('Inbox/Idee.md', '[T](../Job/Todo.md) Ende')
+    finish({ ...rename('Work', 'Job'), rewritten: ['Inbox/Idee.md'] })
+    await relinking
+    await vi.waitFor(() => expect(tab.dirty).toBe(false))
+    await tab.queue
+
+    expect(tab.editor.getMarkdown().trim()).toBe('[T](../Job/Todo.md) Ende!')
+    const bodies = fakeApi.saveNote.mock.calls.map((c) => (c[0] as { body: string }).body)
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).not.toContain('Work/Todo.md')
+    expect(bodies[0]).toContain('[T](../Job/Todo.md) Ende!')
+  })
+
+  it('tab opened during slow commitTitle (0 other tabs initially) waits to save until commitTitle finishes', async () => {
+    note('Work/Todo.md', 'Text', 'Todo')
+    note('Inbox/Idee.md', '[Todo](../Work/Todo.md) Ende')
+    tabs.noteIndex = () => createNoteIndex(['Work/Todo.md', 'Inbox/Idee.md'])
+    const tab = (await tabs.open('Work/Todo.md'))!
+    let finish!: (r: LinkUpdateResult) => void
+    fakeApi.setTitle.mockImplementationOnce(() => new Promise((res) => (finish = res)))
+
+    tab.titleInput.value = 'Aufgaben'
+    tab.titleInput.dispatchEvent(new Event('input'))
+    const committing = tabs.commitTitle(tab)
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+
+    // Open a second tab while commitTitle is in flight
+    const other = (await tabs.open('Inbox/Idee.md'))!
+    other.editor.chain().focus('end').insertContent('!').run()
+    void tabs.save(other)
+    await new Promise((r) => setTimeout(r, 0))
+    const otherSavesBefore = fakeApi.saveNote.mock.calls.filter((c) => (c[0] as { path: string }).path === 'Inbox/Idee.md')
+    expect(otherSavesBefore).toHaveLength(0)
+
+    note('Inbox/Idee.md', '[Aufgaben](../Work/Aufgaben.md) Ende')
+    finish({
+      path: 'Work/Aufgaben.md',
+      change: {
+        moves: [{ from: 'Work/Todo.md', to: 'Work/Aufgaben.md' }],
+        title: { path: 'Work/Todo.md', from: 'Todo', to: 'Aufgaben' }
+      },
+      rewritten: ['Inbox/Idee.md'],
+      failed: []
+    })
+    await committing
+    await vi.waitFor(() => expect(other.dirty).toBe(false))
+    await other.queue
+
+    expect(other.editor.getMarkdown().trim()).toBe('[Aufgaben](../Work/Aufgaben.md) Ende!')
+    const otherBodies = fakeApi.saveNote.mock.calls
+      .map((c) => c[0] as { path: string; body: string })
+      .filter((c) => c.path === 'Inbox/Idee.md')
+      .map((c) => c.body)
+    expect(otherBodies).toHaveLength(1)
+    expect(otherBodies[0]).toContain('[Aufgaben](../Work/Aufgaben.md) Ende!')
+  })
+
+  it('tab opened for a note moved during slow relink waits and saves to the new path', async () => {
+    notes.set('Work/Fremd.md', { path: 'Work/Fremd.md', id: '', title: 'Fremd', created: '', updated: '', body: 'Text' })
+    tabs.noteIndex = () => createNoteIndex(['Work/Fremd.md'])
+    let finish!: (r: LinkUpdateResult) => void
+    const relinking = tabs.relink(() => new Promise((res) => (finish = res)))
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+
+    const tab = (await tabs.open('Work/Fremd.md'))!
+    tab.editor.chain().focus('end').insertContent('!').run()
+    void tabs.save(tab)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(fakeApi.saveNote).not.toHaveBeenCalled()
+
+    finish(rename('Work/Fremd.md', 'Job/Fremd.md'))
+    await relinking
+    await vi.waitFor(() => expect(tab.dirty).toBe(false))
+    await tab.queue
+
+    expect(tab.path).toBe('Job/Fremd.md')
+    expect(tab.tabEl.title).toBe('Job/Fremd.md')
+    const paths = fakeApi.saveNote.mock.calls.map((c) => (c[0] as { path: string }).path)
+    expect(paths).toEqual(['Job/Fremd.md'])
+  })
+})
+
+describe('reloadIfOpen external-change toast', () => {
+  const EXTERNAL_TOAST =
+    'Notiz wurde ausserhalb geändert. Deine Version wird gespeichert, die andere liegt im Verlauf (.notes/history).'
+  const toastTexts = () => [...document.querySelectorAll('.toast')].map((e) => e.textContent)
+
+  beforeEach(() => {
+    document.querySelectorAll('.toast').forEach((e) => e.remove())
+  })
+
+  it('typing during external reload shows external-change toast and keeps user edits', async () => {
+    note('Work/Todo.md', 'Original')
+    const tab = (await tabs.open('Work/Todo.md'))!
+    let finish!: (n: NoteData) => void
+    fakeApi.readNote.mockImplementationOnce(() => new Promise((res) => (finish = res)))
+
+    const reloading = tabs.reloadIfOpen('Work/Todo.md')
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+
+    // User starts typing while external reload readNote is in flight
+    tab.editor.chain().focus('end').insertContent(' lokal').run()
+    finish({ path: 'Work/Todo.md', id: tab.id, title: 'Todo', created: '', updated: '', body: 'Extern' })
+    await reloading
+
+    expect(tab.editor.getMarkdown().trim()).toBe('Original lokal')
+    expect(tab.dirty).toBe(true)
+    expect(toastTexts()).toContain(EXTERNAL_TOAST)
+  })
+
+  it('clean external reload updates the tab and shows no toast', async () => {
+    note('Work/Todo.md', 'Original')
+    const tab = (await tabs.open('Work/Todo.md'))!
+    note('Work/Todo.md', 'Extern')
+
+    await tabs.reloadIfOpen('Work/Todo.md')
+
+    expect(tab.editor.getMarkdown().trim()).toBe('Extern')
+    expect(tab.dirty).toBe(false)
+    expect(toastTexts()).toEqual([])
+  })
+
+  it('typing during applyLinkUpdate reload rewrites in memory without showing external-change toast', async () => {
+    note('Inbox/Idee.md', '[T](../Work/Todo.md) Ende')
+    tabs.noteIndex = () => createNoteIndex(['Inbox/Idee.md', 'Work/Todo.md'])
+    const tab = (await tabs.open('Inbox/Idee.md'))!
+    let finish!: (n: NoteData) => void
+    fakeApi.readNote.mockImplementationOnce(() => new Promise((res) => (finish = res)))
+
+    tabs.applyLinkUpdate({ ...rename('Work', 'Job'), rewritten: ['Inbox/Idee.md'] })
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+
+    tab.editor.chain().focus('end').insertContent('!').run()
+    finish({ path: 'Inbox/Idee.md', id: tab.id, title: 'Idee', created: '', updated: '', body: '[T](../Job/Todo.md) Ende' })
+    await tab.queue
+
+    expect(tab.editor.getMarkdown().trim()).toBe('[T](../Job/Todo.md) Ende!')
+    expect(toastTexts()).not.toContain(EXTERNAL_TOAST)
+  })
+
+  it('tab closed during external reload readNote shows no toast', async () => {
+    note('Work/Todo.md', 'Original')
+    const tab = (await tabs.open('Work/Todo.md'))!
+    let finish!: (n: NoteData) => void
+    fakeApi.readNote.mockImplementationOnce(() => new Promise((res) => (finish = res)))
+
+    const reloading = tabs.reloadIfOpen('Work/Todo.md')
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+
+    await tabs.close(tab, false)
+    finish({ path: 'Work/Todo.md', id: tab.id, title: 'Todo', created: '', updated: '', body: 'Extern' })
+    await reloading
+
+    expect(toastTexts()).toEqual([])
   })
 })

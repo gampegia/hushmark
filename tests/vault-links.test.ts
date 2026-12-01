@@ -147,4 +147,10 @@ describe('Vault schreibt Links um', () => {
     const r = vault.move('Other.md', '') // gleicher Ordner
     expect(r).toEqual({ path: 'Other.md', change: { moves: [] }, rewritten: [], failed: [] })
   })
+
+  it('setTitle leaves links in indented code blocks untouched while rewriting real links', () => {
+    writeFileSync(join(dir, 'Code.md'), '    [Todo](Work/Todo.md)\n\nReal [Todo](Work/Todo.md)\n')
+    vault.setTitle('Work/Todo.md', 'Aufgaben')
+    expect(read('Code.md')).toBe('    [Todo](Work/Todo.md)\n\nReal [Aufgaben](Work/Aufgaben.md)\n')
+  })
 })
