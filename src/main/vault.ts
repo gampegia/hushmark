@@ -183,8 +183,10 @@ export class Vault {
   readNote(rel: string): NoteData {
     const file = this.abs(rel)
     const text = readFileSync(file, 'utf8')
-    this.known.set(key(file), text)
     const { doc, body } = parseNote(text)
+    const prev = this.known.get(key(file))
+    if (prev !== undefined && prev !== text) this.snapshot(getStr(doc, 'id'), text, rel)
+    this.known.set(key(file), text)
     const st = statSync(file)
     return {
       path: rel,
