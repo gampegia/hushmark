@@ -41,6 +41,7 @@ vi.mock('electron', async () => {
     loadFile = vi.fn()
     setBounds = vi.fn((b: any) => this.calls.push(`setBounds ${b.x},${b.y},${b.width}x${b.height}`))
     setAlwaysOnTop = vi.fn((on: boolean) => this.calls.push(`setAlwaysOnTop ${on}`))
+    setBackgroundColor = vi.fn((color: string) => this.calls.push(`setBackgroundColor ${color}`))
     show = vi.fn(() => {
       this.calls.push('show')
       this.visible = true
@@ -375,6 +376,39 @@ describe('createCaptureWindow', () => {
     expect(h.state.listeners.size).toBe(0)
     c.open()
     expect(h.state.windows).toHaveLength(1)
+  })
+
+  it('uses dynamic backgroundColor option on creation/recreation and updates live via setBackgroundColor', () => {
+    let bg = '#181a1f'
+    const c = createCaptureWindow(fakeService(), { background: false, backgroundColor: () => bg })
+    const first = win()
+    expect(first.opts.backgroundColor).toBe('#181a1f')
+    c.setBackgroundColor('#ffffff')
+    expect(first.setBackgroundColor).toHaveBeenCalledWith('#ffffff')
+    bg = '#ffffff'
+    first.destroy()
+    c.setBackgroundColor('#181a1f')
+    expect(first.setBackgroundColor).toHaveBeenCalledTimes(1)
+    c.open()
+    const second = win()
+    expect(second.opts.backgroundColor).toBe('#ffffff')
+  })
+
+  it('forwards theme updates via setTheme and syncs current theme on open', () => {
+    let current: 'light' | 'dark' = 'dark'
+    const c = createCaptureWindow(fakeService(), { background: false, theme: () => current })
+    const w = win()
+    loaded(w)
+    c.open()
+    expect(w.webContents.send).toHaveBeenNthCalledWith(1, 'theme-changed', 'dark')
+    expect(w.webContents.send).toHaveBeenNthCalledWith(2, 'capture:show', STATE)
+    current = 'light'
+    c.setTheme('light')
+    expect(w.webContents.send).toHaveBeenLastCalledWith('theme-changed', 'light')
+    w.destroy()
+    const count = w.webContents.send.mock.calls.length
+    c.setTheme('dark')
+    expect(w.webContents.send).toHaveBeenCalledTimes(count)
   })
 
   describe('background mode (automated tests): never takes OS focus', () => {

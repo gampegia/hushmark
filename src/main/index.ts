@@ -7,6 +7,7 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  nativeTheme,
   net,
   powerMonitor,
   protocol,
@@ -19,6 +20,7 @@ import { connect, createServer } from 'node:net'
 import { extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { INBOX_DIR, type NoteRef, type SaveRequest, type UiState } from '../shared/api'
+import { normalizeTheme, windowBackground, type ResolvedTheme } from '../shared/theme'
 import { CaptureService } from './capture-service'
 import { createCaptureWindow, type CaptureWindow } from './capture-window'
 import { ConfigStore, uiForNewVault } from './config'
@@ -79,6 +81,20 @@ function openVault(path: string): void {
 
 // ---------- Fenster ----------
 
+const resolvedTheme = (): ResolvedTheme => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light')
+const currentWindowBg = (): string => windowBackground(nativeTheme.shouldUseDarkColors)
+
+function syncTheme(): void {
+  const resolved = resolvedTheme()
+  const bg = windowBackground(resolved === 'dark')
+  if (win && !win.isDestroyed()) {
+    win.setBackgroundColor(bg)
+    win.webContents.send('theme-changed', resolved)
+  }
+  capture?.setBackgroundColor(bg)
+  capture?.setTheme(resolved)
+}
+
 function createWindow(): void {
   const b = config.data.bounds
   win = new BrowserWindow({
@@ -91,7 +107,7 @@ function createWindow(): void {
     show: false,
     title: 'Hushmark',
     icon: resource('icon.png'),
-    backgroundColor: '#ffffff',
+    backgroundColor: currentWindowBg(),
     autoHideMenuBar: true,
     skipTaskbar: TEST_MODE,
     webPreferences: {
@@ -320,8 +336,20 @@ function registerIpc(): void {
   h('setAutostart', (on: boolean) => setAutostart(on))
   h('loadState', () => config.data.ui)
   h('saveState', (s: UiState) => {
-    config.data.ui = s
+    // Keep setTheme as the sole writer of persisted theme so a debounced saveState never clobbers it.
+    config.data.ui = { ...s, theme: config.data.ui.theme }
     config.save()
+  })
+  h('setTheme', (mode: unknown) => {
+    const next = normalizeTheme(mode)
+    config.data.ui.theme = next
+    config.save()
+    nativeTheme.themeSource = next
+    syncTheme()
+    return next
+  })
+  ipcMain.on('getResolvedTheme', (e) => {
+    e.returnValue = resolvedTheme()
   })
   ipcMain.on('dump-append-done', (e, id: unknown, result: unknown) => {
     if (win && !win.isDestroyed() && e.sender === win.webContents) tabAppend.reply(id, result)
@@ -349,7 +377,12 @@ function createCapture(): void {
     index: () => dumpIndex,
     appendInOpenTab: (path, text) => tabAppend.request(path, text)
   })
-  capture = createCaptureWindow(service, { background: TEST_MODE, quitting: () => quitting })
+  capture = createCaptureWindow(service, {
+    background: TEST_MODE,
+    quitting: () => quitting,
+    backgroundColor: currentWindowBg,
+    theme: resolvedTheme
+  })
   if (TEST_MODE) (app as NodeJS.EventEmitter).on('hushmark-test-capture', () => capture?.open())
 }
 
@@ -418,6 +451,8 @@ function acquireSingleInstance(): Promise<boolean> {
         : join(app.getPath('documents'), 'Hushmark')
     const legacyConfigDir = testDir ? undefined : join(app.getPath('appData'), 'Notizen')
     config = new ConfigStore(app.getPath('userData'), defaultVault, legacyConfigDir)
+    nativeTheme.themeSource = normalizeTheme(config.data.ui.theme)
+    nativeTheme.on('updated', syncTheme)
     openVault(config.data.vaultPath)
     registerIpc()
     registerProtocol()

@@ -2,6 +2,7 @@
 // focuses the main window. Closing hands focus back to the program the user came from.
 import { BrowserWindow, ipcMain, screen, type Rectangle } from 'electron'
 import { join } from 'node:path'
+import type { ResolvedTheme } from '../shared/theme'
 import type { CaptureService } from './capture-service'
 
 /** Content size of the capture page (Task 8 layout: 54 px input row + 42 px chooser row). */
@@ -12,6 +13,8 @@ export const OFFSCREEN_X = -10000
 
 export interface CaptureWindow {
   open(): void
+  setBackgroundColor(color: string): void
+  setTheme(theme: ResolvedTheme): void
   destroy(): void
 }
 
@@ -23,6 +26,10 @@ export interface CaptureWindowOptions {
   background?: boolean
   /** True once the app quits: then a window close is not turned into a hide (it would block the quit). */
   quitting?: () => boolean
+  /** Returns the current window background hex so creation and recreation never flash the wrong theme. */
+  backgroundColor?: () => string
+  /** Returns the current resolved theme so the capture page stays in sync on open. */
+  theme?: () => ResolvedTheme
 }
 
 type Service = Pick<CaptureService, 'state' | 'saveDraft' | 'discard' | 'submit'>
@@ -61,7 +68,7 @@ export function createCaptureWindow(
       ...CAPTURE_SIZE,
       useContentSize: true,
       title: 'Schnell erfassen',
-      backgroundColor: '#ffffff',
+      backgroundColor: opts.backgroundColor?.() ?? '#ffffff',
       webPreferences: {
         preload: join(__dirname, '../preload/capture.js'),
         contextIsolation: true,
@@ -96,6 +103,7 @@ export function createCaptureWindow(
   function present(w: BrowserWindow): void {
     if (w.isDestroyed()) return
     opens++
+    if (opts.theme) w.webContents.send('theme-changed', opts.theme())
     w.webContents.send('capture:show', service.state())
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
     const { x, y } = centerIn(area, CAPTURE_SIZE)
@@ -177,6 +185,12 @@ export function createCaptureWindow(
         return
       }
       present(w)
+    },
+    setBackgroundColor(color: string) {
+      if (win && !win.isDestroyed()) win.setBackgroundColor(color)
+    },
+    setTheme(theme: ResolvedTheme) {
+      if (win && !win.isDestroyed()) win.webContents.send('theme-changed', theme)
     },
     destroy() {
       destroyed = true

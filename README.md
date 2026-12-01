@@ -7,7 +7,7 @@ No account, no cloud, no lock-in: any other editor can open your notes.
 
 ## Principles
 
-- **Quiet by default**: one accent color, no clutter, the text is the center.
+- **Quiet by default**: light and dark mode (System, Light, Dark), one accent color, no clutter, the text is the center.
 - **Your files are the truth**: plain Markdown with a small frontmatter header. Unknown fields and syntax are never dropped.
 - **Never lose a word**: autosave after 500 ms, atomic writes, version history, deletes go to the recycle bin.
 
@@ -58,6 +58,7 @@ Links are standard relative Markdown links (`[Todo](../Work/Todo.md)`). They are
 - Closing the window keeps Hushmark running in the system tray. Quit via right-click on the tray icon → Quit.
 - Autostart: Hushmark starts hidden in the tray at login so `Ctrl+Alt+N` always works.
   Turn it off via right-click on the tray icon → "Start with Windows".
+- Theme: switch between System (default), Light, and Dark in the command palette (`Ctrl+Shift+P` → "Design: Dunkel" / "Design: Hell" / "Design: System") or from the folder menu at the bottom of the sidebar ("Darstellung"). Both the main window and Quick Capture follow immediately.
 - Templates: arrow next to "New note" → pick or edit a template.
   Placeholders: `{{date}}` `{{time}}` `{{title}}` `{{cursor}}`.
 - Claude: a local MCP server and a Claude Code skill let Claude (Claude Code and Claude Desktop, subscription, no API key) search and read notes, append to dump lists and create notes. Setup: [docs/claude-integration.md](docs/claude-integration.md).
@@ -110,7 +111,8 @@ npm run dist                            # build the installer into dist\
 | `src/renderer/src/editor/syntax/` | Markdown scanners: formulas, callouts, footnotes, raw HTML, escaping |
 | `src/renderer/src/editor/paste/` | Paste handling: HTML cleanup and TeX recovery, Markdown detection |
 | `src/renderer/src/editor/nodes/` | Editor nodes and views: math, callout, footnote, raw HTML, code highlighting, AI paste |
-| `src/renderer/src/styles.css` | Design tokens at the top in `:root` |
+| `src/shared/theme.ts` | Theme modes (`system`, `light`, `dark`), normalization, window background colors, no Electron |
+| `src/renderer/src/styles.css` | Design tokens at the top in `:root` and `:root[data-theme='dark']` |
 
 **Rule for changes:** unknown frontmatter fields and Markdown must always survive a save.
 Run `npm test` before every editor change: the round-trip test protects existing notes.

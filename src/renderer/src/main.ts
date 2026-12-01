@@ -1,6 +1,7 @@
 // Einstiegspunkt der Oberfläche: verbindet Explorer, Tabs, Ribbon, Links, Suche und Speicher-Ereignisse.
 import './styles.css'
 import 'katex/dist/katex.min.css'
+import { DEFAULT_THEME, normalizeTheme, type ThemeMode } from '../../shared/theme'
 import { COMMANDS, type CommandContext, type EditorHost } from './commands'
 import { flushEditorDOM } from './editor/note-editor'
 import { Explorer } from './explorer'
@@ -44,6 +45,8 @@ let switchingVault = false
 let recentCommands: string[] = []
 /** Cached so the palette opens synchronously; null = unsupported (dev mode) */
 let autostart: boolean | null = null
+/** Active theme preference; updated synchronously in setTheme so menus/palette stay in sync */
+let currentTheme: ThemeMode = DEFAULT_THEME
 
 // ---------- UI-Zustand merken (offene Tabs, aufgeklappte Ordner, Breite) ----------
 
@@ -59,7 +62,8 @@ function buildState() {
     recentNotes: memory.recent,
     favorites: memory.favorites,
     focusMode: focus.mode,
-    focusDim: focus.dim
+    focusDim: focus.dim,
+    theme: currentTheme
   }
 }
 function saveState(): void {
@@ -217,6 +221,21 @@ function toggleAutostart(): void {
   })
 }
 
+let themeSeq = 0
+function setTheme(mode: ThemeMode): void {
+  currentTheme = mode
+  const seq = ++themeSeq
+  if (mode === 'light' || mode === 'dark') {
+    document.documentElement.dataset.theme = mode
+  }
+  void api.setTheme(mode).then(
+    (applied) => {
+      if (seq === themeSeq) currentTheme = applied
+    },
+    () => {}
+  )
+}
+
 const vaultBtn = $('vault-btn')
 vaultBtn.onclick = async () => {
   const r = vaultBtn.getBoundingClientRect()
@@ -234,7 +253,12 @@ vaultBtn.onclick = async () => {
             action: toggleAutostart
           }
         ]),
-    { label: 'Anderen Notizordner wählen …', action: () => void chooseVault() }
+    { label: 'Anderen Notizordner wählen …', action: () => void chooseVault() },
+    { separator: true },
+    { heading: 'Darstellung' },
+    { label: 'System', icon: 'monitor', hint: currentTheme === 'system' ? 'aktiv' : undefined, action: () => setTheme('system') },
+    { label: 'Hell', icon: 'sun', hint: currentTheme === 'light' ? 'aktiv' : undefined, action: () => setTheme('light') },
+    { label: 'Dunkel', icon: 'moon', hint: currentTheme === 'dark' ? 'aktiv' : undefined, action: () => setTheme('dark') }
   ])
 }
 
@@ -251,6 +275,7 @@ function paletteContext(): CommandContext {
     favorite: !!tabs.active?.id && memory.isFavorite(tabs.active.id),
     focusMode: focus.mode,
     focusDim: focus.dim,
+    theme: currentTheme,
     app: {
       newNote: () => void explorer.newNote(),
       newFolder: () => void explorer.newFolder(),
@@ -283,6 +308,7 @@ function paletteContext(): CommandContext {
       openRecent: () => search('title'),
       toggleFocusMode: () => focus.toggleMode(),
       toggleFocusDim: () => focus.toggleDim(),
+      setTheme,
       editLink: editorHost.editLink
     }
   }
@@ -378,6 +404,7 @@ async function start(): Promise<void> {
   explorer.expanded = new Set(state.expanded)
   sidebarWidth = state.sidebarWidth || 260
   sidebar.style.width = `${sidebarWidth}px`
+  currentTheme = normalizeTheme(state.theme)
   focus.load(state.focusMode === true, state.focusDim !== false)
   await explorer.refresh()
   ribbon.setEditor(null)
