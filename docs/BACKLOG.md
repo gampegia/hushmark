@@ -31,6 +31,7 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 | DM | Dark mode (`System` / `Hell` / `Dunkel`, WCAG AA tokens, Quick Capture sync) | [#19](https://github.com/gampegia/hushmark/pull/19) |
 | BL | Backlinks ("Rückverweise": collapsible footer, incremental index, palette picker) | [#21](https://github.com/gampegia/hushmark/pull/21) |
 | EX | Export single note to HTML and PDF (palette + explorer menu) | [#23](https://github.com/gampegia/hushmark/pull/23) |
+| L1+ | Focus mode typewriter scrolling (`app.focusTypewriter`, `UiState.focusTypewriter`) | [#25](https://github.com/gampegia/hushmark/pull/25) |
 
 ## Later (agreed ideas)
 
@@ -44,7 +45,7 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 
 ## Follow-ups from L1 to L5 (not blocking)
 
-- Focus mode: optional typewriter scrolling (keep active line vertically centered) if requested later. User check: try `Ctrl+Shift+D` in `npm run dev` at full and split-screen widths.
+- Focus mode: user check: try `Ctrl+Shift+D` and typewriter scrolling in `npm run dev` at full and split-screen widths.
 - Slash commands: an empty heading or quote left empty saves as nothing (stock toolbar behaviour); `Pfad: /` + Enter without a space runs the focused command (menu is visibly open). Popup look not checked by a person.
 - Favorites: quick list with a favorites section is unit-tested only.
 - User check: register the MCP server in Claude Desktop / Claude Code (see `docs/claude-integration.md`) and try one append. Not yet tested with the installer build (`npm run dist`).
@@ -74,8 +75,7 @@ Left on purpose (no character lost):
 
 - Markdown rendering left out of F3: mermaid diagrams, emoji shortcodes, rendered sub-/superscript, definition lists
 
-- Folder export (PDF/HTML): open decisions are merged PDF vs one file per note, HTML tree vs ZIP, overwrite and progress UX
-- Focus mode typewriter scrolling (see follow-ups from L1 to L5)
+- Folder export (PDF/HTML): builder-checked design ready (HTML folder tree with link rewriting + single merged PDF with TOC)
 - Dictation in quick capture
 - Semantic search ("what did I think about budget?")
 - Local AI tidy-up of dump lists
