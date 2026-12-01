@@ -30,6 +30,7 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 | F1/L2+ | F1 & L2 follow-ups: tab tooltip, O(N) link scanner + indented code, rename save gate, reload conflict toast + history snapshot | [#18](https://github.com/gampegia/hushmark/pull/18) |
 | DM | Dark mode (`System` / `Hell` / `Dunkel`, WCAG AA tokens, Quick Capture sync) | [#19](https://github.com/gampegia/hushmark/pull/19) |
 | BL | Backlinks ("Rückverweise": collapsible footer, incremental index, palette picker) | [#21](https://github.com/gampegia/hushmark/pull/21) |
+| EX | Export single note to HTML and PDF (palette + explorer menu) | [#23](https://github.com/gampegia/hushmark/pull/23) |
 
 ## Later (agreed ideas)
 
@@ -73,7 +74,8 @@ Left on purpose (no character lost):
 
 - Markdown rendering left out of F3: mermaid diagrams, emoji shortcodes, rendered sub-/superscript, definition lists
 
-- Export to PDF/HTML
+- Folder export (PDF/HTML): open decisions are merged PDF vs one file per note, HTML tree vs ZIP, overwrite and progress UX
+- Focus mode typewriter scrolling (see follow-ups from L1 to L5)
 - Dictation in quick capture
 - Semantic search ("what did I think about budget?")
 - Local AI tidy-up of dump lists
