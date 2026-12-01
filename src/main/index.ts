@@ -15,11 +15,11 @@ import {
   Tray
 } from 'electron'
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
-import { basename, dirname, extname, join } from 'node:path'
+import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { INBOX_DIR, type ExportResult, type NoteRef, type SaveRequest, type UiState } from '../shared/api'
+import { INBOX_DIR, type ExportResult, type FolderExportResult, type NoteRef, type SaveRequest, type UiState } from '../shared/api'
 import { normalizeTheme, windowBackground, type ResolvedTheme } from '../shared/theme'
 import { atomicWrite } from './atomic'
 import { BacklinkIndex } from './backlink-index'
@@ -27,6 +27,7 @@ import { CaptureService } from './capture-service'
 import { createCaptureWindow, type CaptureWindow } from './capture-window'
 import { ConfigStore, uiForNewVault } from './config'
 import { DumpIndex } from './dump-lists'
+import { buildMergedFolderPdfHtml, exportFolderToHtmlTree } from './export-folder'
 import { exportNoteToHtml } from './export-html'
 import { exportHtmlToPdf } from './export-pdf'
 import { sanitizeName } from './filenames'
@@ -62,11 +63,42 @@ let lastExportDir: string | null = null
 type SaveDialogHook = (
   opts: Electron.SaveDialogOptions
 ) => Promise<Electron.SaveDialogReturnValue> | Electron.SaveDialogReturnValue
+type OpenDialogHook = (
+  opts: Electron.OpenDialogOptions
+) => Promise<Electron.OpenDialogReturnValue> | Electron.OpenDialogReturnValue
 let testSaveDialogHook: SaveDialogHook | null = null
+let testOpenDialogHook: OpenDialogHook | null = null
 if (TEST_MODE) {
   ;(app as NodeJS.EventEmitter).on('hushmark-test-save-dialog', (fn: unknown) => {
     testSaveDialogHook = typeof fn === 'function' ? (fn as SaveDialogHook) : null
   })
+  ;(app as NodeJS.EventEmitter).on('hushmark-test-open-dialog', (fn: unknown) => {
+    testOpenDialogHook = typeof fn === 'function' ? (fn as OpenDialogHook) : null
+  })
+}
+
+function resolveCanonicalPath(p: string): string {
+  try {
+    return realpathSync(p)
+  } catch {
+    try {
+      return join(realpathSync(dirname(p)), basename(p))
+    } catch {
+      return resolve(p)
+    }
+  }
+}
+
+function isInsideOrSamePath(targetPath: string, vaultRoot: string): boolean {
+  const realVault = realpathSync(vaultRoot)
+  const realTarget = resolveCanonicalPath(targetPath)
+  const prefix = realVault.endsWith(sep) ? realVault : realVault + sep
+  if (process.platform === 'win32') {
+    const lv = realVault.toLowerCase()
+    const lt = realTarget.toLowerCase()
+    return lt === lv || lt.startsWith(prefix.toLowerCase())
+  }
+  return realTarget === realVault || realTarget.startsWith(prefix)
 }
 
 const resource = (name: string) =>
@@ -411,6 +443,70 @@ function registerIpc(): void {
       const data = format === 'pdf' ? await exportHtmlToPdf(html) : html
       atomicWrite(r.filePath, data)
       return { ok: true, canceled: false, filePath: r.filePath }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    } finally {
+      exporting = false
+    }
+  })
+  h('exportFolder', async (folderPath: unknown, format: unknown): Promise<FolderExportResult> => {
+    if (exporting) return { ok: false, error: 'Ein Export läuft bereits' }
+    if (typeof folderPath !== 'string' || (format !== 'pdf' && format !== 'html')) {
+      return { ok: false, error: 'Ungültige Export-Anfrage' }
+    }
+    exporting = true
+    try {
+      const snapshot = vault.readFolderSnapshot(folderPath)
+      if (snapshot.notes.length === 0) {
+        return { ok: false, error: 'Dieser Ordner enthält keine Notizen' }
+      }
+      const defaultDir = lastExportDir || app.getPath('documents')
+      if (format === 'html') {
+        const dialogOpts: Electron.OpenDialogOptions = {
+          title: 'Zielordner für HTML-Export wählen',
+          defaultPath: defaultDir,
+          properties: ['openDirectory', 'createDirectory']
+        }
+        const r =
+          TEST_MODE && testOpenDialogHook
+            ? await testOpenDialogHook(dialogOpts)
+            : await dialog.showOpenDialog(win!, dialogOpts)
+        if (r.canceled || !r.filePaths[0]) return { ok: true, canceled: true }
+        const parentDir = r.filePaths[0]
+        if (isInsideOrSamePath(parentDir, vault.root)) {
+          return { ok: false, error: 'Bitte wähle einen Zielordner ausserhalb des Notizordners.' }
+        }
+        lastExportDir = parentDir
+        const out = exportFolderToHtmlTree(snapshot, parentDir, {
+          resolveImage: (notePath, src) => vault.resolveImageAsset(notePath, src)
+        })
+        return { ok: true, canceled: false, targetPath: out.exportRootDir, noteCount: out.noteCount }
+      }
+      const baseName = sanitizeName(snapshot.folderName, 'Notizen')
+      const dialogOpts: Electron.SaveDialogOptions = {
+        title: 'Ordner als PDF exportieren',
+        defaultPath: join(defaultDir, `${baseName}.pdf`),
+        filters: [{ name: 'PDF-Dokument', extensions: ['pdf'] }]
+      }
+      const r =
+        TEST_MODE && testSaveDialogHook
+          ? await testSaveDialogHook(dialogOpts)
+          : await dialog.showSaveDialog(win!, dialogOpts)
+      if (r.canceled || !r.filePath) return { ok: true, canceled: true }
+      if (isInsideOrSamePath(r.filePath, vault.root)) {
+        return { ok: false, error: 'Bitte wähle einen Zielordner ausserhalb des Notizordners.' }
+      }
+      lastExportDir = dirname(r.filePath)
+      const html = buildMergedFolderPdfHtml(snapshot, {
+        resolveImage: (notePath, src) => vault.resolveImageAsset(notePath, src)
+      })
+      const pdf = await exportHtmlToPdf(html, {
+        timeoutMs: 45_000,
+        displayHeaderFooter: true,
+        generateDocumentOutline: true
+      })
+      atomicWrite(r.filePath, pdf)
+      return { ok: true, canceled: false, targetPath: r.filePath, noteCount: snapshot.notes.length }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     } finally {

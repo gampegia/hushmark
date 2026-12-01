@@ -20,7 +20,9 @@ function fakeCtx(over: Partial<Ctx> = {}): Ctx {
     openSearch: vi.fn(), back: vi.fn(), forward: vi.fn(), cycleTab: vi.fn(), closeTab: vi.fn(), openCapture: vi.fn(),
     chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn(), toggleFavorite: vi.fn(), openRecent: vi.fn(),
     toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), toggleFocusTypewriter: vi.fn(), setTheme: vi.fn(),
-    backlinks: vi.fn(async () => []), openBacklink: vi.fn(), exportNote: vi.fn()
+    backlinks: vi.fn(async () => []), openBacklink: vi.fn(), exportNote: vi.fn(),
+    folders: vi.fn(() => [{ path: 'Work', name: 'Work' }, { path: 'Work/Sub', name: 'Sub' }]),
+    exportFolder: vi.fn()
   }
   return {
     tab: null, activeNote: null, tabCount: 0, canBack: false, canForward: false,
@@ -39,7 +41,7 @@ describe('command registry', () => {
     const g = COMMANDS.map((c) => GROUP_ORDER.indexOf(c.group))
     expect(g).toEqual([...g].sort((a, b) => a - b))
     expect(g).not.toContain(-1)
-    expect(COMMANDS).toHaveLength(50)
+    expect(COMMANDS).toHaveLength(52)
   })
 
   it('titles and shortcuts as in the spec', () => {
@@ -274,6 +276,35 @@ describe('command registry', () => {
     }))
     expect(matchCommands(items, 'pdf', [])[0]?.id).toBe('note.exportPdf')
     expect(matchCommands(items, 'html', [])[0]?.id).toBe('note.exportHtml')
+    expect(matchCommands(items, 'HTML exportieren', [])[0]?.id).toBe('note.exportHtml')
+  })
+
+  it('folder export commands: always available, pick lists vault root + folders, and rank after single-note export', async () => {
+    const fPdf = commandById('folder.exportPdf')
+    const fHtml = commandById('folder.exportHtml')
+    expect([fPdf.title, fPdf.group, fPdf.icon]).toEqual(['Ordner als PDF exportieren …', 'Notiz', 'download'])
+    expect([fHtml.title, fHtml.group, fHtml.icon]).toEqual(['Ordner als HTML exportieren …', 'Notiz', 'download'])
+
+    const ctx = fakeCtx()
+    expect(fPdf.available(ctx)).toBe(true)
+    expect(fHtml.available(ctx)).toBe(true)
+
+    const pdfItems = await fPdf.pick!(ctx)
+    expect(pdfItems.map((i) => i.title)).toEqual(['Gesamter Notizordner', 'Work', 'Sub'])
+    expect(pdfItems[1].detail).toBeUndefined()
+    expect(pdfItems[2].detail).toBe('Work')
+    pdfItems[0].run()
+    expect(ctx.app.exportFolder).toHaveBeenLastCalledWith('', 'pdf')
+    pdfItems[2].run()
+    expect(ctx.app.exportFolder).toHaveBeenLastCalledWith('Work/Sub', 'pdf')
+
+    const htmlItems = await fHtml.pick!(ctx)
+    htmlItems[1].run()
+    expect(ctx.app.exportFolder).toHaveBeenLastCalledWith('Work', 'html')
+
+    const ids = COMMANDS.map((c) => c.id)
+    expect(ids.indexOf('folder.exportPdf')).toBeGreaterThan(ids.indexOf('note.exportHtml'))
+    expect(ids.indexOf('folder.exportHtml')).toBeGreaterThan(ids.indexOf('folder.exportPdf'))
   })
 
   it('editor command on a destroyed editor does nothing', () => {

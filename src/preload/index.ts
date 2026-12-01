@@ -50,6 +50,7 @@ const api: NotesApi = {
   search: invoke('search') as NotesApi['search'],
   backlinks: invoke('backlinks') as NotesApi['backlinks'],
   exportNote: invoke('exportNote') as NotesApi['exportNote'],
+  exportFolder: invoke('exportFolder') as NotesApi['exportFolder'],
   findById: invoke('findById') as NotesApi['findById'],
   resolveNotes: invoke('resolveNotes') as NotesApi['resolveNotes'],
   noteId: invoke('noteId') as NotesApi['noteId'],

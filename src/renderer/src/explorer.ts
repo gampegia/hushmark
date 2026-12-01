@@ -16,6 +16,7 @@ export class Explorer {
   /** Set by main.ts; null = no entry (note without id) */
   favoriteEntry: (node: TreeNode) => Promise<MenuEntry | null> = async () => null
   onExport: (path: string, format: ExportFormat) => void = () => {}
+  onExportFolder: (path: string, format: ExportFormat) => void = () => {}
   private activePath: string | null = null
   private dragPath: string | null = null
 
@@ -104,6 +105,16 @@ export class Explorer {
 
   allNotes(node: TreeNode = this.tree, out: TreeNode[] = []): TreeNode[] {
     return collectNotes(node, out)
+  }
+
+  allFolders(node: TreeNode = this.tree, out: TreeNode[] = []): TreeNode[] {
+    for (const c of node.children ?? []) {
+      if (c.type === 'folder') {
+        out.push(c)
+        this.allFolders(c, out)
+      }
+    }
+    return out
   }
 
   // ---------- Darstellung ----------
@@ -195,12 +206,21 @@ export class Explorer {
       { label: 'Neue Notiz aus Vorlage …', icon: 'template', action: () => void this.templateMenuAt(node.path) },
       { label: isRoot ? 'Neuer Ordner' : 'Neuer Unterordner', icon: 'folderPlus', action: () => void this.newFolder(node.path) }
     ]
-    if (!isRoot) {
+    if (isRoot) {
+      entries.push(
+        { separator: true },
+        { label: 'Als PDF exportieren …', icon: 'download', action: () => this.onExportFolder('', 'pdf') },
+        { label: 'Als HTML exportieren …', icon: 'download', action: () => this.onExportFolder('', 'html') }
+      )
+    } else {
       entries.push(
         { label: 'Dump-Liste hier anlegen', icon: 'listChecks', action: () => void this.createDumpList(node.path) },
         { separator: true },
         { label: 'Umbenennen', action: () => void this.renameFolder(node) },
         { label: 'Im Explorer zeigen', action: () => void api.reveal(node.path) },
+        { separator: true },
+        { label: 'Als PDF exportieren …', icon: 'download', action: () => this.onExportFolder(node.path, 'pdf') },
+        { label: 'Als HTML exportieren …', icon: 'download', action: () => this.onExportFolder(node.path, 'html') },
         { separator: true },
         { label: 'Löschen', danger: true, action: () => void this.remove(node) }
       )
