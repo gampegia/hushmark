@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -157,5 +157,87 @@ describe('Vault', () => {
     expect(names).toEqual(['Inbox'])
     await vault.trash(path)
     expect(existsSync(join(dir, path))).toBe(false)
+  })
+
+  it('readNoteSnapshot reads without mutating known and rejects hidden/non-md/symlink/escaping paths', () => {
+    const { path } = vault.createNote('Inbox')
+    const n = vault.readNote(path)
+    vault.saveNote({ path, id: n.id, title: 'Snapshot Test', body: 'Initial' })
+    writeFileSync(join(dir, path), readFileSync(join(dir, path), 'utf8').replace('Initial', 'Extern'))
+
+    const snap = vault.readNoteSnapshot(path)
+    expect(snap.title).toBe('Snapshot Test')
+    expect(snap.body.trim()).toBe('Extern')
+    expect(vault.changedOutside(path)).toBe(true)
+
+    expect(() => vault.readNoteSnapshot('.templates/Meeting.md')).toThrow()
+    expect(() => vault.readNoteSnapshot('../outside.md')).toThrow()
+    expect(() => vault.readNoteSnapshot('Inbox/not-md.txt')).toThrow()
+
+    const outside = mkdtempSync(join(tmpdir(), 'hushmark-outside-'))
+    try {
+      writeFileSync(join(outside, 'secret.md'), '---\ntitle: Secret\n---\n\ngeheim\n')
+      let linked = false
+      try {
+        symlinkSync(outside, join(dir, 'Linked'), 'junction')
+        linked = true
+      } catch {
+        // Windows sandbox or restricted filesystems may deny creating junctions/symlinks
+      }
+      if (linked) expect(() => vault.readNoteSnapshot('Linked/secret.md')).toThrow()
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
+  it('resolveImageAsset embeds safe vault images and blocks traversal, schemes, symlinks, and oversized files', () => {
+    vault.createFolder('', 'Work')
+    const { path } = vault.createNote('Work')
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
+    const relImg = vault.saveImage(path, png, 'diagram.png')
+    const assetDir = join(dir, 'Work', '_assets')
+    writeFileSync(join(assetDir, 'my pic.png'), png)
+    writeFileSync(join(assetDir, 'hash#1.jpg'), Buffer.from([0xff, 0xd8, 0xff]))
+    writeFileSync(join(assetDir, 'note.txt'), 'not an image')
+    mkdirSync(join(dir, '.notes'), { recursive: true })
+    writeFileSync(join(dir, '.notes', 'hidden.png'), png)
+
+    const ok = vault.resolveImageAsset(path, relImg)
+    expect(ok?.mime).toBe('image/png')
+    expect(Buffer.compare(ok!.data, Buffer.from(png))).toBe(0)
+
+    expect(vault.resolveImageAsset(path, '_assets/my%20pic.png?w=100#frag')?.mime).toBe('image/png')
+    expect(vault.resolveImageAsset(path, '_assets/hash%231.jpg?v=2#frag')?.mime).toBe('image/jpeg')
+    expect(vault.resolveImageAsset(path, '_assets/bad%3F.png')).toBeNull()
+    expect(vault.resolveImageAsset(path, '_assets/missing.png')).toBeNull()
+    expect(vault.resolveImageAsset(path, '_assets/note.txt')).toBeNull()
+    expect(vault.resolveImageAsset(path, '../.notes/hidden.png')).toBeNull()
+    expect(vault.resolveImageAsset(path, '../../outside.png')).toBeNull()
+    expect(vault.resolveImageAsset(path, 'https://example.com/a.png')).toBeNull()
+    expect(vault.resolveImageAsset(path, 'data:image/png;base64,AAAA')).toBeNull()
+    expect(vault.resolveImageAsset(path, 'file:///C:/secret.png')).toBeNull()
+    expect(vault.resolveImageAsset(path, '//evil.example/a.png')).toBeNull()
+    expect(vault.resolveImageAsset(path, '/Work/_assets/my%20pic.png')).toBeNull()
+    expect(vault.resolveImageAsset(path, '\\Work\\_assets\\my%20pic.png')).toBeNull()
+
+    const huge = join(assetDir, 'huge.png')
+    writeFileSync(huge, '')
+    truncateSync(huge, 25 * 1024 * 1024 + 1)
+    expect(vault.resolveImageAsset(path, '_assets/huge.png')).toBeNull()
+
+    const outside = mkdtempSync(join(tmpdir(), 'hushmark-outside-img-'))
+    try {
+      writeFileSync(join(outside, 'escape.png'), png)
+      let linked = false
+      try {
+        symlinkSync(outside, join(assetDir, 'escaped'), 'junction')
+        linked = true
+      } catch {
+        // Windows sandbox or restricted filesystems may deny creating junctions/symlinks
+      }
+      if (linked) expect(vault.resolveImageAsset(path, '_assets/escaped/escape.png')).toBeNull()
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
   })
 })

@@ -1122,6 +1122,157 @@ await win.waitForSelector('.tab.active .tab-title:text-is("Rückverweis-Ziel")')
 const blHiddenAfterRemove = await waitFor(() => win.locator('.note-view.active .note-backlinks').isHidden())
 check(blHiddenAfterRemove, 'Rückverweise: Footer verschwindet, sobald kein Link mehr auf die Notiz zeigt')
 
+// ---------- 9h. Export (HTML & PDF) ----------
+await createNote(win, 'Export: Test?')
+await waitFor(() => findMd('Export Test.md'))
+const exportBodyMd = [
+  'Text mit ==Markiert==, $E=mc^2$ und Referenz[^1].',
+  '',
+  '$$',
+  '\\int_0^1 x^2\\,dx',
+  '$$',
+  '',
+  '> [!TIP]',
+  '> Hinweis im Export.',
+  '',
+  '```python',
+  'def hallo():',
+  '    return 1',
+  '```',
+  '',
+  '- [x] Aufgabe erledigt',
+  '',
+  '<script>alert(1)</script>',
+  '',
+  '[^1]: Fussnotentext',
+  '',
+  'Absatz für Bild und Text.'
+].join('\n')
+await win.evaluate((text) => {
+  const dt = new DataTransfer()
+  dt.setData('text/plain', text)
+  const target = document.querySelector('.note-view.active .tiptap')
+  target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+}, exportBodyMd)
+await waitForFile(() => findMd('Export Test.md'), (t) => t.includes('Absatz für Bild und Text.'))
+
+await win.evaluate(async (b64) => {
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+  const dt = new DataTransfer()
+  dt.items.add(new File([bytes], 'export-pic.png', { type: 'image/png' }))
+  const target = document.querySelector('.note-view.active .tiptap')
+  target.focus()
+  target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+}, iconB64)
+await waitForFile(() => findMd('Export Test.md'), (t) => /!\[\]\(_assets\/[\w-]+\.png\)/.test(t))
+await win.waitForFunction(() => {
+  const img = document.querySelector('.note-view.active .tiptap img:not(.ProseMirror-separator)')
+  return !!img && img.complete && img.naturalWidth > 0
+})
+
+// Ungespeicherten Text direkt vor dem HTML-Export tippen (muss vor Ablauf des 500-ms-Timers geflusht werden)
+const htmlOut = join(testDir, 'Export Test.html')
+await app.evaluate(({ app }, target) => {
+  globalThis.__lastSaveDialogOpts = null
+  app.emit('hushmark-test-save-dialog', (opts) => {
+    globalThis.__lastSaveDialogOpts = opts
+    return { canceled: false, filePath: target }
+  })
+}, htmlOut)
+await win.keyboard.press('Control+End')
+await win.keyboard.type(' UNSAVED-FLUSH')
+await waitForEditorText(win, 'UNSAVED-FLUSH')
+await openPalette(win, 'HTML exportieren')
+await win.waitForSelector('.palette-row.focus')
+check(
+  (await win.locator('.palette-row.focus .palette-title').innerText()).trim() === 'Als HTML exportieren …',
+  'Palette: „HTML exportieren“ fokussiert „Als HTML exportieren …“'
+)
+await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
+const htmlCreated = await waitFor(() => existsSync(htmlOut), 10000)
+const saveOptsHtml = await app.evaluate(() => globalThis.__lastSaveDialogOpts)
+check(
+  htmlCreated &&
+    saveOptsHtml?.defaultPath?.endsWith('Export Test.html') &&
+    saveOptsHtml?.filters?.[0]?.extensions?.includes('html'),
+  `HTML-Export: Speichern-Dialog (Default ${saveOptsHtml?.defaultPath}) und Datei erstellt`
+)
+const exportedHtml = htmlCreated ? readFileSync(htmlOut, 'utf8') : ''
+check(
+  exportedHtml.startsWith('<!doctype html>') &&
+    exportedHtml.includes('UNSAVED-FLUSH') &&
+    exportedHtml.includes('class="katex"') &&
+    exportedHtml.includes('data:font/woff2;base64,') &&
+    exportedHtml.includes('data:image/png;base64,') &&
+    exportedHtml.includes('>Tipp<') &&
+    exportedHtml.includes('<mark>Markiert</mark>') &&
+    exportedHtml.includes('hljs-') &&
+    exportedHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;') &&
+    !exportedHtml.includes('vault://') &&
+    !exportedHtml.includes('url(fonts/') &&
+    !exportedHtml.includes('<script>'),
+  'HTML-Export: enthält ungespeicherten Text, KaTeX-Schriften, eingebettetes PNG, Tipp-Callout, Highlight, Code-Farben und sicheres HTML'
+)
+
+// Nach abgeschlossenem Flush-Save darf der PDF-Export über das Explorer-Menü die .md-Datei nicht mehr berühren
+await waitForFile(() => findMd('Export Test.md'), (t) => t.includes('UNSAVED-FLUSH'))
+await sleep(300)
+const expFile = findMd('Export Test.md')
+const expBefore = readFileSync(expFile, 'utf8')
+const expMtime = statSync(expFile).mtimeMs
+const pdfOut = join(testDir, 'Export Test.pdf')
+await app.evaluate(({ app }, target) => {
+  globalThis.__lastSaveDialogOpts = null
+  app.emit('hushmark-test-save-dialog', (opts) => {
+    globalThis.__lastSaveDialogOpts = opts
+    return { canceled: false, filePath: target }
+  })
+}, pdfOut)
+await win.click('.tree-row:has-text("Export Test")', { button: 'right' })
+await win.waitForSelector('.menu-item:has-text("Als PDF exportieren")')
+await win.click('.menu-item:has-text("Als PDF exportieren")')
+const pdfCreated = await waitFor(() => existsSync(pdfOut), 15000)
+const saveOptsPdf = await app.evaluate(() => globalThis.__lastSaveDialogOpts)
+const pdfBuf = pdfCreated ? readFileSync(pdfOut) : Buffer.alloc(0)
+const pdfLatin1 = pdfBuf.toString('latin1')
+check(
+  pdfCreated &&
+    saveOptsPdf?.defaultPath?.endsWith('Export Test.pdf') &&
+    saveOptsPdf?.filters?.[0]?.extensions?.includes('pdf') &&
+    pdfBuf.length > 5000 &&
+    pdfBuf.subarray(0, 5).toString('ascii') === '%PDF-' &&
+    pdfLatin1.trimEnd().endsWith('%%EOF') &&
+    pdfBuf.includes('KaTeX'),
+  `PDF-Export: gültiges PDF mit KaTeX-Schrift (${pdfBuf.length} Bytes)`
+)
+await sleep(900)
+check(
+  readFileSync(expFile, 'utf8') === expBefore && statSync(expFile).mtimeMs === expMtime,
+  'PDF-Export lässt Notizdatei und Änderungszeit unverändert'
+)
+
+// Abbrechen im Speichern-Dialog erzeugt keine Datei und keine Fehlermeldung
+const canceledOut = join(testDir, 'ShouldNotExist.html')
+await app.evaluate(({ app }) => {
+  globalThis.__lastSaveDialogOpts = null
+  app.emit('hushmark-test-save-dialog', (opts) => {
+    globalThis.__lastSaveDialogOpts = opts
+    return { canceled: true, filePath: '' }
+  })
+})
+await openPalette(win, 'HTML exportieren')
+await win.waitForSelector('.palette-row.focus')
+await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
+await sleep(500)
+const cancelOpts = await app.evaluate(() => globalThis.__lastSaveDialogOpts)
+check(
+  cancelOpts !== null && !existsSync(canceledOut) && (await win.locator('.toast.error').count()) === 0,
+  'Export-Abbruch: keine Datei und kein Fehler-Toast'
+)
+await app.evaluate(({ app }) => app.emit('hushmark-test-save-dialog', null))
+
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
 await win.click('.menu-item:has-text("Löschen")')

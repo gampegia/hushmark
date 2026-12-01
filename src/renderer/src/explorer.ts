@@ -1,5 +1,5 @@
 // Notiz-Explorer: Baum, Auswahl, Kontextmenü, Drag & Drop, Umbenennen, Löschen.
-import type { TreeNode } from '../../shared/api'
+import type { ExportFormat, TreeNode } from '../../shared/api'
 import { dirOf } from './editor/note-editor'
 import { icon } from './icons'
 import { collectNotes } from './search'
@@ -15,6 +15,7 @@ export class Explorer {
   onTreeLoaded: () => void = () => {}
   /** Set by main.ts; null = no entry (note without id) */
   favoriteEntry: (node: TreeNode) => Promise<MenuEntry | null> = async () => null
+  onExport: (path: string, format: ExportFormat) => void = () => {}
   private activePath: string | null = null
   private dragPath: string | null = null
 
@@ -215,6 +216,9 @@ export class Explorer {
       ...(fav ? [fav] : []),
       { label: 'Umbenennen', action: () => void this.renameNote(node) },
       { label: 'Im Explorer zeigen', action: () => void api.reveal(node.path) },
+      { separator: true },
+      { label: 'Als PDF exportieren …', icon: 'download', action: () => this.onExport(node.path, 'pdf') },
+      { label: 'Als HTML exportieren …', icon: 'download', action: () => this.onExport(node.path, 'html') },
       { separator: true },
       { label: 'Löschen', danger: true, action: () => void this.remove(node) }
     ]

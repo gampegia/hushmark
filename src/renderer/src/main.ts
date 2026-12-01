@@ -1,6 +1,7 @@
 // Einstiegspunkt der Oberfläche: verbindet Explorer, Tabs, Ribbon, Links, Suche und Speicher-Ereignisse.
 import './styles.css'
 import 'katex/dist/katex.min.css'
+import type { ExportFormat } from '../../shared/api'
 import { DEFAULT_THEME, normalizeTheme, type ThemeMode } from '../../shared/theme'
 import { COMMANDS, type CommandContext, type EditorHost } from './commands'
 import { flushEditorDOM } from './editor/note-editor'
@@ -16,7 +17,7 @@ import { Ribbon } from './ribbon'
 import { openSearch } from './search'
 import { SlashMenu } from './slash-menu'
 import { isTemplatePath, Tabs } from './tabs'
-import { api, closeMenu, showMenu, toast } from './ui'
+import { api, closeMenu, errorText, showMenu, toast } from './ui'
 
 const $ = (id: string) => document.getElementById(id)!
 
@@ -141,6 +142,7 @@ explorer.favoriteEntry = async (node) => {
     action: () => memory.toggleFavorite({ id, path: node.path })
   }
 }
+explorer.onExport = (p, format) => void exportNote(p, format)
 /** Link picker for editor commands: ribbon, palette and slash menu (with the `/query` range) */
 const editorHost: EditorHost = {
   editLink: (e, range) => {
@@ -235,6 +237,23 @@ function toggleAutostart(): void {
   })
 }
 
+async function exportNote(path: string, format: ExportFormat): Promise<void> {
+  const targetPath = await tabs.flushTab(path)
+  if (!targetPath || isTemplatePath(targetPath)) return
+  try {
+    const res = await api.exportNote(targetPath, format)
+    if (!res.ok) {
+      toast(`Export fehlgeschlagen: ${res.error}`, 'error')
+      return
+    }
+    if (!res.canceled) {
+      toast(format === 'pdf' ? 'Als PDF exportiert' : 'Als HTML exportiert')
+    }
+  } catch (err) {
+    toast(`Export fehlgeschlagen: ${errorText(err)}`, 'error')
+  }
+}
+
 let themeSeq = 0
 function setTheme(mode: ThemeMode): void {
   currentTheme = mode
@@ -327,6 +346,10 @@ function paletteContext(): CommandContext {
       openBacklink: (p, newTab) => {
         if (newTab || !tabs.active) void tabs.open(p)
         else void tabs.navigate(tabs.active, p)
+      },
+      exportNote: (format) => {
+        const livePath = (tabs.active && !isTemplatePath(tabs.active.path) ? tabs.active.path : null) ?? explorer.activeNote?.path
+        if (livePath) void exportNote(livePath, format)
       },
       editLink: editorHost.editLink
     }

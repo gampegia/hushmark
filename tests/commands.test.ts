@@ -20,7 +20,7 @@ function fakeCtx(over: Partial<Ctx> = {}): Ctx {
     openSearch: vi.fn(), back: vi.fn(), forward: vi.fn(), cycleTab: vi.fn(), closeTab: vi.fn(), openCapture: vi.fn(),
     chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn(), toggleFavorite: vi.fn(), openRecent: vi.fn(),
     toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), setTheme: vi.fn(),
-    backlinks: vi.fn(async () => []), openBacklink: vi.fn()
+    backlinks: vi.fn(async () => []), openBacklink: vi.fn(), exportNote: vi.fn()
   }
   return {
     tab: null, activeNote: null, tabCount: 0, canBack: false, canForward: false,
@@ -39,7 +39,7 @@ describe('command registry', () => {
     const g = COMMANDS.map((c) => GROUP_ORDER.indexOf(c.group))
     expect(g).toEqual([...g].sort((a, b) => a - b))
     expect(g).not.toContain(-1)
-    expect(COMMANDS).toHaveLength(47)
+    expect(COMMANDS).toHaveLength(49)
   })
 
   it('titles and shortcuts as in the spec', () => {
@@ -228,6 +228,35 @@ describe('command registry', () => {
     expect(ctx.app.openBacklink).toHaveBeenLastCalledWith('Work/Quelle.md', false)
     items[0].run(true)
     expect(ctx.app.openBacklink).toHaveBeenLastCalledWith('Work/Quelle.md', true)
+  })
+
+  it('export commands: require activeNote, expose download icon, and dispatch exportNote', () => {
+    const pdf = commandById('note.exportPdf')
+    const html = commandById('note.exportHtml')
+    expect([pdf.title, pdf.group, pdf.icon, pdf.shortcut]).toEqual(['Als PDF exportieren …', 'Notiz', 'download', undefined])
+    expect([html.title, html.group, html.icon, html.shortcut]).toEqual(['Als HTML exportieren …', 'Notiz', 'download', undefined])
+
+    expect(pdf.available(fakeCtx())).toBe(false)
+    expect(html.available(fakeCtx())).toBe(false)
+    expect(pdf.available(fakeCtx({ tab, activeNote: null }))).toBe(false)
+    expect(html.available(fakeCtx({ tab, activeNote: null }))).toBe(false)
+
+    const ctx = fakeCtx({ tab, activeNote: 'P/A.md' })
+    expect(pdf.available(ctx)).toBe(true)
+    expect(html.available(ctx)).toBe(true)
+
+    pdf.run(ctx)
+    expect(ctx.app.exportNote).toHaveBeenLastCalledWith('pdf')
+    html.run(ctx)
+    expect(ctx.app.exportNote).toHaveBeenLastCalledWith('html')
+
+    const items = COMMANDS.filter((c) => c.available(ctx)).map((c) => ({
+      id: c.id,
+      title: commandTitle(c, ctx),
+      keywords: c.keywords
+    }))
+    expect(matchCommands(items, 'pdf', [])[0]?.id).toBe('note.exportPdf')
+    expect(matchCommands(items, 'html', [])[0]?.id).toBe('note.exportHtml')
   })
 
   it('editor command on a destroyed editor does nothing', () => {

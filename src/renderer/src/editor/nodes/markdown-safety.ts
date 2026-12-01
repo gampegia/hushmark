@@ -3,28 +3,10 @@ import type { AnyExtension, Editor, JSONContent, MarkdownToken } from '@tiptap/c
 import Strike from '@tiptap/extension-strike'
 import { escapeMarkdownText, planDollars, starCandidates, UNKNOWN, type DollarPlan, type DollarUnit, type EscapeContext } from '../syntax/escape'
 import { scanInlineMath } from '../syntax/math-scan'
+import { tokenizeTilde } from '../../../../shared/syntax/tilde-scan'
 import { CLOSED_BLOCKS, definitionLabels } from './raw-html'
 
 type MarkdownLexer = { inlineTokens: (src: string) => MarkdownToken[] }
-
-// `~~text~~` with exactly two tildes on each side, no space inside the delimiters and no
-// `~~` in between (single tildes inside are text). Any other tilde run is plain text, so
-// marked's built-in GFM rule never reads `~x~` as strikethrough (preflight M9).
-function tokenizeTilde(src: string, lexer: MarkdownLexer): MarkdownToken | undefined {
-  const run = /^~+/.exec(src)?.[0]
-  if (!run) return undefined
-  if (run.length === 2 && src[2] && !/\s/.test(src[2])) {
-    const close = /(?<!~)~~(?!~)/g
-    close.lastIndex = 3
-    for (let m = close.exec(src); m; m = close.exec(src)) {
-      const inner = src.slice(2, m.index)
-      if (/(?<!~)~~(?!~)/.test(inner)) break
-      if (/\s/.test(inner[inner.length - 1])) continue
-      return { type: 'del', raw: src.slice(0, m.index + 2), text: inner, tokens: lexer.inlineTokens(inner) }
-    }
-  }
-  return { type: 'text', raw: run, text: run }
-}
 
 const LIST_ITEMS = new Set(['listItem', 'taskItem'])
 const CELLS = new Set(['tableCell', 'tableHeader'])
@@ -750,7 +732,8 @@ export function markdownSafety(): AnyExtension {
       name: 'strike',
       level: 'inline',
       start: (src: string) => src.indexOf('~'),
-      tokenize: (src: string, _tokens: MarkdownToken[], lexer: MarkdownLexer) => tokenizeTilde(src, lexer)
+      tokenize: (src: string, _tokens: MarkdownToken[], lexer: MarkdownLexer) =>
+        tokenizeTilde(src, (inner) => lexer.inlineTokens(inner))
     },
     // Must run after Markdown's onBeforeCreate (it creates editor.markdown): register this
     // extension after Markdown. onCreate (async) is only a fallback.

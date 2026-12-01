@@ -1,12 +1,12 @@
 // Footnotes: references `[^id]` and definition runs `[^id]: text` stay where they are in the
 // file. A run of definitions is one footnoteGroup, so a tight run saves without blank lines.
 // Definitions with indented follow-up paragraphs are kept verbatim as a Markdown raw block.
-import { Extension, Mark, Node, type MarkdownLexerConfiguration, type MarkdownToken } from '@tiptap/core'
+import { Extension, Mark, Node, type MarkdownToken } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { numberFootnotes, rawDefinitionIds } from '../syntax/footnote-numbers'
-import { scanFootnoteDefs, scanFootnoteRef } from '../syntax/footnote-scan'
+import { atTopLevel, itemFootnoteText, scanFootnoteDefs, scanFootnoteRef } from '../syntax/footnote-scan'
 import { RESCAN_DELAY, createTypingTracker } from '../typing'
 import { tightBeforeToken } from './raw-html'
 
@@ -143,35 +143,6 @@ export const FootnoteDef = Node.create({
   }
 })
 
-/**
- * True when the lexer reads top-level blocks (document or blockquote); inside list items marked
- * reads line-by-line `text` blocks. The lexer helper does not expose its state, so this lexes
- * a probe: top level gives a paragraph. The probe leaves an orphan entry in marked's inline
- * queue, and marked's merge of a following text line into a `text` token updates the last
- * queue entry. So after the probe the caller never returns a `text` token or nothing: it
- * returns a `footnoteGroup` token, which marked never merges into.
- */
-function atTopLevel(lexer: MarkdownLexerConfiguration): boolean {
-  return lexer.blockTokens('x')[0]?.type === 'paragraph'
-}
-
-
-/**
- * Item text starting with a definition-looking line: that line and every following line that
- * marked would add to the same text (definition-looking lines and paragraph continuations), up
- * to a blank line. Includes the newline after the last line (the caller drops it).
- */
-function itemText(src: string, lexer: MarkdownLexerConfiguration): string {
-  let end = src.indexOf('\n') + 1 || src.length
-  while (end < src.length) {
-    const nl = src.indexOf('\n', end)
-    const line = src.slice(end, nl < 0 ? src.length : nl)
-    if (!line.trim() || !(scanFootnoteDefs(line) || lexer.isParagraphContinuation?.(line))) break
-    end = nl < 0 ? src.length : nl + 1
-  }
-  return src.slice(0, end)
-}
-
 export const FootnoteGroup = Node.create({
   name: 'footnoteGroup',
   group: 'block',
@@ -207,7 +178,7 @@ export const FootnoteGroup = Node.create({
         // nothing would let marked read them as link definitions and drop them.
         // Without the last newline, like marked's own text tokens: a blank line after it then
         // stays a space token, which marks the list as loose.
-        const raw = itemText(src, lexer).replace(/\n$/, '')
+        const raw = itemFootnoteText(src, lexer).replace(/\n$/, '')
         // Leading whitespace of continuation lines is not text (CommonMark paragraph lines);
         // keeping it would shift the indentation on every save.
         const text = raw.replace(/\n[ \t]+/g, '\n')

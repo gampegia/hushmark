@@ -125,4 +125,28 @@ describe('favorite entry', () => {
     await vi.waitFor(() => expect(document.querySelector('.menu')).not.toBeNull())
     expect(labels().slice(0, 2)).toEqual(['Öffnen', 'Umbenennen'])
   })
+
+  it('note menu shows PDF and HTML export entries and calls onExport', async () => {
+    const onExport = vi.fn()
+    explorer.onExport = onExport
+    explorer.favoriteEntry = async () => null
+    explorer.expanded.add('P')
+    await explorer.refresh()
+
+    rightClick('A')
+    await vi.waitFor(() => expect(document.querySelector('.menu')).not.toBeNull())
+    expect(labels()).toContain('Als PDF exportieren …')
+    expect(labels()).toContain('Als HTML exportieren …')
+
+    const items = [...document.querySelectorAll<HTMLElement>('.menu-item')]
+    items.find((b) => b.textContent === 'Als PDF exportieren …')!.click()
+    expect(onExport).toHaveBeenLastCalledWith('P/A.md', 'pdf')
+
+    rightClick('A')
+    await vi.waitFor(() => expect(document.querySelector('.menu')).not.toBeNull())
+    ;[...document.querySelectorAll<HTMLElement>('.menu-item')]
+      .find((b) => b.textContent === 'Als HTML exportieren …')!
+      .click()
+    expect(onExport).toHaveBeenLastCalledWith('P/A.md', 'html')
+  })
 })

@@ -14,6 +14,12 @@ extraResources:
     to: icon.png
   - from: out/mcp/hushmark-mcp.mjs
     to: mcp/hushmark-mcp.mjs
+  - from: node_modules/katex/dist/katex.min.css
+    to: katex/katex.min.css
+  - from: node_modules/katex/dist/fonts
+    to: katex/fonts
+    filter:
+      - '*.woff2'
 # vorhandene Electron-Dateien nutzen statt erneut herunterladen
 electronDist: node_modules/electron/dist
 npmRebuild: false

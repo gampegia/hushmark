@@ -59,6 +59,7 @@ Links are standard relative Markdown links (`[Todo](../Work/Todo.md)`). They are
 - Autostart: Hushmark starts hidden in the tray at login so `Ctrl+Alt+N` always works.
   Turn it off via right-click on the tray icon → "Start with Windows".
 - Theme: switch between System (default), Light, and Dark in the command palette (`Ctrl+Shift+P` → "Design: Dunkel" / "Design: Hell" / "Design: System") or from the folder menu at the bottom of the sidebar ("Darstellung"). Both the main window and Quick Capture follow immediately.
+- Export: export any note as a self-contained HTML file (with embedded local images and KaTeX fonts) or A4 PDF via the command palette (`Ctrl+Shift+P` → "Als PDF exportieren …" / "Als HTML exportieren …") or by right-clicking a note in the explorer.
 - Templates: arrow next to "New note" → pick or edit a template.
   Placeholders: `{{date}}` `{{time}}` `{{title}}` `{{cursor}}`.
 - Claude: a local MCP server and a Claude Code skill let Claude (Claude Code and Claude Desktop, subscription, no API key) search and read notes, append to dump lists and create notes. Setup: [docs/claude-integration.md](docs/claude-integration.md).
@@ -115,6 +116,9 @@ npm run dist                            # build the installer into dist\
 | `src/renderer/src/editor/paste/` | Paste handling: HTML cleanup and TeX recovery, Markdown detection |
 | `src/renderer/src/editor/nodes/` | Editor nodes and views: math, callout, footnote, raw HTML, code highlighting, AI paste |
 | `src/shared/theme.ts` | Theme modes (`system`, `light`, `dark`), normalization, window background colors, no Electron |
+| `src/main/katex-assets.ts` | Loads KaTeX CSS and inlines `.woff2` fonts for standalone export |
+| `src/main/export-html.ts` | Pure Markdown-to-HTML export pipeline (KaTeX, callouts, footnotes, code colors, light print CSS) |
+| `src/main/export-pdf.ts` | Locked-down hidden window printing exported HTML to A4 PDF |
 | `src/renderer/src/styles.css` | Design tokens at the top in `:root` and `:root[data-theme='dark']` |
 
 **Rule for changes:** unknown frontmatter fields and Markdown must always survive a save.
