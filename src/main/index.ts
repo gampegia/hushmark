@@ -17,15 +17,19 @@ import {
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
-import { extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { INBOX_DIR, type NoteRef, type SaveRequest, type UiState } from '../shared/api'
+import { INBOX_DIR, type ExportResult, type NoteRef, type SaveRequest, type UiState } from '../shared/api'
 import { normalizeTheme, windowBackground, type ResolvedTheme } from '../shared/theme'
+import { atomicWrite } from './atomic'
 import { BacklinkIndex } from './backlink-index'
 import { CaptureService } from './capture-service'
 import { createCaptureWindow, type CaptureWindow } from './capture-window'
 import { ConfigStore, uiForNewVault } from './config'
 import { DumpIndex } from './dump-lists'
+import { exportNoteToHtml } from './export-html'
+import { exportHtmlToPdf } from './export-pdf'
+import { sanitizeName } from './filenames'
 import { TabAppendBridge } from './tab-append'
 import { Vault } from './vault'
 import { watchVault } from './watcher'
@@ -52,6 +56,18 @@ let stopWatch: (() => void) | null = null
 let quitting = false
 let flushedForQuit = false
 let flushWaiter: (() => void) | null = null
+let exporting = false
+let lastExportDir: string | null = null
+
+type SaveDialogHook = (
+  opts: Electron.SaveDialogOptions
+) => Promise<Electron.SaveDialogReturnValue> | Electron.SaveDialogReturnValue
+let testSaveDialogHook: SaveDialogHook | null = null
+if (TEST_MODE) {
+  ;(app as NodeJS.EventEmitter).on('hushmark-test-save-dialog', (fn: unknown) => {
+    testSaveDialogHook = typeof fn === 'function' ? (fn as SaveDialogHook) : null
+  })
+}
 
 const resource = (name: string) =>
   app.isPackaged ? join(process.resourcesPath, name) : join(__dirname, '../../resources', name)
@@ -363,6 +379,44 @@ function registerIpc(): void {
   h('createTemplate', (name: string) => vault.createTemplate(name))
   h('search', (q: string) => vault.search(q))
   h('backlinks', (p: string) => backlinkIndex.forTarget(p))
+  h('exportNote', async (notePath: unknown, format: unknown): Promise<ExportResult> => {
+    if (exporting) return { ok: false, error: 'Ein Export läuft bereits' }
+    if (typeof notePath !== 'string' || (format !== 'pdf' && format !== 'html')) {
+      return { ok: false, error: 'Ungültige Export-Anfrage' }
+    }
+    exporting = true
+    try {
+      const note = vault.readNoteSnapshot(notePath)
+      const baseName = sanitizeName(note.title || basename(note.path, '.md'))
+      const ext = format === 'pdf' ? 'pdf' : 'html'
+      const defaultDir = lastExportDir || app.getPath('documents')
+      const dialogOpts: Electron.SaveDialogOptions = {
+        title: format === 'pdf' ? 'Als PDF exportieren' : 'Als HTML exportieren',
+        defaultPath: join(defaultDir, `${baseName}.${ext}`),
+        filters:
+          format === 'pdf'
+            ? [{ name: 'PDF-Dokument', extensions: ['pdf'] }]
+            : [{ name: 'HTML-Dokument', extensions: ['html', 'htm'] }]
+      }
+      const r =
+        TEST_MODE && testSaveDialogHook
+          ? await testSaveDialogHook(dialogOpts)
+          : await dialog.showSaveDialog(win!, dialogOpts)
+      if (r.canceled || !r.filePath) return { ok: true, canceled: true }
+      lastExportDir = dirname(r.filePath)
+      const html = exportNoteToHtml(note, {
+        forPdf: format === 'pdf',
+        resolveImage: (src) => vault.resolveImageAsset(note.path, src)
+      })
+      const data = format === 'pdf' ? await exportHtmlToPdf(html) : html
+      atomicWrite(r.filePath, data)
+      return { ok: true, canceled: false, filePath: r.filePath }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    } finally {
+      exporting = false
+    }
+  })
   h('findById', (id: string) => vault.findById(id))
   h('resolveNotes', (refs: NoteRef[]) => vault.resolveNotes(refs))
   h('noteId', (p: string) => vault.noteId(p))

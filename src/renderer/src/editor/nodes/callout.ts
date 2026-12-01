@@ -5,7 +5,8 @@ import { Extension, Node, type MarkdownToken } from '@tiptap/core'
 import Blockquote from '@tiptap/extension-blockquote'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
-import { icon, type IconName } from '../../icons'
+import { CALLOUT_KIND_ICON, calloutDefaultLabel } from '../../../../shared/callout-meta'
+import { icon } from '../../icons'
 import { calloutKind, parseCalloutMarker } from '../syntax/callout-scan'
 
 type Lexer = { blockTokens: (src: string) => MarkdownToken[]; inlineTokens: (src: string) => MarkdownToken[] }
@@ -45,21 +46,6 @@ function renderBody(kids: JSONNode[], h: RenderHelpers, offset: number): string 
 }
 
 type Kind = ReturnType<typeof calloutKind>
-const KIND_ICON: Record<Kind, IconName> = {
-  note: 'info',
-  tip: 'lightbulb',
-  important: 'messageAlert',
-  warning: 'alertTriangle',
-  caution: 'octagonAlert',
-  other: 'info'
-}
-const KIND_LABEL: Partial<Record<Kind, string>> = {
-  note: 'Hinweis',
-  tip: 'Tipp',
-  important: 'Wichtig',
-  warning: 'Warnung',
-  caution: 'Vorsicht'
-}
 
 /** Box with a non-editable icon and the title + body as content. Updates only its attributes. */
 function calloutView({ node }: { node: PMNode }) {
@@ -79,13 +65,13 @@ function calloutView({ node }: { node: PMNode }) {
     if (k !== kind) {
       kind = k
       dom.setAttribute('data-callout', k)
-      iconEl.innerHTML = icon(KIND_ICON[k])
+      iconEl.innerHTML = icon(CALLOUT_KIND_ICON[k])
     }
     dom.setAttribute('data-callout-type', type)
     if (n.attrs.fold) dom.setAttribute('data-fold', String(n.attrs.fold))
     else dom.removeAttribute('data-fold')
     if (n.firstChild && n.firstChild.content.size > 0) dom.removeAttribute('data-default-title')
-    else dom.setAttribute('data-default-title', KIND_LABEL[k] ?? type)
+    else dom.setAttribute('data-default-title', calloutDefaultLabel(k, type))
   }
   sync(node)
 

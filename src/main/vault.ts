@@ -10,6 +10,7 @@ import {
   readdirSync,
   readFileSync,
   readSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync
@@ -56,7 +57,16 @@ export interface DumpListFile {
   kind: DumpKind
 }
 
-const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp'])
+const IMAGE_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.bmp': 'image/bmp'
+}
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024
 const HISTORY_KEEP = 20
 const HISTORY_INTERVAL_MS = 5 * 60_000
 const SCHEMA_VERSION = 1
@@ -85,6 +95,15 @@ function readPrefix(file: string, bytes: number): { text: string; partial: boole
 const isHidden = (name: string) => name.startsWith('.') || name === ASSET_DIR
 const key = (abs: string) => abs.toLowerCase()
 const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' })
+
+function isInsideRealRoot(root: string, file: string): boolean {
+  const realRoot = realpathSync(root)
+  const realFile = realpathSync(file)
+  const prefix = realRoot.endsWith(sep) ? realRoot : realRoot + sep
+  return process.platform === 'win32'
+    ? realFile.toLowerCase().startsWith(prefix.toLowerCase())
+    : realFile.startsWith(prefix)
+}
 
 function stamp(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0')
@@ -181,24 +200,40 @@ export class Vault {
 
   // ---------- Lesen / Schreiben ----------
 
+  private toNoteData(file: string, rel: string, text: string): { data: NoteData; id: string } {
+    const { doc, body } = parseNote(text)
+    const id = getStr(doc, 'id')
+    const st = statSync(file)
+    return {
+      id,
+      data: {
+        path: rel,
+        id,
+        // Leerer Titel bleibt leer (neue Notiz); ohne Titel-Feld (fremde Datei) gilt der Dateiname
+        title: doc.has('title') ? getStr(doc, 'title') : basename(file, extname(file)),
+        created: getStr(doc, 'created') || localIso(st.birthtime),
+        updated: getStr(doc, 'updated') || localIso(st.mtime),
+        body,
+        dump: dumpKindOf(doc.get('dump')) ?? undefined
+      }
+    }
+  }
+
   readNote(rel: string): NoteData {
     const file = this.abs(rel)
     const text = readFileSync(file, 'utf8')
-    const { doc, body } = parseNote(text)
+    const { data, id } = this.toNoteData(file, rel, text)
     const prev = this.known.get(key(file))
-    if (prev !== undefined && prev !== text) this.snapshot(getStr(doc, 'id'), text, rel)
+    if (prev !== undefined && prev !== text) this.snapshot(id, text, rel)
     this.known.set(key(file), text)
-    const st = statSync(file)
-    return {
-      path: rel,
-      id: getStr(doc, 'id'),
-      // Leerer Titel bleibt leer (neue Notiz); ohne Titel-Feld (fremde Datei) gilt der Dateiname
-      title: doc.has('title') ? getStr(doc, 'title') : basename(file, extname(file)),
-      created: getStr(doc, 'created') || localIso(st.birthtime),
-      updated: getStr(doc, 'updated') || localIso(st.mtime),
-      body,
-      dump: dumpKindOf(doc.get('dump')) ?? undefined
-    }
+    return data
+  }
+
+  /** Read-only note snapshot for export. Rejects hidden/template/symlink paths and never mutates `known`. */
+  readNoteSnapshot(rel: string): NoteData {
+    const file = this.verifiedNotePath(rel)
+    const text = readFileSync(file, 'utf8')
+    return this.toNoteData(file, this.rel(file), text).data
   }
 
   saveNote(req: SaveRequest): SaveResult {
@@ -531,12 +566,63 @@ export class Vault {
 
   saveImage(noteRel: string, bytes: Uint8Array, fileName: string): string {
     let ext = extname(fileName).toLowerCase()
-    if (!IMAGE_EXT.has(ext)) ext = '.png'
+    if (!Object.hasOwn(IMAGE_MIME, ext)) ext = '.png'
     const dir = join(dirname(this.abs(noteRel)), ASSET_DIR)
     const base = `${stamp()}-${sanitizeAssetName(basename(fileName, extname(fileName)))}`
     const name = uniqueName(dir, base, ext)
     atomicWrite(join(dir, name), bytes)
     return `${ASSET_DIR}/${name}`
+  }
+
+  /** Resolves a safe vault-relative image asset for export; returns null on invalid/missing/escaping/oversized paths. */
+  resolveImageAsset(noteRel: string, src: string): { mime: string; data: Buffer } | null {
+    const raw = src.trim()
+    if (!raw || /^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith('//') || raw.startsWith('/') || raw.startsWith('\\')) {
+      return null
+    }
+    const pathPart = raw.split(/[?#]/, 1)[0]
+    if (!pathPart) return null
+
+    const noteDir = dirname(noteRel.replace(/\\/g, '/'))
+    const combined: string[] = noteDir === '.' ? [] : noteDir.split('/').filter(Boolean)
+    for (const seg of pathPart.replace(/\\/g, '/').split('/')) {
+      let decoded = seg
+      try {
+        decoded = decodeURIComponent(seg)
+      } catch {
+        /* keep raw segment when percent-encoding is invalid */
+      }
+      if (decoded.includes('\0')) return null
+      for (const part of decoded.replace(/\\/g, '/').split('/')) {
+        if (!part || part === '.') continue
+        if (part === '..') {
+          if (!combined.length) return null
+          combined.pop()
+        } else {
+          combined.push(part)
+        }
+      }
+    }
+    if (!combined.length || combined.some((s) => s.startsWith('.'))) return null
+
+    let abs: string
+    try {
+      abs = this.abs(combined.join('/'))
+    } catch {
+      return null
+    }
+    const mime = IMAGE_MIME[extname(abs).toLowerCase()]
+    if (!mime) return null
+
+    try {
+      if (!isInsideRealRoot(this.root, abs)) return null
+      const realFile = realpathSync(abs)
+      const st = statSync(realFile)
+      if (!st.isFile() || st.size > MAX_IMAGE_BYTES) return null
+      return { mime, data: readFileSync(realFile) }
+    } catch {
+      return null
+    }
   }
 
   listTemplates(): string[] {
@@ -669,31 +755,31 @@ export class Vault {
     return out
   }
 
-  /** Raw UTF-8 text of a visible, non-symlink `.md` note, or null. Never touches `known`. */
-  readNoteRaw(rel: string): string | null {
-    let file: string
-    try {
-      file = this.abs(rel)
-    } catch {
-      return null
-    }
+  private verifiedNotePath(rel: string): string {
+    const file = this.abs(rel)
     const normRel = this.rel(file)
-    if (!normRel || !isMd(normRel)) return null
+    if (!normRel || !isMd(normRel)) throw new VaultError('Ungültiger Notizpfad')
     const segments = normRel.split('/')
-    if (segments.some((s) => s.startsWith('.') || s.toLowerCase() === ASSET_DIR)) return null
+    if (segments.some((s) => s.startsWith('.') || s.toLowerCase() === ASSET_DIR)) {
+      throw new VaultError('Versteckte Dateien sind nicht erlaubt')
+    }
     let cur = this.root
     for (let i = 0; i < segments.length; i++) {
       cur = join(cur, segments[i])
-      try {
-        const st = lstatSync(cur)
-        if (st.isSymbolicLink()) return null
-        if (i < segments.length - 1 ? !st.isDirectory() : !st.isFile()) return null
-      } catch {
-        return null
+      const st = lstatSync(cur)
+      if (st.isSymbolicLink()) throw new VaultError('Symbolische Links werden nicht unterstützt')
+      if (i < segments.length - 1 ? !st.isDirectory() : !st.isFile()) {
+        throw new VaultError('Notiz nicht gefunden')
       }
     }
+    if (!isInsideRealRoot(this.root, file)) throw new VaultError('Pfad liegt ausserhalb des Notizordners')
+    return file
+  }
+
+  /** Raw UTF-8 text of a visible, non-symlink `.md` note, or null. Never touches `known`. */
+  readNoteRaw(rel: string): string | null {
     try {
-      return readFileSync(file, 'utf8')
+      return readFileSync(this.verifiedNotePath(rel), 'utf8')
     } catch {
       return null
     }

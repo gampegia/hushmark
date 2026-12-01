@@ -49,6 +49,7 @@ const api: NotesApi = {
   createTemplate: invoke('createTemplate') as NotesApi['createTemplate'],
   search: invoke('search') as NotesApi['search'],
   backlinks: invoke('backlinks') as NotesApi['backlinks'],
+  exportNote: invoke('exportNote') as NotesApi['exportNote'],
   findById: invoke('findById') as NotesApi['findById'],
   resolveNotes: invoke('resolveNotes') as NotesApi['resolveNotes'],
   noteId: invoke('noteId') as NotesApi['noteId'],

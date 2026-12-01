@@ -6,21 +6,12 @@ import { BlockMath, InlineMath } from '@tiptap/extension-mathematics'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { findTypedInlineMath, scanBlockMath, scanInlineMath } from '../syntax/math-scan'
+import { findTypedInlineMath, prevMathChar, scanBlockMath, scanInlineMath, scanKeptEscape } from '../syntax/math-scan'
 import { tightBeforeToken } from './raw-html'
 import { mathDelim } from './markdown-safety'
 import { createMathView, MATH_DISPLAY, mathHistoryPlugin } from './math-view'
 
 export type MathDelim = '$' | '$$'
-
-// Tokens after which a `$` is not "after a dollar" or "after a backslash" for the price rule.
-const NEUTRAL = new Set(['escape', 'keptEscape', 'inlineMath'])
-
-function prevChar(tokens: MarkdownToken[]): string {
-  const last = tokens[tokens.length - 1]
-  if (!last || NEUTRAL.has(last.type ?? '')) return ''
-  return (last.raw ?? '').slice(-1)
-}
 
 const DISPLAY_KEY = new PluginKey<DecorationSet>('mathDisplay')
 
@@ -78,7 +69,7 @@ export const MathInline = InlineMath.extend({
     level: 'inline',
     start: (src: string) => src.indexOf('$'),
     tokenize: (src: string, tokens: MarkdownToken[]) => {
-      const m = scanInlineMath(src, prevChar(tokens))
+      const m = scanInlineMath(src, prevMathChar(tokens))
       return m ? { type: 'inlineMath', raw: m.raw, latex: m.latex, delim: m.delim } : undefined
     }
   },
@@ -191,24 +182,6 @@ export function markdownForSave(editor: Editor): string {
 // `\[` or `\]` keeps its backslash (`\[1\]` stays as the file has it). A TeX span `\( … \)` or
 // `\[ … \]` is kept verbatim as source text (`\,` inside would otherwise lose its backslash); it
 // only becomes a formula on paste (Task 8).
-const KEPT = /^\\[$()[\]]/
-
-/** Length of a TeX span `\( … \)` / `\[ … \]` at the start of `src`, or 0. */
-function texSpan(src: string, tokens: MarkdownToken[]): number {
-  const open = src.slice(0, 2)
-  if (open !== '\\(' && open !== '\\[') return 0
-  const closer = open === '\\(' ? '\\)' : '\\]'
-  // `\[x\]` is also how escaped literal brackets look: only `\[` and `\]` on their own lines count.
-  if (open === '\\[') {
-    const last = tokens[tokens.length - 1]
-    if (src[2] !== '\n' || (last && !(last.raw ?? '').endsWith('\n'))) return 0
-    const close = src.indexOf('\n\\]', 2)
-    return close > 2 && /^(?:\n|$)/.test(src.slice(close + 3)) ? close + 3 : 0
-  }
-  const close = src.indexOf(closer, 2)
-  if (close <= 2 || src.slice(2, close).trim() === '') return 0
-  return close + 2
-}
 
 /** `\$`, `\(`, `\)`, `\[`, `\]` in a file: shown without the backslash, saved with it again. */
 export const KeptEscape = Mark.create({
@@ -228,9 +201,8 @@ export const KeptEscape = Mark.create({
     level: 'inline',
     start: (src: string) => src.search(/\\[$()[\]]/),
     tokenize: (src: string, tokens: MarkdownToken[]) => {
-      const span = texSpan(src, tokens)
-      if (span) return { type: 'keptEscape', raw: src.slice(0, span), text: src.slice(0, span), tex: true }
-      return KEPT.test(src) ? { type: 'keptEscape', raw: src.slice(0, 2), text: src[1] } : undefined
+      const m = scanKeptEscape(src, tokens)
+      return m ? { type: 'keptEscape', ...m } : undefined
     }
   },
 

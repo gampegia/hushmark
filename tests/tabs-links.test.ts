@@ -639,6 +639,36 @@ describe('tab tooltip after rename / save-time move', () => {
     tab.titleInput.dispatchEvent(new Event('input'))
     expect(tab.tabEl.title).toBe('Datei wurde ausserhalb gelöscht oder verschoben')
   })
+
+  it('flushTab skips disk writes when clean, flushes math-source and dirty edits, and waits for title rename', async () => {
+    note('Work/Todo.md', 'Text mit $x$', 'Todo')
+    const tab = (await tabs.open('Work/Todo.md'))!
+    expect(await tabs.flushTab('Work/Todo.md')).toBe('Work/Todo.md')
+    expect(fakeApi.saveNote).not.toHaveBeenCalled()
+
+    // Open a .math-source element inside tab.view and verify MATH_FLUSH is dispatched on flushTab
+    let flushedMath = false
+    const mathEl = document.createElement('input')
+    mathEl.className = 'math-source'
+    mathEl.addEventListener('math-flush', () => {
+      flushedMath = true
+      tab.editor.commands.insertContent(' dirty')
+    })
+    tab.view.append(mathEl)
+
+    // Also simulate a pending title rename while saving
+    fakeApi.setTitle.mockResolvedValueOnce({
+      path: 'Work/Neu.md',
+      change: { moves: [{ from: 'Work/Todo.md', to: 'Work/Neu.md' }], title: { path: 'Work/Todo.md', from: 'Todo', to: 'Neu' } },
+      rewritten: [],
+      failed: []
+    })
+    tab.titleInput.value = 'Neu'
+    const postPath = await tabs.flushTab('Work/Todo.md')
+    expect(flushedMath).toBe(true)
+    expect(fakeApi.saveNote).toHaveBeenCalled()
+    expect(postPath).toBe('Work/Neu.md')
+  })
 })
 
 describe('saveGate for tabs opened during slow rename/relink', () => {

@@ -171,6 +171,15 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - Hidden in Focus mode. The command palette offers `nav.backlinks` ("Rückverweise …", group Navigation) to search and jump to backlinks from anywhere, including Focus mode (`Ctrl+Enter` / `Ctrl+Click` opens in a new tab; shows "Keine Rückverweise" when none exist)
 - Indexed lazily in the main process on first request and updated incrementally on saves, renames, moves, deletes, and file-watcher changes
 
+### Export (PDF and HTML)
+- Single-note export to standalone `.html` or `.pdf` (A4, always light-mode paper styling independent of Dark Mode)
+- Triggered from the command palette (`note.exportPdf` "Als PDF exportieren …", `note.exportHtml` "Als HTML exportieren …", group Notiz) or by right-clicking any note in the explorer. Templates (`.templates/`) are excluded and the toolbar stays untouched
+- Before exporting an open tab, pending formula fields, DOM edits, pending title renames, and unsaved edits are flushed; clean notes are never written to disk (`mtimeMs` unchanged)
+- Save dialog defaults to the user's Documents folder (remembering the last export directory in memory for the session) and writes atomically; canceling is silent
+- Rendered in the main process using the same syntax scanners, KaTeX, and 19 highlight.js languages as the editor, without ProseMirror artifacts or pseudo-element text that breaks PDF selection
+- Standalone `.html` files inline local vault images (base64 data URLs with symlink and 25 MB guards) and KaTeX CSS/WOFF2 fonts (only when the note contains math); raw HTML is escaped, link reference definitions resolve and are omitted from reader output, relative `.md` links render as `.note-link` spans, and disallowed URL schemes are stripped
+- PDF export prints through a locked-down hidden `BrowserWindow` (`javascript: false`, `sandbox: true`, ephemeral session blocking all network and non-temp file requests)
+
 ### Images
 - Insert via `Ctrl+V` (screenshot) or drag & drop
 - Stored in `_assets/` in the note's folder, named `YYYY-MM-DD-HHMMSS-<name>.png`

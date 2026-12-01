@@ -16,12 +16,15 @@ import {
 import { appendEntry, type DumpKind } from '../../shared/dump'
 import { planRewrite, rewriteLinks, type RewritePlan } from '../../shared/link-rewrite'
 import { createNoteIndex, type NoteIndex } from '../../shared/links'
+import { formatMeta } from '../../shared/note-meta'
+
+export { formatMeta }
 import { BacklinksView } from './backlinks-view'
 import { markdownForSave } from './editor/nodes/math'
 import { MATH_FLUSH } from './editor/nodes/math-view'
 import { refreshFocusDim } from './editor/focus-dim'
 import type { SlashHooks } from './editor/slash'
-import { createNoteEditor, dirOf, placeCursorToken, type EditorLinkHost } from './editor/note-editor'
+import { createNoteEditor, dirOf, flushEditorDOM, placeCursorToken, type EditorLinkHost } from './editor/note-editor'
 import { icon } from './icons'
 import { NavHistory } from './nav-history'
 import { api, el, errorText, toast } from './ui'
@@ -64,24 +67,6 @@ function hasImage(doc: Editor['state']['doc']): boolean {
     return !found
   })
   return found
-}
-
-function fmtDate(iso: string): { date: string; time: string } | null {
-  const d = new Date(iso)
-  if (isNaN(d.getTime())) return null
-  const p = (n: number) => String(n).padStart(2, '0')
-  return { date: `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`, time: `${p(d.getHours())}:${p(d.getMinutes())}` }
-}
-
-export function formatMeta(created: string, updated: string): string {
-  const c = fmtDate(created)
-  const u = fmtDate(updated)
-  if (!c) return ''
-  let s = `${c.date}, ${c.time}`
-  if (u && Math.abs(new Date(updated).getTime() - new Date(created).getTime()) > 60_000) {
-    s += ` · geändert ${u.date === c.date ? u.time : `${u.date}, ${u.time}`}`
-  }
-  return s
 }
 
 export class Tabs {
@@ -446,6 +431,21 @@ export class Tabs {
 
   async flushAll(): Promise<void> {
     await Promise.all(this.tabs.map((t) => this.save(t)))
+  }
+
+  /** Flushes pending math-source, DOM edits, title rename, and save for a tab if open; returns post-flush path. */
+  async flushTab(pathOrTab: string | Tab): Promise<string> {
+    const tab = typeof pathOrTab === 'string' ? this.find(pathOrTab) : pathOrTab
+    if (!tab || !this.tabs.includes(tab)) return typeof pathOrTab === 'string' ? pathOrTab : pathOrTab.path
+    for (const el of tab.view.querySelectorAll<HTMLElement>('.math-source')) {
+      el.dispatchEvent(new Event(MATH_FLUSH))
+    }
+    if (tab === this.active) flushEditorDOM(tab.editor)
+    if (tab.titleInput.value.trim() !== tab.savedTitle) {
+      await this.commitTitle(tab).catch(() => undefined)
+    }
+    await this.save(tab)
+    return tab.path
   }
 
   /** Blockierendes Speichern aller offenen Änderungen (Beenden, Herunterfahren, Fenster zu). */

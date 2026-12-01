@@ -5,7 +5,7 @@ import type { ChainedCommands, Editor, JSONContent } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import { NodeSelection, TextSelection, type Selection, type Transaction } from '@tiptap/pm/state'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import type { Backlink } from '../../shared/api'
+import type { Backlink, ExportFormat } from '../../shared/api'
 import type { ThemeMode } from '../../shared/theme'
 import type { Matchable } from './command-match'
 import { dirOf, insertImageFiles, rangeReads } from './editor/note-editor'
@@ -48,6 +48,7 @@ export interface AppActions extends EditorHost {
   setTheme(mode: ThemeMode): void
   backlinks(path: string): Promise<Backlink[]>
   openBacklink(path: string, newTab: boolean): void
+  exportNote(format: ExportFormat): void
 }
 
 export interface CommandContext {
@@ -220,6 +221,16 @@ export const COMMANDS: readonly Command[] = [
   cmd({
     id: 'note.reveal', title: 'Im Explorer zeigen', group: 'Notiz', icon: 'folder', keywords: ['reveal', 'explorer', 'finder', 'ordner', 'show'],
     available: hasNote, run: (ctx) => ctx.activeNote !== null && ctx.app.reveal(ctx.activeNote)
+  }),
+  cmd({
+    id: 'note.exportPdf', title: 'Als PDF exportieren …', group: 'Notiz', icon: 'download',
+    keywords: ['export', 'exportieren', 'pdf', 'drucken', 'print', 'speichern', 'save', 'teilen', 'share'],
+    available: hasNote, run: (ctx) => ctx.app.exportNote('pdf')
+  }),
+  cmd({
+    id: 'note.exportHtml', title: 'Als HTML exportieren …', group: 'Notiz', icon: 'download',
+    keywords: ['export', 'exportieren', 'html', 'web', 'seite', 'page', 'speichern', 'save'],
+    available: hasNote, run: (ctx) => ctx.app.exportNote('html')
   }),
   cmd({
     id: 'note.favorite', group: 'Notiz', icon: 'star', keywords: ['favorit', 'favorite', 'star', 'stern', 'pin', 'merken'],

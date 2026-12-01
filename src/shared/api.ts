@@ -98,6 +98,13 @@ export interface Backlink {
   snippet: string
 }
 
+export type ExportFormat = 'pdf' | 'html'
+
+export type ExportResult =
+  | { ok: true; canceled: true }
+  | { ok: true; canceled: false; filePath: string }
+  | { ok: false; error: string }
+
 export interface CreatedNote {
   path: string
   /** Vorlage enthielt {{cursor}}: Oberfläche setzt den Cursor dorthin */
@@ -158,6 +165,7 @@ export interface NotesApi {
   createTemplate(name: string): Promise<string>
   search(query: string): Promise<SearchHit[]>
   backlinks(path: string): Promise<Backlink[]>
+  exportNote(path: string, format: ExportFormat): Promise<ExportResult>
   findById(id: string): Promise<string | null>
   /** Refs whose note exists, input order, current paths; missing ids left out */
   resolveNotes(refs: NoteRef[]): Promise<NoteRef[]>
