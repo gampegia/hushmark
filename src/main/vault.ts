@@ -57,6 +57,13 @@ export interface DumpListFile {
   kind: DumpKind
 }
 
+export interface FolderSnapshot {
+  folderRel: string
+  folderName: string
+  notes: NoteData[]
+  allNotePaths: string[]
+}
+
 const IMAGE_MIME: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -234,6 +241,47 @@ export class Vault {
     const file = this.verifiedNotePath(rel)
     const text = readFileSync(file, 'utf8')
     return this.toNoteData(file, this.rel(file), text).data
+  }
+
+  /**
+   * Read-only folder snapshot for folder export.
+   * Deterministic German-collated book order (direct notes before subfolders), omits empty subfolders,
+   * excludes hidden/template/symlink entries, and never mutates `known`.
+   */
+  readFolderSnapshot(folderRel: string): FolderSnapshot {
+    const absDir = this.verifiedFolderPath(folderRel)
+    const normRel = this.rel(absDir)
+    const notes: NoteData[] = []
+
+    const collect = (dir: string, relDir: string): void => {
+      const noteEntries: string[] = []
+      const folderEntries: string[] = []
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        if (isHidden(e.name) || e.isSymbolicLink()) continue
+        if (e.isFile() && isMd(e.name)) noteEntries.push(e.name)
+        else if (e.isDirectory()) folderEntries.push(e.name)
+      }
+      noteEntries.sort((a, b) => collator.compare(a.slice(0, -3), b.slice(0, -3)))
+      folderEntries.sort((a, b) => collator.compare(a, b))
+      for (const name of noteEntries) {
+        const rel = relDir ? `${relDir}/${name}` : name
+        notes.push(this.readNoteSnapshot(rel))
+      }
+      for (const name of folderEntries) {
+        const rel = relDir ? `${relDir}/${name}` : name
+        const subAbs = join(dir, name)
+        if (!isInsideRealRoot(this.root, subAbs)) continue
+        collect(subAbs, rel)
+      }
+    }
+
+    collect(absDir, normRel)
+    return {
+      folderRel: normRel,
+      folderName: normRel ? basename(absDir) : 'Notizen',
+      notes,
+      allNotePaths: this.notePaths()
+    }
   }
 
   saveNote(req: SaveRequest): SaveResult {
@@ -753,6 +801,39 @@ export class Vault {
       out.push({ id: ref.id, path })
     }
     return out
+  }
+
+  verifiedFolderPath(rel: string): string {
+    const dir = this.abs(rel)
+    const normRel = this.rel(dir)
+    if (!normRel) {
+      let st: ReturnType<typeof lstatSync>
+      try {
+        st = lstatSync(this.root)
+      } catch {
+        throw new VaultError('Ordner nicht gefunden')
+      }
+      if (!st.isDirectory()) throw new VaultError('Ordner nicht gefunden')
+      return this.root
+    }
+    const segments = normRel.split('/')
+    if (segments.some((s) => s.startsWith('.') || s.toLowerCase() === ASSET_DIR)) {
+      throw new VaultError('Versteckte Ordner sind nicht erlaubt')
+    }
+    let cur = this.root
+    for (const seg of segments) {
+      cur = join(cur, seg)
+      let st: ReturnType<typeof lstatSync>
+      try {
+        st = lstatSync(cur)
+      } catch {
+        throw new VaultError('Ordner nicht gefunden')
+      }
+      if (st.isSymbolicLink()) throw new VaultError('Symbolische Links werden nicht unterstützt')
+      if (!st.isDirectory()) throw new VaultError('Ordner nicht gefunden')
+    }
+    if (!isInsideRealRoot(this.root, dir)) throw new VaultError('Pfad liegt ausserhalb des Notizordners')
+    return dir
   }
 
   private verifiedNotePath(rel: string): string {

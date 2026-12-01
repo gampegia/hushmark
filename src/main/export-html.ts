@@ -18,6 +18,15 @@ export interface ExportHtmlOptions {
   forPdf?: boolean
   resolveImage?: (src: string) => { mime: string; data: Buffer } | null
   katexCss?: string | (() => string)
+  footnotePrefix?: string
+  resolveNoteLink?: (href: string) => string | null
+}
+
+export interface RenderedNoteBody {
+  bodyHtml: string
+  hasMath: boolean
+  docTitle: string
+  meta: string
 }
 
 interface HastNode {
@@ -52,7 +61,7 @@ const HIGHLIGHT_RE = /^(==)(?!\s)([^=]*[^=\s])(==)/
 const TASK_CHECK_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>'
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 }
 
@@ -163,7 +172,7 @@ function collectPassInfo(tokens: Token[]): { hasMath: boolean; refIds: string[];
   return { hasMath, refIds, defIds }
 }
 
-const BASE_CSS = `
+export const BASE_CSS = `
 :root {
   color-scheme: light;
   --bg: #ffffff;
@@ -338,9 +347,11 @@ body {
 }
 `
 
-export function exportNoteToHtml(note: NoteData, options: ExportHtmlOptions = {}): string {
+export function renderNoteBody(note: NoteData, options: ExportHtmlOptions = {}): RenderedNoteBody {
   const forPdf = options.forPdf === true
   const resolveImage = options.resolveImage ?? (() => null)
+  const footnotePrefix = (options.footnotePrefix ?? '').replace(/[^A-Za-z0-9_-]/g, '')
+  const resolveNoteLink = options.resolveNoteLink
   const cleanBody = note.body.replace(/\r\n?/g, '\n')
 
   let probing: string | null = null
@@ -472,7 +483,7 @@ export function exportNoteToHtml(note: NoteData, options: ExportHtmlOptions = {}
           const rows = defs
             .map((d) => {
               const n = footnoteNumbers.get(d.id) ?? 1
-              const idAttr = !usedFootnoteAnchors.has(n) ? (usedFootnoteAnchors.add(n), ` id="fn-${n}"`) : ''
+              const idAttr = !usedFootnoteAnchors.has(n) ? (usedFootnoteAnchors.add(n), ` id="fn-${footnotePrefix}${n}"`) : ''
               const bodyHtml = this.parser.parseInline(d.tokens)
               return `<div class="footnote-def"${idAttr} data-n="${n}"><span class="footnote-num">${n}</span><div class="footnote-body">${bodyHtml}</div></div>`
             })
@@ -560,7 +571,7 @@ export function exportNoteToHtml(note: NoteData, options: ExportHtmlOptions = {}
           const id = String(token.id ?? '')
           const n = footnoteNumbers.get(id) ?? 1
           if (definedSet.has(id)) {
-            return `<sup class="footnote-ref"><a href="#fn-${n}">${n}</a></sup>`
+            return `<sup class="footnote-ref"><a href="#fn-${footnotePrefix}${n}">${n}</a></sup>`
           }
           return `<sup class="footnote-ref footnote-missing" title="Diese Fussnote hat keinen Text">${n}</sup>`
         }
@@ -675,6 +686,10 @@ export function exportNoteToHtml(note: NoteData, options: ExportHtmlOptions = {}
           /* keep raw */
         }
         if (/\.md$/i.test(decoded.replace(/\\/g, '/'))) {
+          const resolved = resolveNoteLink?.(href) ?? null
+          if (resolved && !/^[a-z][a-z0-9+.-]*:/i.test(resolved) && !resolved.startsWith('//')) {
+            return `<a href="${escapeHtml(resolved)}"${titleAttr}>${inner}</a>`
+          }
           return `<span class="note-link">${inner}</span>`
         }
         return inner
@@ -707,6 +722,13 @@ export function exportNoteToHtml(note: NoteData, options: ExportHtmlOptions = {}
   const title = note.title.trim()
   const docTitle = title || basename(note.path.replace(/\\/g, '/'), '.md') || 'Unbenannt'
   const meta = formatMeta(note.created, note.updated)
+  return { bodyHtml, hasMath: info.hasMath, docTitle, meta }
+}
+
+export function exportNoteToHtml(note: NoteData, options: ExportHtmlOptions = {}): string {
+  const forPdf = options.forPdf === true
+  const { bodyHtml, hasMath, docTitle, meta } = renderNoteBody(note, options)
+  const title = note.title.trim()
   const headerHtml =
     title || meta
       ? `<header class="doc-header">${title ? `<h1 class="doc-title">${escapeHtml(title)}</h1>` : ''}${meta ? `<div class="doc-meta">${escapeHtml(meta)}</div>` : ''}</header>`
@@ -716,7 +738,7 @@ export function exportNoteToHtml(note: NoteData, options: ExportHtmlOptions = {}
     ? "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:;"
     : "default-src 'none'; style-src 'unsafe-inline'; img-src data: https:; font-src data:;"
 
-  const katexStyle = info.hasMath
+  const katexStyle = hasMath
     ? `<style>${typeof options.katexCss === 'function' ? options.katexCss() : (options.katexCss ?? loadKatexCss())}</style>`
     : ''
 

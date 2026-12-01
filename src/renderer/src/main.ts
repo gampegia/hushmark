@@ -144,6 +144,7 @@ explorer.favoriteEntry = async (node) => {
   }
 }
 explorer.onExport = (p, format) => void exportNote(p, format)
+explorer.onExportFolder = (p, format) => void exportFolder(p, format)
 /** Link picker for editor commands: ribbon, palette and slash menu (with the `/query` range) */
 const editorHost: EditorHost = {
   editLink: (e, range) => {
@@ -256,6 +257,23 @@ async function exportNote(path: string, format: ExportFormat): Promise<void> {
   }
 }
 
+async function exportFolder(folderPath: string, format: ExportFormat): Promise<void> {
+  await tabs.flushFolder(folderPath)
+  try {
+    const res = await api.exportFolder(folderPath, format)
+    if (!res.ok) {
+      toast(`Export fehlgeschlagen: ${res.error}`, 'error')
+      return
+    }
+    if (!res.canceled) {
+      const count = res.noteCount === 1 ? '1 Notiz' : `${res.noteCount} Notizen`
+      toast(format === 'pdf' ? `Ordner als PDF exportiert (${count})` : `Ordner als HTML exportiert (${count})`)
+    }
+  } catch (err) {
+    toast(`Export fehlgeschlagen: ${errorText(err)}`, 'error')
+  }
+}
+
 let themeSeq = 0
 function setTheme(mode: ThemeMode): void {
   currentTheme = mode
@@ -355,6 +373,8 @@ function paletteContext(): CommandContext {
         const livePath = (tabs.active && !isTemplatePath(tabs.active.path) ? tabs.active.path : null) ?? explorer.activeNote?.path
         if (livePath) void exportNote(livePath, format)
       },
+      folders: () => explorer.allFolders().map((f) => ({ path: f.path, name: f.name })),
+      exportFolder: (path, format) => void exportFolder(path, format),
       editLink: editorHost.editLink
     }
   }

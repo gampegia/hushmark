@@ -451,6 +451,36 @@ export class Tabs {
     return tab.path
   }
 
+  /**
+   * 3-pass flush for all open non-template tabs under `folderPath` (or all non-template tabs when `folderPath === ''`):
+   * Pass 1: flush open `.math-source` fields and active editor DOM.
+   * Pass 2: commit pending unblurred title renames.
+   * Pass 3: save all matching tabs so any `applyLinkUpdate` / `reloadTab` triggered by Pass 2 settles before export.
+   */
+  async flushFolder(folderPath: string): Promise<void> {
+    const norm = folderPath.replace(/\\/g, '/').replace(/\/+$/, '')
+    const prefix = norm ? norm.toLowerCase() + '/' : ''
+    const inFolder = (tab: Tab): boolean => {
+      if (isTemplatePath(tab.path)) return false
+      if (!prefix) return true
+      return tab.path.toLowerCase().startsWith(prefix)
+    }
+    const matching = this.tabs.filter(inFolder)
+    for (const tab of matching) {
+      for (const el of tab.view.querySelectorAll<HTMLElement>('.math-source')) {
+        el.dispatchEvent(new Event(MATH_FLUSH))
+      }
+      if (tab === this.active) flushEditorDOM(tab.editor)
+    }
+    for (const tab of matching) {
+      if (!this.tabs.includes(tab)) continue
+      if (tab.titleInput.value.trim() !== tab.savedTitle) {
+        await this.commitTitle(tab).catch(() => undefined)
+      }
+    }
+    await Promise.all(this.tabs.filter(inFolder).map((t) => this.save(t)))
+  }
+
   /** Blockierendes Speichern aller offenen Änderungen (Beenden, Herunterfahren, Fenster zu). */
   flushSync(): void {
     // An open formula field is saved synchronously first, so the typed LaTeX reaches the document

@@ -240,4 +240,77 @@ describe('Vault', () => {
       rmSync(outside, { recursive: true, force: true })
     }
   })
+
+  it('readFolderSnapshot returns deterministic book order, omits empty/hidden/symlinks, and never mutates known', () => {
+    vault.createFolder('', 'Projekt')
+    vault.createFolder('Projekt', 'Kapitel 2')
+    vault.createFolder('Projekt', 'Kapitel 10')
+    vault.createFolder('Projekt', 'Leer')
+    mkdirSync(join(dir, 'Projekt', '.hidden'), { recursive: true })
+    writeFileSync(join(dir, 'Projekt', '.hidden', 'Secret.md'), '---\ntitle: Secret\n---\n\nHidden\n')
+    mkdirSync(join(dir, 'Projekt', '_assets'), { recursive: true })
+    writeFileSync(join(dir, 'Projekt', '_assets', 'Fake.md'), '---\ntitle: Fake\n---\n\nAsset\n')
+
+    const cRoot = vault.createNoteWithContent('Projekt', 'Übersicht', 'Intro')
+    const cRootA = vault.createNoteWithContent('Projekt', 'Alpha', 'A')
+    vault.createNoteWithContent('Projekt/Kapitel 2', 'Teil A', '2A')
+    vault.createNoteWithContent('Projekt/Kapitel 10', 'Teil B', '10B')
+    vault.createNoteWithContent('Inbox', 'Draussen', 'Outside')
+
+    // Track known state on one note and modify externally to prove readFolderSnapshot never mutates known
+    vault.readNote(cRoot.path)
+    writeFileSync(join(dir, cRoot.path), readFileSync(join(dir, cRoot.path), 'utf8').replace('Intro', 'Extern'))
+
+    const snap = vault.readFolderSnapshot('Projekt')
+    expect(snap.folderRel).toBe('Projekt')
+    expect(snap.folderName).toBe('Projekt')
+    expect(snap.notes.map((n) => n.path)).toEqual([
+      cRootA.path,
+      cRoot.path,
+      'Projekt/Kapitel 2/Teil A.md',
+      'Projekt/Kapitel 10/Teil B.md'
+    ])
+    expect(snap.notes.find((n) => n.path === cRoot.path)?.body.trim()).toBe('Extern')
+    expect(vault.changedOutside(cRoot.path)).toBe(true)
+    expect(snap.allNotePaths).toContain('Inbox/Draussen.md')
+    expect(snap.allNotePaths).not.toContain('.templates/Meeting.md')
+
+    // Vault root snapshot includes Inbox and Projekt, excludes .templates and hidden folders
+    const rootSnap = vault.readFolderSnapshot('')
+    expect(rootSnap.folderRel).toBe('')
+    expect(rootSnap.folderName).toBe('Notizen')
+    expect(rootSnap.notes.map((n) => n.path)).toContain('Inbox/Draussen.md')
+    expect(rootSnap.notes.some((n) => n.path.startsWith('.templates/'))).toBe(false)
+
+    // Empty folder snapshot returns empty notes array
+    const emptySnap = vault.readFolderSnapshot('Projekt/Leer')
+    expect(emptySnap.notes).toEqual([])
+
+    // Rejects hidden, _assets, templates, non-existent, note file, escaping, and symlinks
+    expect(() => vault.readFolderSnapshot('.templates')).toThrow()
+    expect(() => vault.readFolderSnapshot('.notes')).toThrow()
+    expect(() => vault.readFolderSnapshot('Projekt/_assets')).toThrow()
+    expect(() => vault.readFolderSnapshot('Projekt/Fehlt')).toThrow()
+    expect(() => vault.readFolderSnapshot(cRoot.path)).toThrow()
+    expect(() => vault.readFolderSnapshot('../outside')).toThrow()
+
+    const outside = mkdtempSync(join(tmpdir(), 'hushmark-outside-dir-'))
+    try {
+      writeFileSync(join(outside, 'secret.md'), '---\ntitle: Secret\n---\n\ngeheim\n')
+      let linked = false
+      try {
+        symlinkSync(outside, join(dir, 'Projekt', 'LinkedSub'), 'junction')
+        linked = true
+      } catch {
+        // Windows sandbox or restricted filesystems may deny creating junctions/symlinks
+      }
+      if (linked) {
+        expect(() => vault.readFolderSnapshot('Projekt/LinkedSub')).toThrow()
+        const afterLink = vault.readFolderSnapshot('Projekt')
+        expect(afterLink.notes.some((n) => n.path.includes('LinkedSub'))).toBe(false)
+      }
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
 })

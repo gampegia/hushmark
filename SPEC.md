@@ -172,12 +172,14 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - Indexed lazily in the main process on first request and updated incrementally on saves, renames, moves, deletes, and file-watcher changes
 
 ### Export (PDF and HTML)
-- Single-note export to standalone `.html` or `.pdf` (A4, always light-mode paper styling independent of Dark Mode)
-- Triggered from the command palette (`note.exportPdf` "Als PDF exportieren …", `note.exportHtml` "Als HTML exportieren …", group Notiz) or by right-clicking any note in the explorer. Templates (`.templates/`) are excluded and the toolbar stays untouched
-- Before exporting an open tab, pending formula fields, DOM edits, pending title renames, and unsaved edits are flushed; clean notes are never written to disk (`mtimeMs` unchanged)
-- Save dialog defaults to the user's Documents folder (remembering the last export directory in memory for the session) and writes atomically; canceling is silent
+- Single-note export to standalone `.html` or `.pdf` (A4, always light-mode paper styling independent of Dark Mode), plus folder export (HTML directory tree or single merged A4 PDF)
+- Triggered from the command palette (`note.exportPdf` "Als PDF exportieren …", `note.exportHtml` "Als HTML exportieren …", `folder.exportPdf` "Ordner als PDF exportieren …", `folder.exportHtml` "Ordner als HTML exportieren …", group Notiz) or by right-clicking any note, folder, or the explorer empty area (vault root). Templates (`.templates/`) are excluded and the toolbar stays untouched
+- Before exporting an open tab or folder, pending formula fields, DOM edits, pending title renames, and unsaved edits are flushed (3-pass folder flush so link rewrites settle); clean notes are never written to disk (`mtimeMs` unchanged)
+- Save/open dialogs default to the user's Documents folder (remembering the last export directory in memory for the session) and write atomically; canceling is silent. Folder export rejects target paths inside or equal to the notes folder and rejects empty folders before opening a dialog
 - Rendered in the main process using the same syntax scanners, KaTeX, and 19 highlight.js languages as the editor, without ProseMirror artifacts or pseudo-element text that breaks PDF selection
 - Standalone `.html` files inline local vault images (base64 data URLs with symlink and 25 MB guards) and KaTeX CSS/WOFF2 fonts (only when the note contains math); raw HTML is escaped, link reference definitions resolve and are omitted from reader output, relative `.md` links render as `.note-link` spans, and disallowed URL schemes are stripped
+- Folder HTML export creates a fresh `<folder>-export` subfolder with a root `index.html` (or `_index.html` on collision) table of contents, mirrors subfolders in German-collated book order (direct notes before subfolders, empty subfolders omitted), rewrites intra-folder `.md` links to relative `.html` hrefs using the full-vault index so ambiguous bare links stay `.note-link`, and keeps every note self-contained
+- Folder PDF export merges up to 250 notes (128 MB HTML cap) into a single A4 PDF with cover header, clickable table of contents, PDF document outline, page-broken sections with folder breadcrumbs, per-note footnote prefixes, intra-PDF cross-note links, and page-number footers
 - PDF export prints through a locked-down hidden `BrowserWindow` (`javascript: false`, `sandbox: true`, ephemeral session blocking all network and non-temp file requests)
 
 ### Images

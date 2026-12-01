@@ -50,6 +50,8 @@ export interface AppActions extends EditorHost {
   backlinks(path: string): Promise<Backlink[]>
   openBacklink(path: string, newTab: boolean): void
   exportNote(format: ExportFormat): void
+  folders(): { path: string; name: string }[]
+  exportFolder(path: string, format: ExportFormat): void
 }
 
 export interface CommandContext {
@@ -234,6 +236,60 @@ export const COMMANDS: readonly Command[] = [
     id: 'note.exportHtml', title: 'Als HTML exportieren …', group: 'Notiz', icon: 'download',
     keywords: ['export', 'exportieren', 'html', 'web', 'seite', 'page', 'speichern', 'save'],
     available: hasNote, run: (ctx) => ctx.app.exportNote('html')
+  }),
+  cmd({
+    id: 'folder.exportPdf', title: 'Ordner als PDF exportieren …', group: 'Notiz', icon: 'download',
+    keywords: ['ordner', 'folder', 'export', 'exportieren', 'pdf', 'drucken', 'print', 'alle', 'all', 'batch', 'vault'],
+    run: () => {},
+    pickMeta: {
+      placeholder: 'Ordner für PDF-Export wählen …',
+      empty: 'Keine Ordner vorhanden',
+      error: 'Ordner konnten nicht geladen werden'
+    },
+    pick: async (ctx) => [
+      {
+        id: 'folder-pdf:',
+        title: 'Gesamter Notizordner',
+        keywords: ['alle', 'all', 'vault', 'root', 'notizen'],
+        icon: 'folder',
+        run: () => ctx.app.exportFolder('', 'pdf')
+      },
+      ...ctx.app.folders().map((f): PickItem => ({
+        id: 'folder-pdf:' + f.path,
+        title: f.name,
+        detail: f.path.includes('/') ? dirOf(f.path) : undefined,
+        keywords: [f.path],
+        icon: 'folder',
+        run: () => ctx.app.exportFolder(f.path, 'pdf')
+      }))
+    ]
+  }),
+  cmd({
+    id: 'folder.exportHtml', title: 'Ordner als HTML exportieren …', group: 'Notiz', icon: 'download',
+    keywords: ['ordner', 'folder', 'export', 'exportieren', 'html', 'web', 'seite', 'alle', 'all', 'batch', 'vault'],
+    run: () => {},
+    pickMeta: {
+      placeholder: 'Ordner für HTML-Export wählen …',
+      empty: 'Keine Ordner vorhanden',
+      error: 'Ordner konnten nicht geladen werden'
+    },
+    pick: async (ctx) => [
+      {
+        id: 'folder-html:',
+        title: 'Gesamter Notizordner',
+        keywords: ['alle', 'all', 'vault', 'root', 'notizen'],
+        icon: 'folder',
+        run: () => ctx.app.exportFolder('', 'html')
+      },
+      ...ctx.app.folders().map((f): PickItem => ({
+        id: 'folder-html:' + f.path,
+        title: f.name,
+        detail: f.path.includes('/') ? dirOf(f.path) : undefined,
+        keywords: [f.path],
+        icon: 'folder',
+        run: () => ctx.app.exportFolder(f.path, 'html')
+      }))
+    ]
   }),
   cmd({
     id: 'note.favorite', group: 'Notiz', icon: 'star', keywords: ['favorit', 'favorite', 'star', 'stern', 'pin', 'merken'],

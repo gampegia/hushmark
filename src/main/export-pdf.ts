@@ -5,9 +5,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+export interface ExportPdfOptions {
+  timeoutMs?: number
+  displayHeaderFooter?: boolean
+  generateDocumentOutline?: boolean
+}
+
 const PDF_PARTITION = 'hushmark-pdf-export'
 const LOAD_TIMEOUT_MS = 15_000
 const FONT_SETTLE_MS = 50
+const FOOTER_TEMPLATE =
+  '<div style="width:100%;font-family:Segoe UI,system-ui,sans-serif;font-size:8.5px;color:#6b6f76;text-align:right;padding:0 18mm 6mm 18mm;box-sizing:border-box;"><span class="pageNumber"></span> / <span class="totalPages"></span></div>'
 
 function isSameFileUrl(url: string, targetPath: string): boolean {
   if (!url.startsWith('file:')) return false
@@ -21,7 +29,9 @@ function isSameFileUrl(url: string, targetPath: string): boolean {
   }
 }
 
-export async function exportHtmlToPdf(html: string): Promise<Buffer> {
+export async function exportHtmlToPdf(html: string, opts: ExportPdfOptions = {}): Promise<Buffer> {
+  const timeoutMs = opts.timeoutMs ?? LOAD_TIMEOUT_MS
+  const displayHeaderFooter = opts.displayHeaderFooter === true
   const tmpDir = realpathSync(mkdtempSync(join(tmpdir(), 'hushmark-export-')))
   const tmpHtml = join(tmpDir, 'note.html')
   writeFileSync(tmpHtml, html, 'utf8')
@@ -61,7 +71,7 @@ export async function exportHtmlToPdf(html: string): Promise<Buffer> {
     await Promise.race([
       w.loadFile(tmpHtml),
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error('Zeitüberschreitung beim Laden der Export-Vorschau')), LOAD_TIMEOUT_MS)
+        timer = setTimeout(() => reject(new Error('Zeitüberschreitung beim Laden der Export-Vorschau')), timeoutMs)
       })
     ])
     if (timer) {
@@ -76,7 +86,15 @@ export async function exportHtmlToPdf(html: string): Promise<Buffer> {
       pageSize: 'A4',
       printBackground: true,
       preferCSSPageSize: true,
-      margins: { top: 0, bottom: 0, left: 0, right: 0 }
+      margins: { top: 0, bottom: 0, left: 0, right: 0 },
+      ...(displayHeaderFooter
+        ? {
+            displayHeaderFooter: true,
+            headerTemplate: '<span></span>',
+            footerTemplate: FOOTER_TEMPLATE
+          }
+        : {}),
+      ...(opts.generateDocumentOutline ? { generateDocumentOutline: true } : {})
     })
     return Buffer.from(pdf)
   } finally {

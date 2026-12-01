@@ -1401,6 +1401,185 @@ await win.waitForSelector('#app.focus-mode:not(.focus-typewriter)')
 await win.keyboard.press('Control+Shift+D')
 await win.waitForSelector('#app:not(.focus-mode)')
 
+// ---------- 9j. Ordner-Export (HTML & PDF) ----------
+const feDir = join(vault, 'OrdnerExport')
+const feSub = join(feDir, 'Unter')
+const feEmptySub = join(feDir, 'Leer')
+const feEmptyRoot = join(vault, 'LeererOrdner')
+mkdirSync(feSub, { recursive: true })
+mkdirSync(feEmptySub, { recursive: true })
+mkdirSync(feEmptyRoot, { recursive: true })
+const feRootNote = join(feDir, 'Übersicht.md')
+const feSubNote = join(feSub, 'Detail.md')
+writeFileSync(
+  feRootNote,
+  [
+    '---',
+    'id: 01JFOLDEREXPORT0001',
+    'title: Übersicht',
+    'created: 2026-11-06T14:32:00+01:00',
+    'updated: 2026-11-06T15:10:00+01:00',
+    'schema: 1',
+    '---',
+    '',
+    'Siehe [Detail](Unter/Detail.md) und [Aussen](../Export%20Test.md) sowie $a^2+b^2=c^2$ und Ref[^1].',
+    '',
+    '[^1]: Erste Fussnote',
+    ''
+  ].join('\n')
+)
+writeFileSync(
+  feSubNote,
+  [
+    '---',
+    'id: 01JFOLDEREXPORT0002',
+    'title: Detail',
+    'created: 2026-11-06T14:35:00+01:00',
+    'updated: 2026-11-06T15:12:00+01:00',
+    'schema: 1',
+    '---',
+    '',
+    'Zurück zu [Übersicht](../Übersicht.md) mit eigener Ref[^1].',
+    '',
+    '[^1]: Zweite Fussnote',
+    ''
+  ].join('\n')
+)
+await win.waitForSelector('.tree-row:has-text("OrdnerExport")')
+await win.waitForSelector('.tree-row:has-text("LeererOrdner")')
+
+// Übersicht öffnen und ungespeicherten Text vor dem HTML-Ordner-Export tippen
+await win.click('.tree-row:has-text("OrdnerExport")')
+await win.waitForSelector('.tree-row:has-text("Übersicht")')
+await win.click('.tree-row:has-text("Übersicht")')
+await win.waitForSelector('.tab.active .tab-title:text-is("Übersicht")')
+await win.click('.note-view.active .tiptap')
+await win.keyboard.press('Control+End')
+await win.keyboard.type(' UNSAVED-FOLDER-FLUSH')
+await waitForEditorText(win, 'UNSAVED-FOLDER-FLUSH')
+
+const folderHtmlParent = join(testDir, 'folder-html-out')
+mkdirSync(folderHtmlParent, { recursive: true })
+await app.evaluate(({ app }, targetDir) => {
+  globalThis.__lastOpenDialogOpts = null
+  app.emit('hushmark-test-open-dialog', (opts) => {
+    globalThis.__lastOpenDialogOpts = opts
+    return { canceled: false, filePaths: [targetDir] }
+  })
+}, folderHtmlParent)
+
+await win.click('.tree-row:has-text("OrdnerExport")', { button: 'right' })
+await win.waitForSelector('.menu-item:has-text("Als HTML exportieren")')
+await win.click('.menu-item:has-text("Als HTML exportieren")')
+
+const feExportRoot = join(folderHtmlParent, 'OrdnerExport-export')
+const feIndexPath = join(feExportRoot, 'index.html')
+const feHtmlCreated = await waitFor(() => existsSync(feIndexPath), 15000)
+const feIndexHtml = feHtmlCreated ? readFileSync(feIndexPath, 'utf8') : ''
+const feRootHtmlPath = join(feExportRoot, 'Übersicht.html')
+const feSubHtmlPath = join(feExportRoot, 'Unter', 'Detail.html')
+const feRootHtml = existsSync(feRootHtmlPath) ? readFileSync(feRootHtmlPath, 'utf8') : ''
+const feSubHtml = existsSync(feSubHtmlPath) ? readFileSync(feSubHtmlPath, 'utf8') : ''
+check(
+  feHtmlCreated &&
+    feIndexHtml.includes('OrdnerExport') &&
+    feIndexHtml.includes('2 Notizen') &&
+    feIndexHtml.includes('Übersicht.html') &&
+    feIndexHtml.includes('Unter/Detail.html') &&
+    !feIndexHtml.includes('Leer'),
+  'Ordner-HTML-Export: index.html mit Inhaltsverzeichnis und ohne leeren Unterordner erstellt'
+)
+check(
+  feRootHtml.includes('UNSAVED-FOLDER-FLUSH') &&
+    feRootHtml.includes('<a href="Unter/Detail.html">Detail</a>') &&
+    !feRootHtml.includes('href="Unter/Detail.html" target="_blank"') &&
+    feRootHtml.includes('<span class="note-link">Aussen</span>') &&
+    feRootHtml.includes('data:font/woff2;base64,') &&
+    feSubHtml.includes('<a href="../Übersicht.html">Übersicht</a>') &&
+    !feSubHtml.includes('data:font/woff2;base64,'),
+  'Ordner-HTML-Export: ungespeicherter Text geflusht, interne Links umgeschrieben, externe als .note-link, KaTeX selektiv'
+)
+
+// Nach abgeschlossenem Flush-Save darf der PDF-Ordner-Export über die Palette keine .md-Datei mehr berühren
+await waitForFile(() => feRootNote, (t) => t.includes('UNSAVED-FOLDER-FLUSH'))
+const feRootBefore = readFileSync(feRootNote, 'utf8')
+const feRootMtime = statSync(feRootNote).mtimeMs
+const feSubBefore = readFileSync(feSubNote, 'utf8')
+const feSubMtime = statSync(feSubNote).mtimeMs
+
+const folderPdfOut = join(testDir, 'OrdnerExport.pdf')
+await app.evaluate(({ app }, target) => {
+  globalThis.__lastSaveDialogOpts = null
+  app.emit('hushmark-test-save-dialog', (opts) => {
+    globalThis.__lastSaveDialogOpts = opts
+    return { canceled: false, filePath: target }
+  })
+}, folderPdfOut)
+
+await openPalette(win, 'Ordner als PDF')
+await win.waitForSelector('.palette-row.focus')
+check(
+  (await win.locator('.palette-row.focus .palette-title').innerText()).trim() === 'Ordner als PDF exportieren …',
+  'Palette: „Ordner als PDF“ fokussiert „Ordner als PDF exportieren …“'
+)
+await win.keyboard.press('Enter')
+await win.waitForSelector('.palette-row:has-text("OrdnerExport")')
+await win.fill('.palette-input', 'OrdnerExport')
+await win.waitForSelector('.palette-row.focus .palette-title:text-is("OrdnerExport")')
+await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
+
+const fePdfCreated = await waitFor(() => existsSync(folderPdfOut), 20000)
+const feSaveOpts = await app.evaluate(() => globalThis.__lastSaveDialogOpts)
+const fePdfBuf = fePdfCreated ? readFileSync(folderPdfOut) : Buffer.alloc(0)
+const fePdfLatin1 = fePdfBuf.toString('latin1')
+check(
+  fePdfCreated &&
+    feSaveOpts?.defaultPath?.endsWith('OrdnerExport.pdf') &&
+    fePdfBuf.length > 8000 &&
+    fePdfBuf.subarray(0, 5).toString('ascii') === '%PDF-' &&
+    fePdfLatin1.trimEnd().endsWith('%%EOF') &&
+    fePdfBuf.includes('KaTeX'),
+  `Ordner-PDF-Export: gemeinsames PDF mit KaTeX-Schrift erstellt (${fePdfBuf.length} Bytes)`
+)
+check(
+  readFileSync(feRootNote, 'utf8') === feRootBefore &&
+    statSync(feRootNote).mtimeMs === feRootMtime &&
+    readFileSync(feSubNote, 'utf8') === feSubBefore &&
+    statSync(feSubNote).mtimeMs === feSubMtime,
+  'Ordner-PDF-Export lässt Notizdateien und Änderungszeiten unverändert'
+)
+
+// Leerer Ordner: Fehlermeldung ohne OS-Dialog
+await app.evaluate(({ app }) => {
+  globalThis.__emptyDialogCalled = false
+  app.emit('hushmark-test-open-dialog', () => {
+    globalThis.__emptyDialogCalled = true
+    return { canceled: true, filePaths: [] }
+  })
+})
+await win.click('.tree-row:has-text("LeererOrdner")', { button: 'right' })
+await win.waitForSelector('.menu-item:has-text("Als HTML exportieren")')
+await win.click('.menu-item:has-text("Als HTML exportieren")')
+await win.waitForSelector('.toast.error:has-text("enthält keine Notizen")')
+const emptyDialogCalled = await app.evaluate(() => globalThis.__emptyDialogCalled)
+check(!emptyDialogCalled, 'Ordner-Export: leerer Ordner zeigt Fehler-Toast ohne OS-Dialog')
+
+// Zielordner im Vault ablehnen
+await app.evaluate(({ app }, vaultDir) => {
+  app.emit('hushmark-test-open-dialog', () => ({ canceled: false, filePaths: [vaultDir] }))
+}, vault)
+await win.click('.tree-row:has-text("OrdnerExport")', { button: 'right' })
+await win.waitForSelector('.menu-item:has-text("Als HTML exportieren")')
+await win.click('.menu-item:has-text("Als HTML exportieren")')
+await win.waitForSelector('.toast.error:has-text("ausserhalb des Notizordners")')
+check(!existsSync(join(vault, 'OrdnerExport-export')), 'Ordner-Export: Ziel im Notizordner wird abgelehnt')
+
+await app.evaluate(({ app }) => {
+  app.emit('hushmark-test-open-dialog', null)
+  app.emit('hushmark-test-save-dialog', null)
+})
+
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
 await win.click('.menu-item:has-text("Löschen")')

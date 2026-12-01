@@ -236,4 +236,23 @@ describe('exportNoteToHtml', () => {
     expect(pdfOut).toContain(`src="data:image/png;base64,${png.toString('base64')}"`)
     expect(pdfOut).not.toContain('<img src="https://example.com/pic.png"')
   })
+
+  it('supports footnotePrefix and guarded resolveNoteLink for folder exports', () => {
+    const md = 'Siehe [Ziel](Ziel.md#sec), [Aussen](Aussen.md), [Boes](Boes.md) und Text[^a].\n\n[^a]: Fussnote\n'
+    const html = exportNoteToHtml(note({ body: md }), {
+      footnotePrefix: 'n2-',
+      resolveNoteLink: (href) => {
+        if (href === 'Ziel.md#sec') return 'sub/Ziel.html#sec'
+        if (href === 'Boes.md') return 'javascript:alert(1)'
+        return null
+      }
+    })
+    expect(html).toContain('<a href="sub/Ziel.html#sec">Ziel</a>')
+    expect(html).not.toContain('href="sub/Ziel.html#sec" target="_blank"')
+    expect(html).toContain('<span class="note-link">Aussen</span>')
+    expect(html).toContain('<span class="note-link">Boes</span>')
+    expect(html).not.toContain('javascript:alert(1)')
+    expect(html).toContain('href="#fn-n2-1"')
+    expect(html).toContain('id="fn-n2-1"')
+  })
 })

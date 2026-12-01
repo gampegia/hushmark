@@ -149,4 +149,33 @@ describe('favorite entry', () => {
       .click()
     expect(onExport).toHaveBeenLastCalledWith('P/A.md', 'html')
   })
+
+  it('folder menu (non-root and root) shows PDF and HTML export entries and calls onExportFolder', async () => {
+    const onExportFolder = vi.fn()
+    explorer.onExportFolder = onExportFolder
+    await explorer.refresh()
+
+    // Non-root folder
+    rightClick('P')
+    await vi.waitFor(() => expect(document.querySelector('.menu')).not.toBeNull())
+    expect(labels()).toContain('Als PDF exportieren …')
+    expect(labels()).toContain('Als HTML exportieren …')
+    expect(labels().indexOf('Als PDF exportieren …')).toBeGreaterThan(labels().indexOf('Im Explorer zeigen'))
+    expect(labels().indexOf('Als HTML exportieren …')).toBeLessThan(labels().indexOf('Löschen'))
+    ;[...document.querySelectorAll<HTMLElement>('.menu-item')]
+      .find((b) => b.textContent === 'Als PDF exportieren …')!
+      .click()
+    expect(onExportFolder).toHaveBeenLastCalledWith('P', 'pdf')
+
+    // Root empty-area menu
+    const treeRoot = document.body.firstElementChild!
+    treeRoot.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    await vi.waitFor(() => expect(document.querySelector('.menu')).not.toBeNull())
+    expect(labels()).toContain('Als PDF exportieren …')
+    expect(labels()).toContain('Als HTML exportieren …')
+    ;[...document.querySelectorAll<HTMLElement>('.menu-item')]
+      .find((b) => b.textContent === 'Als HTML exportieren …')!
+      .click()
+    expect(onExportFolder).toHaveBeenLastCalledWith('', 'html')
+  })
 })
