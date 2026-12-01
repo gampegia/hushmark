@@ -1000,6 +1000,128 @@ await win.click('.menu-item:has-text("System")')
 await waitFor(() => readConfig().ui?.theme === 'system')
 check(readConfig().ui?.theme === 'system', 'Footer-Menü stellt Design: System wieder her')
 
+// ---------- 9g. Rückverweise ----------
+await createNote(win, 'Rückverweis-Ziel', 'Zielinhalt für Rückverweise.')
+await waitForFile(() => findMd('Rückverweis-Ziel.md'), (t) => t.includes('Zielinhalt für Rückverweise.'))
+await win.waitForSelector('.tree-row:has-text("Rückverweis-Ziel")')
+{
+  const tabsBeforeClose = await win.locator('.tab').count()
+  await win.keyboard.press('Control+W')
+  await win.waitForFunction((n) => document.querySelectorAll('.tab').length < n, tabsBeforeClose)
+}
+
+await createNote(win, 'Rückverweis-Quelle', 'Besprochen in ')
+await win.keyboard.press('Control+K')
+await waitForFocus(win, '.lp-search')
+await win.keyboard.type('Rückverweis-Ziel')
+await win.waitForSelector('.lp-row.focus:has-text("Rückverweis-Ziel")')
+await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
+await win.keyboard.type(' für das Q4-Meeting.')
+await waitForFile(
+  () => findMd('Rückverweis-Quelle.md'),
+  (t) => t.includes('[Rückverweis-Ziel](Rückverweis-Ziel.md)') && t.includes('Q4-Meeting')
+)
+await win.waitForSelector('.tree-row:has-text("Rückverweis-Quelle")')
+{
+  // Quelle-Tab schliessen, damit Klick auf den Rückverweis im selben Tab navigiert (ein Tab pro Notiz)
+  const tabsBeforeClose = await win.locator('.tab').count()
+  await win.keyboard.press('Control+W')
+  await win.waitForFunction((n) => document.querySelectorAll('.tab').length < n, tabsBeforeClose)
+}
+
+await win.click('.tree-row:has-text("Rückverweis-Ziel")')
+await win.waitForSelector('.tab.active .tab-title:text-is("Rückverweis-Ziel")')
+await win.waitForSelector('.note-view.active .note-backlinks:not([hidden])')
+const blTargetFile = findMd('Rückverweis-Ziel.md')
+const blTargetBefore = readFileSync(blTargetFile, 'utf8')
+const blTargetMtime = statSync(blTargetFile).mtimeMs
+check(
+  (await win.locator('.note-view.active .bl-toggle').getAttribute('aria-expanded')) === 'false' &&
+    (await win.locator('.note-view.active .bl-list').isHidden()) &&
+    (await win.locator('.note-view.active .bl-toggle .bl-label').innerText()).trim() === 'Verlinkt von 1 Notiz',
+  'Rückverweise: standardmässig eingeklappt mit „Verlinkt von 1 Notiz“'
+)
+
+// Aufklappen, Eintrag + Kontext prüfen, Screenshot + negative Round-Trip-Prüfung
+await win.click('.note-view.active .bl-toggle')
+await win.waitForSelector('.note-view.active .bl-list:not([hidden]) .bl-row')
+const blTitle = (await win.locator('.note-view.active .bl-row .bl-title').first().innerText()).trim()
+const blSnippet = (await win.locator('.note-view.active .bl-row .bl-snippet').first().innerText()).trim()
+check(
+  blTitle === 'Rückverweis-Quelle' && blSnippet.includes('Besprochen in Rückverweis-Ziel für das Q4-Meeting.'),
+  `Rückverweise: aufgeklappte Liste zeigt Titel und Kontext („${blSnippet}“)`
+)
+await win.screenshot({ path: join(shots, '13-backlinks.png') })
+await sleep(900)
+check(
+  readFileSync(blTargetFile, 'utf8') === blTargetBefore && statSync(blTargetFile).mtimeMs === blTargetMtime,
+  'Rückverweise: Anzeigen und Aufklappen lässt Zieldatei unverändert'
+)
+
+// Fokus-Modus blendet Footer aus; Befehlspalette zeigt Rückverweise trotzdem; Beenden stellt Zustand wieder her
+await win.keyboard.press('Control+Shift+D')
+await win.waitForSelector('#app.focus-mode')
+check(await win.locator('.note-view.active .note-backlinks').isHidden(), 'Rückverweise: Footer im Fokus-Modus ausgeblendet')
+await openPalette(win, 'rückverweise')
+await win.waitForSelector('.palette-row.focus')
+check(
+  (await win.locator('.palette-row.focus .palette-title').innerText()).trim() === 'Rückverweise …',
+  'Palette bietet „Rückverweise …“ im Fokus-Modus'
+)
+await win.keyboard.press('Enter')
+await win.waitForSelector('.palette-row.focus .palette-title:text-is("Rückverweis-Quelle")')
+check(
+  (await win.locator('.palette-row.focus .palette-detail').innerText()).includes('Besprochen in Rückverweis-Ziel'),
+  'Palette-Auswahl zeigt Rückverweis mit Kontext'
+)
+await win.keyboard.press('Escape')
+await win.waitForSelector('.overlay', { state: 'detached' })
+await win.keyboard.press('Control+Shift+D')
+await win.waitForSelector('#app:not(.focus-mode)')
+check(
+  (await win.locator('.note-view.active .note-backlinks').isVisible()) &&
+    (await win.locator('.note-view.active .bl-toggle').getAttribute('aria-expanded')) === 'true',
+  'Rückverweise: Footer nach Fokus-Modus wieder sichtbar und aufgeklappt'
+)
+
+// Klick öffnet im selben Tab (Alt+← zurück), Ctrl+Klick öffnet im neuen Tab
+const tabsBeforeBlClick = await win.locator('.tab').count()
+await win.click('.note-view.active .bl-row:has-text("Rückverweis-Quelle")')
+await win.waitForSelector('.tab.active .tab-title:text-is("Rückverweis-Quelle")')
+check(
+  (await win.locator('.tab').count()) === tabsBeforeBlClick,
+  'Rückverweise: Klick öffnet verlinkende Notiz im selben Tab'
+)
+await win.keyboard.press('Alt+ArrowLeft')
+await win.waitForSelector('.tab.active .tab-title:text-is("Rückverweis-Ziel")')
+await win.waitForSelector('.note-view.active .note-backlinks:not([hidden])')
+check(
+  (await win.locator('.tab.active .tab-title').innerText()).trim() === 'Rückverweis-Ziel',
+  'Rückverweise: Alt+← kehrt zur Zielnotiz zurück'
+)
+await win.click('.note-view.active .bl-toggle')
+await win.waitForSelector('.note-view.active .bl-list:not([hidden]) .bl-row')
+await win.click('.note-view.active .bl-row:has-text("Rückverweis-Quelle")', { modifiers: ['Control'] })
+await win.waitForSelector('.tab.active .tab-title:text-is("Rückverweis-Quelle")')
+check(
+  (await win.locator('.tab').count()) === tabsBeforeBlClick + 1,
+  'Rückverweise: Ctrl+Klick öffnet verlinkende Notiz in einem neuen Tab'
+)
+
+// Link in Rückverweis-Quelle entfernen -> Footer auf Rückverweis-Ziel verschwindet
+await win.click('.note-view.active .tiptap')
+await win.keyboard.press('Control+A')
+await win.keyboard.type('Ohne Verweis.')
+await waitForFile(
+  () => findMd('Rückverweis-Quelle.md'),
+  (t) => t.includes('Ohne Verweis.') && !t.includes('Rückverweis-Ziel.md')
+)
+await win.click('.tab:has-text("Rückverweis-Ziel")')
+await win.waitForSelector('.tab.active .tab-title:text-is("Rückverweis-Ziel")')
+const blHiddenAfterRemove = await waitFor(() => win.locator('.note-view.active .note-backlinks').isHidden())
+check(blHiddenAfterRemove, 'Rückverweise: Footer verschwindet, sobald kein Link mehr auf die Notiz zeigt')
+
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
 await win.click('.menu-item:has-text("Löschen")')

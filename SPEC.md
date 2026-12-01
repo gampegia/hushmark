@@ -162,6 +162,15 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - Links to missing or ambiguous notes are shown dashed and muted
 - Renaming or moving a note or folder rewrites the affected links in other notes (history snapshot first, `updated` unchanged)
 
+### Backlinks
+- Derived purely from standard Markdown links in the vault using the same link scanner and resolver as Links (F1). Note files, frontmatter, editor state, and undo history are never modified
+- Shown as a quiet collapsible footer below the editor body (outside the ProseMirror DOM). Hidden when a note has 0 backlinks, on template tabs, and on missing tabs
+- Collapsed by default when opening or navigating to a note (`Verlinkt von 1 Notiz` / `Verlinkt von N Notizen`). Preserves its expanded state across live updates of the same note and auto-collapses if the count drops to 0
+- Each entry represents one linking note (deduplicated to the first matching link), showing its title, folder path, and an optional 1-line cleaned context snippet (omitted if the line holds only the bare link). Self-links and templates/hidden folders are excluded. Entries are sorted in German locale by title, then path
+- Click opens the linking note in the same tab (pushing onto tab history so `Alt+←` returns, or switching to an existing tab if already open). `Ctrl+Click` or middle click opens it in a new tab
+- Hidden in Focus mode. The command palette offers `nav.backlinks` ("Rückverweise …", group Navigation) to search and jump to backlinks from anywhere, including Focus mode (`Ctrl+Enter` / `Ctrl+Click` opens in a new tab; shows "Keine Rückverweise" when none exist)
+- Indexed lazily in the main process on first request and updated incrementally on saves, renames, moves, deletes, and file-watcher changes
+
 ### Images
 - Insert via `Ctrl+V` (screenshot) or drag & drop
 - Stored in `_assets/` in the note's folder, named `YYYY-MM-DD-HHMMSS-<name>.png`

@@ -30,7 +30,8 @@ function fakeCtx(over: Partial<Ctx> = {}): Ctx {
     newTemplate: vi.fn(), renameNote: vi.fn(), deleteNote: vi.fn(), reveal: vi.fn(), createDumpList: vi.fn(), saveAll: vi.fn(),
     openSearch: vi.fn(), back: vi.fn(), forward: vi.fn(), cycleTab: vi.fn(), closeTab: vi.fn(), openCapture: vi.fn(),
     chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn(), toggleFavorite: vi.fn(), openRecent: vi.fn(),
-    toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), setTheme: vi.fn()
+    toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), setTheme: vi.fn(),
+    backlinks: vi.fn(async () => []), openBacklink: vi.fn()
   }
   return {
     tab: null, activeNote: null, tabCount: 0, canBack: false, canForward: false,
@@ -282,6 +283,44 @@ describe('palette', () => {
     await vi.waitFor(() => expect(isPaletteOpen()).toBe(false))
     expect(q('.toast.error').textContent).toBe('Vorlagen konnten nicht geladen werden')
     expect(onRun).not.toHaveBeenCalled()
+  })
+
+  it('backlinks pick step: shows pickMeta empty state, renders .palette-detail, supports Ctrl+Enter and Ctrl+Click', async () => {
+    // 0 backlinks -> pickMeta.empty
+    open(); type('rückverweise'); key('Enter')
+    await vi.waitFor(() => expect(q<HTMLInputElement>('.palette-input').placeholder).toBe('Rückverweise durchsuchen …'))
+    expect(q('.search-empty').textContent).toBe('Keine Rückverweise')
+    key('Escape')
+
+    // Non-empty backlinks -> renders .palette-detail while .palette-group stays empty; filtered to 0 shows 'Nichts gefunden'
+    ctx.app.backlinks = vi.fn(async () => [
+      { path: 'Work/Quelle.md', title: 'Quelle', snippet: 'Kontext zu A.' },
+      { path: 'Inbox/Zweite.md', title: 'Zweite', snippet: '' }
+    ])
+    open(); type('rückverweise'); key('Enter')
+    await vi.waitFor(() => expect(document.querySelectorAll('.palette-row')).toHaveLength(2))
+    const rows = [...document.querySelectorAll<HTMLElement>('.palette-row')]
+    expect(rows[0].querySelector('.palette-detail')!.textContent).toBe('Work · Kontext zu A.')
+    expect(rows[0].querySelector('.palette-group')!.textContent).toBe('')
+    expect(rows[1].querySelector('.palette-detail')!.textContent).toBe('Inbox')
+
+    type('zzzz')
+    expect(q('.search-empty').textContent).toBe('Nichts gefunden')
+
+    // Ctrl+Enter opens in new tab
+    type('quelle')
+    key('Enter', { ctrlKey: true })
+    expect(ctx.app.openBacklink).toHaveBeenLastCalledWith('Work/Quelle.md', true)
+    expect(onRun).toHaveBeenCalledWith('nav.backlinks')
+    expect(isPaletteOpen()).toBe(false)
+
+    // Ctrl+Click opens in new tab
+    open(); type('rückverweise'); key('Enter')
+    await vi.waitFor(() => expect(document.querySelectorAll('.palette-row')).toHaveLength(2))
+    const row = document.querySelectorAll<HTMLElement>('.palette-row')[1]
+    row.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }))
+    expect(ctx.app.openBacklink).toHaveBeenLastCalledWith('Inbox/Zweite.md', true)
+    expect(isPaletteOpen()).toBe(false)
   })
 })
 

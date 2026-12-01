@@ -88,10 +88,21 @@ function refreshTreeSoon(): void {
   }, 120)
 }
 
+let backlinksTimer: number | undefined
+function cancelBacklinksRefresh(): void {
+  clearTimeout(backlinksTimer)
+}
+function refreshBacklinksSoon(): void {
+  clearTimeout(backlinksTimer)
+  backlinksTimer = window.setTimeout(() => tabs.refreshActiveBacklinks(), 120)
+}
+
 // ---------- Verbindungen ----------
 
 const updateNav = () => ribbon.setNav(!!tabs.active?.history.canBack, !!tabs.active?.history.canForward)
+tabs.backlinksLoader = (p) => api.backlinks(p)
 tabs.onActiveChange = (t) => {
+  cancelBacklinksRefresh()
   slash.close()
   ribbon.setEditor(t?.editor ?? null)
   explorer.setActive(t?.path ?? null)
@@ -101,11 +112,13 @@ tabs.onActiveChange = (t) => {
 }
 tabs.onEditorTransaction = () => ribbon.update()
 tabs.onStatus = (s) => ribbon.setStatus(s)
+tabs.onSaved = refreshBacklinksSoon
 tabs.onPathsChanged = () => {
   updateNav()
   explorer.setActive(tabs.active?.path ?? null)
   memory.refreshPath(tabs.active)
   refreshTreeSoon()
+  refreshBacklinksSoon()
   saveState()
 }
 explorer.onStateChange = saveState
@@ -116,6 +129,7 @@ tabs.noteIndex = () => links.index
 explorer.onTreeLoaded = () => {
   links.refreshIndex()
   renderFavorites()
+  refreshBacklinksSoon()
   void memory.resolveIfChanged(explorer.allNotes().map((n) => n.path).join('\n'))
 }
 explorer.favoriteEntry = async (node) => {
@@ -309,6 +323,11 @@ function paletteContext(): CommandContext {
       toggleFocusMode: () => focus.toggleMode(),
       toggleFocusDim: () => focus.toggleDim(),
       setTheme,
+      backlinks: (p) => api.backlinks(p),
+      openBacklink: (p, newTab) => {
+        if (newTab || !tabs.active) void tabs.open(p)
+        else void tabs.navigate(tabs.active, p)
+      },
       editLink: editorHost.editLink
     }
   }

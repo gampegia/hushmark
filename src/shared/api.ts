@@ -92,6 +92,12 @@ export interface SearchHit {
   snippet: string
 }
 
+export interface Backlink {
+  path: string
+  title: string
+  snippet: string
+}
+
 export interface CreatedNote {
   path: string
   /** Vorlage enthielt {{cursor}}: Oberfläche setzt den Cursor dorthin */
@@ -151,6 +157,7 @@ export interface NotesApi {
   listTemplates(): Promise<string[]>
   createTemplate(name: string): Promise<string>
   search(query: string): Promise<SearchHit[]>
+  backlinks(path: string): Promise<Backlink[]>
   findById(id: string): Promise<string | null>
   /** Refs whose note exists, input order, current paths; missing ids left out */
   resolveNotes(refs: NoteRef[]): Promise<NoteRef[]>

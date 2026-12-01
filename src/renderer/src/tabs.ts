@@ -6,6 +6,7 @@ import type { Editor } from '@tiptap/core'
 import { EditorState, TextSelection } from '@tiptap/pm/state'
 import {
   TEMPLATE_DIR,
+  type Backlink,
   type CreatedNote,
   type LinkUpdateResult,
   type NoteData,
@@ -15,6 +16,7 @@ import {
 import { appendEntry, type DumpKind } from '../../shared/dump'
 import { planRewrite, rewriteLinks, type RewritePlan } from '../../shared/link-rewrite'
 import { createNoteIndex, type NoteIndex } from '../../shared/links'
+import { BacklinksView } from './backlinks-view'
 import { markdownForSave } from './editor/nodes/math'
 import { MATH_FLUSH } from './editor/nodes/math-view'
 import { refreshFocusDim } from './editor/focus-dim'
@@ -38,6 +40,7 @@ export interface Tab {
   tabEl: HTMLElement
   titleInput: HTMLInputElement
   metaEl: HTMLElement
+  backlinks: BacklinksView
   dirty: boolean
   timer?: number
   queue: Promise<unknown>
@@ -87,7 +90,10 @@ export class Tabs {
   onActiveChange: (tab: Tab | null) => void = () => {}
   onStatus: (s: SaveStatus) => void = () => {}
   onPathsChanged: () => void = () => {}
+  onSaved: () => void = () => {}
   onEditorTransaction: () => void = () => {}
+  /** Loader for incoming links of a note path (set by main.ts; null in isolated tab tests) */
+  backlinksLoader: ((path: string) => Promise<Backlink[]>) | null = null
   /** Aktueller Notiz-Index (setzt main.ts); Grundlage für das Umschreiben von Links in ungespeicherten Tabs */
   noteIndex: () => NoteIndex = () => createNoteIndex([])
   /** Slash menu hooks, set by main.ts before any tab opens */
@@ -145,7 +151,11 @@ export class Tabs {
     titleInput.spellcheck = true
     const metaEl = el('div', 'note-meta')
     const editorEl = el('div', 'note-editor')
-    page.append(titleInput, metaEl, editorEl)
+    const backlinks = new BacklinksView((targetPath, newTab) => {
+      if (newTab) void this.open(targetPath)
+      else void this.navigate(tab, targetPath)
+    })
+    page.append(titleInput, metaEl, editorEl, backlinks.el)
     view.append(page)
     this.views.append(view)
 
@@ -163,6 +173,7 @@ export class Tabs {
       tabEl,
       titleInput,
       metaEl,
+      backlinks,
       dirty: false,
       queue: this.saveGate ?? Promise.resolve(),
       savedTitle: '',
@@ -255,6 +266,7 @@ export class Tabs {
     )
     this.renderTabLabel(tab)
     this.renderMeta(tab)
+    tab.backlinks.reset()
   }
 
   // ---------- Navigieren im selben Tab ----------
@@ -306,6 +318,7 @@ export class Tabs {
       tab.view.scrollTop = 0
       if (tab === this.active) {
         if (document.activeElement !== tab.titleInput) tab.editor.view.focus()
+        this.refreshBacklinks(tab)
         this.onActiveChange(tab)
       }
       this.onPathsChanged()
@@ -353,6 +366,7 @@ export class Tabs {
       // Focus synchronously: TipTap's commands.focus() uses requestAnimationFrame, which can fire
       // late and steal focus from an overlay (palette, link picker) opened right after tab switch.
       if (focus === 'editor' && document.activeElement !== tab.titleInput) tab.editor.view.focus()
+      this.refreshBacklinks(tab)
     }
     this.onActiveChange(tab)
     this.onPathsChanged()
@@ -413,6 +427,7 @@ export class Tabs {
         tab.id = r.id
         tab.updated = r.updated
         this.renderMeta(tab)
+        this.onSaved()
         if (!this.tabs.some((t) => t.dirty)) this.onStatus('saved')
       } catch (err) {
         this.saveFailed(tab, err)
@@ -525,6 +540,7 @@ export class Tabs {
       this.onPathsChanged()
     }
     this.renderMeta(tab)
+    this.onSaved()
   }
 
   /** Globale Sperre: Dateioperationen, die Links in jeder Notiz umschreiben können, laufen nacheinander. */
@@ -789,6 +805,23 @@ export class Tabs {
     tab.missing = missing
     tab.tabEl.classList.toggle('missing', missing)
     tab.tabEl.title = missing ? 'Datei wurde ausserhalb gelöscht oder verschoben' : tab.path
+    if (missing) tab.backlinks.reset()
+    else if (tab === this.active) this.refreshBacklinks(tab)
+  }
+
+  private refreshBacklinks(tab: Tab): void {
+    if (!this.backlinksLoader || tab.missing || isTemplatePath(tab.path)) {
+      tab.backlinks.reset()
+      return
+    }
+    const path = tab.path
+    const loader = this.backlinksLoader
+    void tab.backlinks.load(() => loader(path))
+  }
+
+  /** Refreshes backlinks for the currently active tab without resetting expanded state. */
+  refreshActiveBacklinks(): void {
+    if (this.active) this.refreshBacklinks(this.active)
   }
 
   // ---------- Darstellung ----------

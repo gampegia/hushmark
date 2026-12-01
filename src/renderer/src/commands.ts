@@ -5,6 +5,7 @@ import type { ChainedCommands, Editor, JSONContent } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import { NodeSelection, TextSelection, type Selection, type Transaction } from '@tiptap/pm/state'
 import type { Node as PMNode } from '@tiptap/pm/model'
+import type { Backlink } from '../../shared/api'
 import type { ThemeMode } from '../../shared/theme'
 import type { Matchable } from './command-match'
 import { dirOf, insertImageFiles, rangeReads } from './editor/note-editor'
@@ -45,6 +46,8 @@ export interface AppActions extends EditorHost {
   toggleFocusMode(): void
   toggleFocusDim(): void
   setTheme(mode: ThemeMode): void
+  backlinks(path: string): Promise<Backlink[]>
+  openBacklink(path: string, newTab: boolean): void
 }
 
 export interface CommandContext {
@@ -68,7 +71,18 @@ export interface CommandContext {
   app: AppActions
 }
 
-export interface PickItem extends Matchable { icon?: IconName; run(): void }
+export interface PickItem extends Matchable {
+  icon?: IconName
+  /** Optional muted secondary text rendered in `.palette-detail` */
+  detail?: string
+  run(newTab?: boolean): void
+}
+
+export interface PickMeta {
+  placeholder: string
+  empty: string
+  error: string
+}
 
 export interface Command {
   id: string
@@ -88,8 +102,10 @@ export interface Command {
   edit?(editor: Editor, host: EditorHost, range?: EditRange, dry?: boolean): boolean
   available(ctx: CommandContext): boolean
   run(ctx: CommandContext): void
-  /** Second palette step (templates); when set, run is not called */
+  /** Second palette step (templates, backlinks); when set, run is not called */
   pick?(ctx: CommandContext): Promise<PickItem[]>
+  /** Labels for the second palette step */
+  pickMeta?: PickMeta
 }
 
 /** File dialog for images; with a range, the first image replaces it (cancel leaves it as typed). */
@@ -185,6 +201,11 @@ export const COMMANDS: readonly Command[] = [
   cmd({
     id: 'note.fromTemplate', title: 'Neue Notiz aus Vorlage …', group: 'Notiz', icon: 'template', keywords: ['template', 'vorlage', 'new'],
     run: () => {},
+    pickMeta: {
+      placeholder: 'Vorlage wählen …',
+      empty: 'Keine Vorlagen vorhanden',
+      error: 'Vorlagen konnten nicht geladen werden'
+    },
     pick: async (ctx) => {
       const templates = await ctx.app.templates()
       return [
@@ -219,6 +240,36 @@ export const COMMANDS: readonly Command[] = [
   cmd({ id: 'nav.open', title: 'Notiz öffnen …', group: 'Navigation', shortcut: 'Ctrl+P', icon: 'file', keywords: ['open', 'suchen', 'find', 'quick open'], run: (ctx) => ctx.app.openSearch('title') }),
   cmd({ id: 'nav.recent', title: 'Zuletzt geöffnet …', group: 'Navigation', shortcut: 'Ctrl+P', keywords: ['recent', 'zuletzt', 'verlauf', 'history', 'favoriten', 'wo war ich'], run: (ctx) => ctx.app.openRecent() }),
   cmd({ id: 'nav.search', title: 'Volltextsuche', group: 'Navigation', shortcut: 'Ctrl+Shift+F', icon: 'search', keywords: ['search', 'find', 'suchen', 'text'], run: (ctx) => ctx.app.openSearch('text') }),
+  cmd({
+    id: 'nav.backlinks',
+    title: 'Rückverweise …',
+    group: 'Navigation',
+    icon: 'link',
+    keywords: ['backlinks', 'rückverweise', 'verlinkt', 'eingehend', 'links', 'references', 'incoming'],
+    available: hasNote,
+    run: () => {},
+    pickMeta: {
+      placeholder: 'Rückverweise durchsuchen …',
+      empty: 'Keine Rückverweise',
+      error: 'Rückverweise konnten nicht geladen werden'
+    },
+    pick: async (ctx) => {
+      if (!ctx.activeNote) return []
+      const list = await ctx.app.backlinks(ctx.activeNote)
+      return list.map((b): PickItem => {
+        const folder = dirOf(b.path)
+        const detail = [folder, b.snippet].filter(Boolean).join(' · ')
+        return {
+          id: 'backlink:' + b.path,
+          title: b.title,
+          detail: detail || undefined,
+          keywords: [folder, b.snippet].filter(Boolean),
+          icon: 'file',
+          run: (newTab = false) => ctx.app.openBacklink(b.path, newTab)
+        }
+      })
+    }
+  }),
   cmd({ id: 'nav.back', title: 'Zurück', group: 'Navigation', shortcut: 'Alt+←', icon: 'arrowLeft', keywords: ['back', 'verlauf', 'history'], available: (ctx) => ctx.canBack, run: (ctx) => ctx.app.back() }),
   cmd({ id: 'nav.forward', title: 'Vorwärts', group: 'Navigation', shortcut: 'Alt+→', icon: 'arrowRight', keywords: ['forward', 'vor', 'verlauf', 'history'], available: (ctx) => ctx.canForward, run: (ctx) => ctx.app.forward() }),
   cmd({ id: 'nav.nextTab', title: 'Nächster Tab', group: 'Navigation', shortcut: 'Ctrl+Tab', keywords: ['next', 'tab', 'wechseln'], available: (ctx) => ctx.tabCount > 1, run: (ctx) => ctx.app.cycleTab(1) }),

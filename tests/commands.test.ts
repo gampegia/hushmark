@@ -19,7 +19,8 @@ function fakeCtx(over: Partial<Ctx> = {}): Ctx {
     newTemplate: vi.fn(), renameNote: vi.fn(), deleteNote: vi.fn(), reveal: vi.fn(), createDumpList: vi.fn(), saveAll: vi.fn(),
     openSearch: vi.fn(), back: vi.fn(), forward: vi.fn(), cycleTab: vi.fn(), closeTab: vi.fn(), openCapture: vi.fn(),
     chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn(), toggleFavorite: vi.fn(), openRecent: vi.fn(),
-    toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), setTheme: vi.fn()
+    toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), setTheme: vi.fn(),
+    backlinks: vi.fn(async () => []), openBacklink: vi.fn()
   }
   return {
     tab: null, activeNote: null, tabCount: 0, canBack: false, canForward: false,
@@ -38,7 +39,7 @@ describe('command registry', () => {
     const g = COMMANDS.map((c) => GROUP_ORDER.indexOf(c.group))
     expect(g).toEqual([...g].sort((a, b) => a - b))
     expect(g).not.toContain(-1)
-    expect(COMMANDS).toHaveLength(46)
+    expect(COMMANDS).toHaveLength(47)
   })
 
   it('titles and shortcuts as in the spec', () => {
@@ -193,6 +194,40 @@ describe('command registry', () => {
     expect(ctx.app.newNoteFromTemplate).toHaveBeenCalledWith('Meeting')
     items[2].run()
     expect(ctx.app.newTemplate).toHaveBeenCalledOnce()
+  })
+
+  it('backlinks command: requires activeNote, lists backlinks with detail/keywords, opens same or new tab', async () => {
+    const cmd = commandById('nav.backlinks')
+    expect([cmd.title, cmd.group, cmd.icon, cmd.shortcut]).toEqual(['Rückverweise …', 'Navigation', 'link', undefined])
+    expect(cmd.available(fakeCtx())).toBe(false)
+    expect(cmd.available(fakeCtx({ tab, activeNote: null }))).toBe(false)
+    expect(cmd.pickMeta).toEqual({
+      placeholder: 'Rückverweise durchsuchen …',
+      empty: 'Keine Rückverweise',
+      error: 'Rückverweise konnten nicht geladen werden'
+    })
+
+    const ctx = fakeCtx({ tab, activeNote: 'Work/Ziel.md' })
+    ctx.app.backlinks = vi.fn(async () => [
+      { path: 'Work/Quelle.md', title: 'Quelle', snippet: 'Siehe Ziel hier.' },
+      { path: 'Root.md', title: 'Start', snippet: '' }
+    ])
+    expect(cmd.available(ctx)).toBe(true)
+    const items = await cmd.pick!(ctx)
+    expect(ctx.app.backlinks).toHaveBeenCalledWith('Work/Ziel.md')
+    expect(items).toHaveLength(2)
+    expect(items[0]).toMatchObject({
+      title: 'Quelle',
+      detail: 'Work · Siehe Ziel hier.',
+      keywords: ['Work', 'Siehe Ziel hier.'],
+      icon: 'file'
+    })
+    expect(items[1]).toMatchObject({ title: 'Start', detail: undefined, keywords: [], icon: 'file' })
+
+    items[0].run()
+    expect(ctx.app.openBacklink).toHaveBeenLastCalledWith('Work/Quelle.md', false)
+    items[0].run(true)
+    expect(ctx.app.openBacklink).toHaveBeenLastCalledWith('Work/Quelle.md', true)
   })
 
   it('editor command on a destroyed editor does nothing', () => {
