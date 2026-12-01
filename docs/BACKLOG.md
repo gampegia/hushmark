@@ -29,6 +29,7 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 | F3+ | F3 follow-ups (tasks 4 to 7): bare links, list continuation, `0.` / `)`, heading paste, lone `&nbsp;` | [#17](https://github.com/gampegia/hushmark/pull/17) |
 | F1/L2+ | F1 & L2 follow-ups: tab tooltip, O(N) link scanner + indented code, rename save gate, reload conflict toast + history snapshot | [#18](https://github.com/gampegia/hushmark/pull/18) |
 | DM | Dark mode (`System` / `Hell` / `Dunkel`, WCAG AA tokens, Quick Capture sync) | [#19](https://github.com/gampegia/hushmark/pull/19) |
+| BL | Backlinks ("Rückverweise": collapsible footer, incremental index, palette picker) | [#21](https://github.com/gampegia/hushmark/pull/21) |
 
 ## Later (agreed ideas)
 
@@ -72,7 +73,6 @@ Left on purpose (no character lost):
 
 - Markdown rendering left out of F3: mermaid diagrams, emoji shortcodes, rendered sub-/superscript, definition lists
 
-- Backlinks ("what links here")
 - Export to PDF/HTML
 - Dictation in quick capture
 - Semantic search ("what did I think about budget?")
