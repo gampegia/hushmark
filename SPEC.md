@@ -17,7 +17,7 @@ Goal: help you keep focus and stay organized without getting chaotic.
 | Taskbar | App icon **+ tray icon + global shortcut for quick capture** |
 | Storage | **One folder, freely chosen** (OneDrive allowed, no sync logic) |
 | Tables | **Display only**, no toolbar button |
-| Design | Light mode, modern, 1 accent color |
+| Design | Light and dark mode (System / Light / Dark), modern, 1 accent color |
 | Tech | **Electron + TypeScript** (instead of Tauri: Rust/MSVC were missing), editor: TipTap 3 with `@tiptap/markdown` |
 
 ---
@@ -251,11 +251,13 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 
 ## 5. Design
 
-- Background white, explorer `#F7F7F8`, text `#1F2328`
-- One accent color (calm blue `#3B6FE0`), highlight yellow `#FFF3A3`
-- Font: Inter, fallback Segoe UI; code: JetBrains Mono / Consolas
-- Text width max. 760 px, centered; corners 6–8 px; hardly any borders
-- All colors as CSS variables (dark mode easy to add later)
+- Theme modes: `system` (default, follows Windows), `light`, and `dark`. Switched via the command palette (`Design: System`, `Design: Hell`, `Design: Dunkel`) or the sidebar footer menu (`Darstellung`). Applied immediately via Electron `nativeTheme.themeSource` to the main window, Windows titlebar, native context menus, and Quick Capture window.
+- Light mode: background `#FFFFFF`, explorer `#F7F7F8`, text `#1F2328`, accent `#3B6FE0`, highlight yellow `#FFF3A3`.
+- Dark mode: background `#181A1F`, explorer `#13151A`, elevated surfaces `#20232A`, text `#E4E7ED`, accent `#7FAAFF` (solid buttons `#3563CC`), warm amber highlight `#483A14`. All foreground/background pairs meet WCAG 2.1 AA (>= 4.5:1).
+- Font: Inter / Segoe UI Variable; code: Cascadia Code / Consolas.
+- Text width max. 760 px, centered; corners 6–8 px; hardly any borders.
+- All colors are defined as CSS variables in `src/renderer/src/styles.css` (`:root` and `:root[data-theme='dark']`).
+- Storage: `UiState.theme` (default `'system'`) survives restarts and vault switches; switching themes never touches note files.
 
 ---
 

@@ -1,6 +1,28 @@
 // Brücke zwischen Oberfläche und Main-Prozess. Die Oberfläche hat KEINEN direkten Dateizugriff.
 import { contextBridge, ipcRenderer } from 'electron'
 import type { NotesApi, TabAppendResult } from '../shared/api'
+import type { ResolvedTheme } from '../shared/theme'
+
+// Apply resolved theme before first paint and keep it synced on live nativeTheme updates.
+let currentResolved: ResolvedTheme = 'light'
+let domListenerAdded = false
+const applyTheme = (resolved: ResolvedTheme): void => {
+  currentResolved = resolved
+  if (document.documentElement) {
+    document.documentElement.dataset.theme = resolved
+  } else if (!domListenerAdded) {
+    domListenerAdded = true
+    window.addEventListener(
+      'DOMContentLoaded',
+      () => {
+        document.documentElement.dataset.theme = currentResolved
+      },
+      { once: true }
+    )
+  }
+}
+applyTheme(ipcRenderer.sendSync('getResolvedTheme') as ResolvedTheme)
+ipcRenderer.on('theme-changed', (_e, resolved: ResolvedTheme) => applyTheme(resolved))
 
 const invoke =
   (channel: string) =>
@@ -36,6 +58,7 @@ const api: NotesApi = {
   setAutostart: invoke('setAutostart') as NotesApi['setAutostart'],
   loadState: invoke('loadState') as NotesApi['loadState'],
   saveState: invoke('saveState') as NotesApi['saveState'],
+  setTheme: invoke('setTheme') as NotesApi['setTheme'],
   flushDone: () => ipcRenderer.send('flushDone'),
   onTreeChanged: (cb) => void ipcRenderer.on('tree-changed', () => cb()),
   onExternalChange: (cb) => void ipcRenderer.on('external-change', (_e, p: string) => cb(p)),

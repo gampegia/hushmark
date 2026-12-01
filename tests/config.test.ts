@@ -81,17 +81,36 @@ describe('ConfigStore', () => {
     expect(a.favorites).toEqual([])
   })
 
-  it('uiForNewVault keeps recent, recentNotes and favorites, resets the rest', () => {
+  it('uiForNewVault keeps recent, recentNotes, favorites, focus and theme, resets the rest', () => {
     const ui = {
       tabs: ['a.md'], active: 'a.md', expanded: ['P'], sidebarWidth: 300, recent: ['nav.open'],
       recentNotes: [{ id: 'A', path: 'a.md' }], favorites: [{ id: 'B', path: 'b.md' }],
-      focusMode: true, focusDim: false
+      focusMode: true, focusDim: false, theme: 'dark' as const
     }
     expect(uiForNewVault(ui)).toEqual({
       ...DEFAULT_UI, recent: ['nav.open'], recentNotes: [{ id: 'A', path: 'a.md' }], favorites: [{ id: 'B', path: 'b.md' }],
-      focusMode: true, focusDim: false
+      focusMode: true, focusDim: false, theme: 'dark'
     })
     expect(uiForNewVault({ tabs: [], active: null, expanded: [], sidebarWidth: 260 })).toEqual(DEFAULT_UI)
+    expect(
+      uiForNewVault({ tabs: [], active: null, expanded: [], sidebarWidth: 260, theme: 'broken' as unknown as 'dark' }).theme
+    ).toBe('system')
+  })
+
+  it('ui theme defaults to system, preserves valid values and normalizes malformed values', () => {
+    expect(new ConfigStore(join(dir, 'new'), 'D:/v').data.ui.theme).toBe('system')
+
+    writeConfig('dark', { ui: { theme: 'dark' } })
+    expect(new ConfigStore(join(dir, 'dark'), 'D:/v').data.ui.theme).toBe('dark')
+
+    writeConfig('light', { ui: { theme: 'light' } })
+    expect(new ConfigStore(join(dir, 'light'), 'D:/v').data.ui.theme).toBe('light')
+
+    writeConfig('bad', { ui: { theme: 'midnight' } })
+    expect(new ConfigStore(join(dir, 'bad'), 'D:/v').data.ui.theme).toBe('system')
+
+    writeConfig('num', { ui: { theme: 42 } })
+    expect(new ConfigStore(join(dir, 'num'), 'D:/v').data.ui.theme).toBe('system')
   })
 
   it('ui focusMode defaults to false, focusDim defaults to true, and malformed values normalize', () => {

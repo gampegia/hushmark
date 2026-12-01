@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { NoteRef, UiState } from '../shared/api'
+import { DEFAULT_THEME, normalizeTheme } from '../shared/theme'
 import { atomicWrite } from './atomic'
 
 export interface Bounds {
@@ -42,7 +43,8 @@ export const DEFAULT_UI: UiState = {
   recentNotes: [],
   favorites: [],
   focusMode: false,
-  focusDim: true
+  focusDim: true,
+  theme: DEFAULT_THEME
 }
 
 /** Only well-formed refs survive (non-empty string id, string path); first occurrence of an id wins. */
@@ -60,7 +62,7 @@ export function noteRefs(raw: unknown): NoteRef[] {
   return out
 }
 
-/** UI state after switching the notes folder: defaults, but the global lists and focus preferences stay. */
+/** UI state after switching the notes folder: defaults, but global lists, focus and theme preferences stay. */
 export function uiForNewVault(ui: UiState): UiState {
   return {
     ...DEFAULT_UI,
@@ -68,7 +70,8 @@ export function uiForNewVault(ui: UiState): UiState {
     recentNotes: ui.recentNotes ?? [],
     favorites: ui.favorites ?? [],
     focusMode: ui.focusMode === true,
-    focusDim: ui.focusDim !== false
+    focusDim: ui.focusDim !== false,
+    theme: normalizeTheme(ui.theme)
   }
 }
 
@@ -122,7 +125,8 @@ export class ConfigStore {
         recentNotes: noteRefs(loaded.ui?.recentNotes),
         favorites: noteRefs(loaded.ui?.favorites),
         focusMode: loaded.ui?.focusMode === true,
-        focusDim: loaded.ui?.focusDim !== false
+        focusDim: loaded.ui?.focusDim !== false,
+        theme: normalizeTheme(loaded.ui?.theme)
       },
       capture: normalizeCapture(loaded.capture)
     }

@@ -9,6 +9,7 @@ import type { Tab } from '../src/renderer/src/tabs'
 vi.hoisted(() => Object.defineProperty(document, 'compatMode', { value: 'CSS1Compat', configurable: true }))
 ;(window as any).api = {}
 const { COMMANDS, GROUP_ORDER, SLASH_IDS, commandById, commandTitle, tooltip } = await import('../src/renderer/src/commands')
+const { matchCommands } = await import('../src/renderer/src/command-match')
 const { mountEditor: mount } = await import('./helpers/round-trip')
 type Ctx = import('../src/renderer/src/commands').CommandContext
 
@@ -18,11 +19,11 @@ function fakeCtx(over: Partial<Ctx> = {}): Ctx {
     newTemplate: vi.fn(), renameNote: vi.fn(), deleteNote: vi.fn(), reveal: vi.fn(), createDumpList: vi.fn(), saveAll: vi.fn(),
     openSearch: vi.fn(), back: vi.fn(), forward: vi.fn(), cycleTab: vi.fn(), closeTab: vi.fn(), openCapture: vi.fn(),
     chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn(), toggleFavorite: vi.fn(), openRecent: vi.fn(),
-    toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn()
+    toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), setTheme: vi.fn()
   }
   return {
     tab: null, activeNote: null, tabCount: 0, canBack: false, canForward: false,
-    autostart: false, favorite: false, focusMode: false, focusDim: true, app, ...over
+    autostart: false, favorite: false, focusMode: false, focusDim: true, theme: 'system', app, ...over
   }
 }
 
@@ -37,7 +38,7 @@ describe('command registry', () => {
     const g = COMMANDS.map((c) => GROUP_ORDER.indexOf(c.group))
     expect(g).toEqual([...g].sort((a, b) => a - b))
     expect(g).not.toContain(-1)
-    expect(COMMANDS).toHaveLength(43)
+    expect(COMMANDS).toHaveLength(46)
   })
 
   it('titles and shortcuts as in the spec', () => {
@@ -126,6 +127,46 @@ describe('command registry', () => {
     expect(commandTitle(dim, noDim)).toBe('Absatz-Fokus: aus')
     dim.run(on)
     expect(on.app.toggleFocusDim).toHaveBeenCalledOnce()
+  })
+
+  it('theme commands: always available, mark active mode, call setTheme', () => {
+    const sys = commandById('app.themeSystem')
+    const light = commandById('app.themeLight')
+    const dark = commandById('app.themeDark')
+    const ctxSys = fakeCtx({ theme: 'system' })
+    const ctxDark = fakeCtx({ theme: 'dark' })
+    const ctxLight = fakeCtx({ theme: 'light' })
+
+    expect([sys.group, sys.shortcut, sys.icon]).toEqual(['App', undefined, 'monitor'])
+    expect([light.group, light.shortcut, light.icon]).toEqual(['App', undefined, 'sun'])
+    expect([dark.group, dark.shortcut, dark.icon]).toEqual(['App', undefined, 'moon'])
+
+    for (const c of [sys, light, dark]) expect(c.available(ctxSys)).toBe(true)
+
+    expect(commandTitle(sys, ctxSys)).toBe('Design: System (aktiv)')
+    expect(commandTitle(light, ctxSys)).toBe('Design: Hell')
+    expect(commandTitle(dark, ctxSys)).toBe('Design: Dunkel')
+
+    expect(commandTitle(sys, ctxDark)).toBe('Design: System')
+    expect(commandTitle(dark, ctxDark)).toBe('Design: Dunkel (aktiv)')
+    expect(commandTitle(light, ctxLight)).toBe('Design: Hell (aktiv)')
+
+    sys.run(ctxDark)
+    expect(ctxDark.app.setTheme).toHaveBeenCalledWith('system')
+    light.run(ctxDark)
+    expect(ctxDark.app.setTheme).toHaveBeenCalledWith('light')
+    dark.run(ctxSys)
+    expect(ctxSys.app.setTheme).toHaveBeenCalledWith('dark')
+
+    const items = COMMANDS.filter((c) => c.available(ctxSys)).map((c) => ({
+      id: c.id,
+      title: commandTitle(c, ctxSys),
+      keywords: c.keywords
+    }))
+    expect(matchCommands(items, 'dark', [])[0]?.id).toBe('app.themeDark')
+    expect(matchCommands(items, 'dunkel', [])[0]?.id).toBe('app.themeDark')
+    expect(matchCommands(items, 'light', [])[0]?.id).toBe('app.themeLight')
+    expect(matchCommands(items, 'hell', [])[0]?.id).toBe('app.themeLight')
   })
 
   it('run calls the app action', () => {

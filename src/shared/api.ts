@@ -2,6 +2,9 @@
 // Alle Pfade sind RELATIV zum Notizordner und nutzen "/" als Trenner.
 import type { DumpKind } from './dump'
 import type { LinkChange } from './link-rewrite'
+import type { ThemeMode } from './theme'
+
+export type { ThemeMode } from './theme'
 
 export interface TreeNode {
   type: 'folder' | 'note'
@@ -116,6 +119,8 @@ export interface UiState {
   focusMode?: boolean
   /** Paragraph dimming while focus mode is on (default true) */
   focusDim?: boolean
+  /** Color theme preference (default 'system') */
+  theme?: ThemeMode
 }
 
 export interface LinkUpdateResult {
@@ -160,6 +165,8 @@ export interface NotesApi {
   setAutostart(on: boolean): Promise<void>
   loadState(): Promise<UiState>
   saveState(state: UiState): Promise<void>
+  /** Immediately persists and applies nativeTheme.themeSource; returns the normalized mode */
+  setTheme(mode: ThemeMode): Promise<ThemeMode>
   flushDone(): void
   onTreeChanged(cb: () => void): void
   onExternalChange(cb: (path: string) => void): void

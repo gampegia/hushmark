@@ -5,6 +5,7 @@ import type { ChainedCommands, Editor, JSONContent } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import { NodeSelection, TextSelection, type Selection, type Transaction } from '@tiptap/pm/state'
 import type { Node as PMNode } from '@tiptap/pm/model'
+import type { ThemeMode } from '../../shared/theme'
 import type { Matchable } from './command-match'
 import { dirOf, insertImageFiles, rangeReads } from './editor/note-editor'
 import { blockInsertAllowed } from './editor/slash'
@@ -43,6 +44,7 @@ export interface AppActions extends EditorHost {
   openRecent(): void
   toggleFocusMode(): void
   toggleFocusDim(): void
+  setTheme(mode: ThemeMode): void
 }
 
 export interface CommandContext {
@@ -61,6 +63,8 @@ export interface CommandContext {
   focusMode: boolean
   /** paragraph dimming enabled while focus mode is on */
   focusDim: boolean
+  /** active theme preference */
+  theme: ThemeMode
   app: AppActions
 }
 
@@ -277,6 +281,24 @@ export const COMMANDS: readonly Command[] = [
     keywords: ['absatz', 'dim', 'dimmen', 'paragraph', 'fokus', 'focus', 'hervorheben'],
     available: (ctx) => ctx.focusMode,
     run: (ctx) => ctx.app.toggleFocusDim()
+  }),
+  cmd({
+    id: 'app.themeSystem', group: 'App', icon: 'monitor',
+    title: (ctx) => (ctx.theme === 'system' ? 'Design: System (aktiv)' : 'Design: System'),
+    keywords: ['theme', 'design', 'darstellung', 'system', 'auto', 'modus', 'farbe'],
+    run: (ctx) => ctx.app.setTheme('system')
+  }),
+  cmd({
+    id: 'app.themeLight', group: 'App', icon: 'sun',
+    title: (ctx) => (ctx.theme === 'light' ? 'Design: Hell (aktiv)' : 'Design: Hell'),
+    keywords: ['theme', 'design', 'darstellung', 'light', 'hell', 'tag', 'day', 'modus', 'farbe'],
+    run: (ctx) => ctx.app.setTheme('light')
+  }),
+  cmd({
+    id: 'app.themeDark', group: 'App', icon: 'moon',
+    title: (ctx) => (ctx.theme === 'dark' ? 'Design: Dunkel (aktiv)' : 'Design: Dunkel'),
+    keywords: ['theme', 'design', 'darstellung', 'dark', 'dunkel', 'nacht', 'night', 'modus', 'farbe'],
+    run: (ctx) => ctx.app.setTheme('dark')
   }),
   cmd({ id: 'app.capture', title: 'Schnell erfassen', group: 'App', shortcut: 'Ctrl+Alt+N', keywords: ['capture', 'dump', 'inbox', 'quick'], run: (ctx) => ctx.app.openCapture() }),
   cmd({ id: 'app.revealVault', title: 'Notizordner im Explorer öffnen', group: 'App', icon: 'folder', keywords: ['vault', 'ordner', 'explorer'], run: (ctx) => ctx.app.reveal('') }),

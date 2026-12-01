@@ -921,6 +921,85 @@ await win.keyboard.press('Control+Shift+D')
 await win.waitForSelector('#app:not(.focus-mode)')
 check(await win.locator('#sidebar').isVisible(), 'Ribbon-Button und Ctrl+Shift+D schalten Fokus-Modus um')
 
+// ---------- 9f. Dunkelmodus ----------
+check(readConfig().ui?.theme === 'system', `Standard-Design in der Konfiguration ist system (${readConfig().ui?.theme})`)
+
+await createNote(win, 'Dunkelmodus')
+const darkNoteMd = [
+  '## Überblick',
+  '',
+  'Ein **wichtiger** Satz mit ==Markierung== und Formel $E = mc^2$.',
+  '',
+  '> [!NOTE] Hinweis',
+  '> Ruhige Kontraste im Dunkelmodus.',
+  '',
+  '```python',
+  'def hallo(name: str) -> str:',
+  '    return f"Hallo {name}"',
+  '```'
+].join('\n')
+await win.evaluate((text) => {
+  const dt = new DataTransfer()
+  dt.setData('text/plain', text)
+  const target = document.querySelector('.note-view.active .tiptap')
+  target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+}, darkNoteMd)
+await waitForFile(() => findMd('Dunkelmodus.md'), (t) => t.includes('def hallo'))
+const darkFile = findMd('Dunkelmodus.md')
+const darkBefore = readFileSync(darkFile, 'utf8')
+const darkMtime = statSync(darkFile).mtimeMs
+
+await openPalette(win, 'Design: Dunkel')
+await win.waitForSelector('.palette-row.focus')
+check(
+  (await win.locator('.palette-row.focus .palette-title').innerText()).trim() === 'Design: Dunkel',
+  'Palette: „Design: Dunkel“ fokussiert'
+)
+await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
+await win.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(24, 26, 31)')
+await waitFor(() => readConfig().ui?.theme === 'dark')
+const darkBg = await win.evaluate(() => getComputedStyle(document.body).backgroundColor)
+check(darkBg === 'rgb(24, 26, 31)' && readConfig().ui?.theme === 'dark', `Dunkelmodus aktiv (${darkBg}) und ui.theme=dark gespeichert`)
+await win.screenshot({ path: join(shots, '12-dark.png') })
+
+await sleep(900) // negative check: switching themes never modifies or saves note files
+check(
+  readFileSync(darkFile, 'utf8') === darkBefore && statSync(darkFile).mtimeMs === darkMtime,
+  'Dunkelmodus lässt Datei und Änderungszeit unverändert'
+)
+
+// Erfassen-Fenster folgt dem Dunkelmodus sofort
+await trigger(app)
+await cap.waitForFunction(() => document.activeElement?.id === 'capture-input')
+await cap.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(24, 26, 31)')
+const capDarkBg = await cap.evaluate(() => getComputedStyle(document.body).backgroundColor)
+check(capDarkBg === 'rgb(24, 26, 31)', `Erfassen-Fenster übernimmt Dunkelmodus (${capDarkBg})`)
+await cap.screenshot({ path: join(shots, '12b-dark-capture.png') })
+await cap.keyboard.press('Escape')
+await waitFor(async () => (await isVisible(app, 'capture.html')) === false)
+
+// Wechsel zurück auf Hell über die Palette
+await openPalette(win, 'Design: Hell')
+await win.waitForSelector('.palette-row.focus')
+await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
+await win.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(255, 255, 255)')
+await waitFor(() => readConfig().ui?.theme === 'light')
+const lightBg = await win.evaluate(() => getComputedStyle(document.body).backgroundColor)
+check(lightBg === 'rgb(255, 255, 255)' && readConfig().ui?.theme === 'light', `Wechsel auf Hell stellt ${lightBg} und ui.theme=light her`)
+
+// Footer-Menü zeigt aktiven Eintrag und stellt System wieder her
+await win.click('#vault-btn')
+await win.waitForSelector('.menu-item:has-text("System")')
+check(
+  (await win.locator('.menu-item:has-text("Hell") .menu-hint').innerText()).trim() === 'aktiv',
+  'Footer-Menü markiert das aktive Design (Hell)'
+)
+await win.click('.menu-item:has-text("System")')
+await waitFor(() => readConfig().ui?.theme === 'system')
+check(readConfig().ui?.theme === 'system', 'Footer-Menü stellt Design: System wieder her')
+
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
 await win.click('.menu-item:has-text("Löschen")')
