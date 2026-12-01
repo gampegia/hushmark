@@ -51,7 +51,7 @@ Markdown rendering:
 - Footnotes (`[^a]`) show a number. The numbers are display only, the file keeps your labels.
 - Raw HTML in a note is shown as text and saved unchanged. It is never rendered.
 
-Links are standard relative Markdown links (`[Todo](../Work/Todo.md)`). They are updated automatically when notes or folders are renamed or moved. Broken links are shown dashed.
+Links are standard relative Markdown links (`[Todo](../Work/Todo.md)`). They are updated automatically when notes or folders are renamed or moved. Broken links are shown dashed. Notes with incoming links show a quiet collapsible "Verlinkt von …" footer below the text (hidden when empty and in focus mode); `Ctrl+Shift+P` → "Rückverweise …" also lists them from anywhere.
 
 - Dump lists: a note with `dump: true` in its frontmatter is a dump list. One note with `dump: global` is the general list, shown as `Allgemein`. `Ctrl+Alt+N` opens a small capture window: type a thought, press `Enter`, and it is added as `- [ ] <text>` to the chosen list. `Tab` / `Shift+Tab` (or the down / up arrow) switch the list, `Esc` closes without saving. The main window does not open. If no general list exists, the first capture creates `Inbox/Allgemein.md`. To make a project list, right-click a folder → "Dump-Liste hier anlegen". Checking an entry in a dump list moves it to the `## Erledigt` section at the bottom (one undo step); unchecking it there moves it back. If you click away from the capture window, your text and list choice are kept as a draft.
 - Tray menu: Öffnen, Schnell erfassen (Ctrl+Alt+N), Neue Notiz in Inbox, Notizordner im Explorer öffnen, Mit Windows starten, Beenden.
@@ -94,6 +94,9 @@ npm run dist                            # build the installer into dist\
 | `integrations/claude/` | Claude Code skill with the vault conventions |
 | `src/main/index.ts` | Window, tray, shortcuts, shutdown handling, IPC |
 | `src/shared/links.ts`, `src/shared/link-rewrite.ts` | Link resolving and rewriting, no Electron, fully tested |
+| `src/shared/backlinks.ts` | Backlink extraction, snippet cleaning, and reverse index building, no Electron, fully tested |
+| `src/main/backlink-index.ts` | Lazy incremental backlink index over the vault |
+| `src/renderer/src/backlinks-view.ts` | Quiet collapsible backlinks footer below the editor |
 | `src/renderer/src/link-picker.ts` | Link picker (`Ctrl+K`, `[[`, link button) |
 | `src/renderer/src/note-memory.ts` | Recent notes and favorites: lists, recording, id resolving. No DOM |
 | `src/renderer/src/favorites-panel.ts` | Sidebar favorites block |

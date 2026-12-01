@@ -20,8 +20,9 @@ interface Row {
   keywords: readonly string[]
   icon?: IconName
   group: string
+  detail?: string
   shortcut?: string
-  run(): void
+  run(newTab?: boolean): void
 }
 
 // Ctrl + these keys keep their default in the input (select all, clipboard, undo, word-wise moves)
@@ -72,13 +73,16 @@ export function openPalette(opts: PaletteOptions): void {
   let focus = 0
   let loading = false
   let closed = false
+  let inPick = false
+  let emptyMessage = 'Kein Befehl gefunden'
 
   const render = () => {
     shown = matchCommands(items, input.value, itemRecent)
     focus = Math.max(0, Math.min(focus, shown.length - 1))
     results.innerHTML = ''
     if (!shown.length) {
-      results.append(el('div', 'search-empty', 'Kein Befehl gefunden'))
+      const msg = inPick ? (items.length === 0 ? emptyMessage : 'Nichts gefunden') : 'Kein Befehl gefunden'
+      results.append(el('div', 'search-empty', escapeHtml(msg)))
       return
     }
     shown.forEach((r, i) => {
@@ -88,12 +92,13 @@ export function openPalette(opts: PaletteOptions): void {
       row.innerHTML =
         `<span class="palette-ico">${r.icon ? icon(r.icon, 16) : ''}</span>` +
         `<span class="palette-title">${escapeHtml(r.title)}</span>` +
+        (r.detail ? `<span class="palette-detail">${escapeHtml(r.detail)}</span>` : '') +
         `<span class="palette-group">${escapeHtml(r.group)}</span>` +
         `<span class="palette-keys">${keys}</span>`
       row.addEventListener('mousedown', (e) => e.preventDefault())
-      row.addEventListener('click', () => {
+      row.addEventListener('click', (e) => {
         focus = i
-        activate()
+        activate(e.ctrlKey || e.metaKey)
       })
       results.append(row)
     })
@@ -131,35 +136,42 @@ export function openPalette(opts: PaletteOptions): void {
   // Second step: the same box lists the pick items; running one records the parent id
   const showPick = async (c: Command) => {
     loading = true
+    const meta = c.pickMeta ?? {
+      placeholder: 'Vorlage wählen …',
+      empty: 'Nichts gefunden',
+      error: 'Vorlagen konnten nicht geladen werden'
+    }
     let picks: PickItem[]
     try {
       picks = await c.pick!(ctx)
     } catch {
       if (closed) return
-      toast('Vorlagen konnten nicht geladen werden', 'error')
+      toast(meta.error, 'error')
       close()
       return
     }
     if (closed) return
     loading = false
+    inPick = true
+    emptyMessage = meta.empty
     items = picks.map((p) => ({
-      id: p.id, title: p.title, keywords: p.keywords, icon: p.icon, group: '',
-      run: () => {
+      id: p.id, title: p.title, keywords: p.keywords, icon: p.icon, group: '', detail: p.detail,
+      run: (newTab) => {
         close()
         onRun(c.id)
-        p.run()
+        p.run(newTab)
       }
     }))
     itemRecent = []
     input.value = ''
-    input.placeholder = 'Vorlage wählen …'
+    input.placeholder = meta.placeholder
     focus = 0
     render()
   }
 
-  const activate = () => {
+  const activate = (newTab = false) => {
     if (loading) return
-    shown[focus]?.run()
+    shown[focus]?.run(newTab)
   }
 
   // Capture phase like link-picker.ts: no other handler sees keys while the palette is open
@@ -187,7 +199,10 @@ export function openPalette(opts: PaletteOptions): void {
       render()
     } else if (e.key === 'Enter' && !mod) {
       stop()
-      activate()
+      activate(false)
+    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+      stop()
+      activate(true)
     } else if (e.ctrlKey && e.altKey && e.key.length === 1) {
       // AltGr arrives as Ctrl+Alt and types @ { } [ ] \ | ~ € on German keyboards: keep the character
       e.stopPropagation()

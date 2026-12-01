@@ -21,6 +21,7 @@ import { extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { INBOX_DIR, type NoteRef, type SaveRequest, type UiState } from '../shared/api'
 import { normalizeTheme, windowBackground, type ResolvedTheme } from '../shared/theme'
+import { BacklinkIndex } from './backlink-index'
 import { CaptureService } from './capture-service'
 import { createCaptureWindow, type CaptureWindow } from './capture-window'
 import { ConfigStore, uiForNewVault } from './config'
@@ -45,6 +46,7 @@ let tray: Tray | null = null
 let config: ConfigStore
 let vault: Vault
 let dumpIndex: DumpIndex
+let backlinkIndex: BacklinkIndex
 let capture: CaptureWindow | null = null
 let stopWatch: (() => void) | null = null
 let quitting = false
@@ -61,11 +63,17 @@ function openVault(path: string): void {
   vault = new Vault(path, (abs) => shell.trashItem(abs))
   dumpIndex = new DumpIndex(vault)
   dumpIndex.rescan()
+  backlinkIndex = new BacklinkIndex(vault)
   stopWatch = watchVault(vault.root, (paths) => {
     try {
       dumpIndex.update(paths)
     } catch (err) {
       console.warn('Dump-Listen nicht aktualisiert:', err)
+    }
+    try {
+      backlinkIndex.update(paths)
+    } catch (err) {
+      console.warn('Rückverweise nicht aktualisiert:', err)
     }
     win?.webContents.send('tree-changed')
     for (const p of paths) {
@@ -220,6 +228,7 @@ function showWindow(): void {
 
 function quickNote(): void {
   const note = vault.createNote(INBOX_DIR)
+  backlinkIndex.update([note.path])
   showWindow()
   win?.webContents.send('open-note', note)
 }
@@ -298,33 +307,62 @@ function registerIpc(): void {
   })
   h('listTree', () => vault.listTree())
   h('readNote', (p: string) => vault.readNote(p))
-  h('saveNote', (req: SaveRequest) => vault.saveNote(req))
+  h('saveNote', (req: SaveRequest) => {
+    const r = vault.saveNote(req)
+    backlinkIndex.update([req.path, r.path])
+    return r
+  })
   ipcMain.on('saveNoteSync', (e, req: SaveRequest) => {
     try {
-      e.returnValue = vault.saveNote(req)
+      const r = vault.saveNote(req)
+      backlinkIndex.update([req.path, r.path])
+      e.returnValue = r
     } catch {
       e.returnValue = null
     }
   })
-  h('setTitle', (p: string, t: string, prev?: string) => vault.setTitle(p, t, prev))
-  h('createNote', (folder: string, tpl?: string) => vault.createNote(folder, tpl))
+  h('setTitle', (p: string, t: string, prev?: string) => {
+    const r = vault.setTitle(p, t, prev)
+    backlinkIndex.update([p, r.path, ...r.rewritten])
+    return r
+  })
+  h('createNote', (folder: string, tpl?: string) => {
+    const r = vault.createNote(folder, tpl)
+    backlinkIndex.update([r.path])
+    return r
+  })
   h('createFolder', (parent: string, name: string) => vault.createFolder(parent, name))
   h('createDumpList', (f: string) => {
     if (typeof f !== 'string' || f === '') throw new Error('Kein Ordner angegeben')
     const r = vault.findOrCreateDumpList(f)
     // Do not wait for fs.watch: the capture window must offer the new list at once.
-    if (r.created) dumpIndex.update([r.path])
+    if (r.created) {
+      dumpIndex.update([r.path])
+      backlinkIndex.update([r.path])
+    }
     return r
   })
   h('openCapture', () => capture?.open())
-  h('renameFolder', (p: string, name: string) => vault.renameFolder(p, name))
-  h('move', (p: string, target: string) => vault.move(p, target))
-  h('trash', (p: string) => vault.trash(p))
+  h('renameFolder', (p: string, name: string) => {
+    const r = vault.renameFolder(p, name)
+    backlinkIndex.update([p, r.path, ...r.rewritten])
+    return r
+  })
+  h('move', (p: string, target: string) => {
+    const r = vault.move(p, target)
+    backlinkIndex.update([p, r.path, ...r.rewritten])
+    return r
+  })
+  h('trash', async (p: string) => {
+    await vault.trash(p)
+    backlinkIndex.update([p])
+  })
   h('countNotes', (p: string) => vault.countNotes(p))
   h('saveImage', (p: string, bytes: Uint8Array, name: string) => vault.saveImage(p, bytes, name))
   h('listTemplates', () => vault.listTemplates())
   h('createTemplate', (name: string) => vault.createTemplate(name))
   h('search', (q: string) => vault.search(q))
+  h('backlinks', (p: string) => backlinkIndex.forTarget(p))
   h('findById', (id: string) => vault.findById(id))
   h('resolveNotes', (refs: NoteRef[]) => vault.resolveNotes(refs))
   h('noteId', (p: string) => vault.noteId(p))

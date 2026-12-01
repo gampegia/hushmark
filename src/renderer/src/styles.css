@@ -564,6 +564,7 @@ kbd {
 .palette-ico { width: 16px; flex: none; display: inline-flex; color: var(--text-faint); }
 .palette-row.focus .palette-ico { color: var(--text-muted); }
 .palette-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.palette-detail { flex: 1; min-width: 0; color: var(--text-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .palette-group { color: var(--text-muted); font-size: 12px; flex: none; }
 .palette-keys { margin-left: auto; flex: none; display: inline-flex; gap: 4px; }
 .palette-keys kbd { margin-right: 0; }
@@ -628,11 +629,121 @@ kbd {
 }
 .lp-web:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 
+/* ========== Rückverweise (Footer) ========== */
+.note-backlinks {
+  margin-top: 48px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.note-backlinks[hidden],
+.bl-list[hidden] {
+  display: none;
+}
+.bl-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 4px;
+  margin-left: -4px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.bl-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.bl-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.bl-chev {
+  display: inline-flex;
+  color: var(--text-faint);
+  transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1), color 120ms ease;
+}
+.bl-toggle:hover .bl-chev,
+.bl-toggle:focus-visible .bl-chev {
+  color: var(--text-muted);
+}
+.bl-toggle[aria-expanded='true'] .bl-chev {
+  transform: rotate(90deg);
+}
+.bl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+}
+.bl-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: calc(100% + 20px);
+  margin-left: -10px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.bl-row:hover {
+  background: var(--bg-hover);
+}
+.bl-row:active {
+  background: var(--bg-active);
+}
+.bl-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.bl-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.bl-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bl-path {
+  flex-shrink: 0;
+  max-width: 45%;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bl-snippet {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ========== Fokus-Modus (L1) ========== */
 #app.focus-mode #sidebar,
 #app.focus-mode #resizer,
 #app.focus-mode #tabbar,
-#app.focus-mode #ribbon {
+#app.focus-mode #ribbon,
+#app.focus-mode .note-backlinks {
   display: none;
 }
 #app.focus-mode .empty-state { inset: 0; }
@@ -687,6 +798,9 @@ kbd {
   .rb,
   .focus-toggle,
   .focus-exit,
+  .bl-toggle,
+  .bl-chev,
+  .bl-row,
   :where(.note-title, .note-meta, .tiptap > :not(ul):not(ol):not(.ProseMirror-gapcursor), .tiptap > :is(ul, ol) > li),
   .tiptap .math-block {
     transition: none;

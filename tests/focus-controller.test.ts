@@ -123,4 +123,14 @@ describe('FocusController', () => {
     expect(focusEditor).toHaveBeenCalledOnce()
     expect(document.activeElement).toBe(editorEl)
   })
+
+  it('moves focus to the active editor when entering focus mode from .note-backlinks', () => {
+    const bl = noteView.appendChild(Object.assign(document.createElement('section'), { className: 'note-backlinks' }))
+    const blBtn = bl.appendChild(document.createElement('button'))
+    blBtn.focus()
+    ctrl.toggleMode()
+    expect(ctrl.mode).toBe(true)
+    expect(focusEditor).toHaveBeenCalledOnce()
+    expect(document.activeElement).toBe(editorEl)
+  })
 })

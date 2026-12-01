@@ -30,7 +30,8 @@ export class FocusController {
 
   toggleMode(): void {
     const active = document.activeElement
-    const insideNote = active instanceof Element && !!active.closest('.note-view.active')
+    const insideNote =
+      active instanceof Element && !!active.closest('.note-view.active') && !active.closest('.note-backlinks')
     this.host.closePopups()
     this.mode = !this.mode
     this.apply()

@@ -4,6 +4,7 @@ import {
   closeSync,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -666,6 +667,36 @@ export class Vault {
       out.push({ id: ref.id, path })
     }
     return out
+  }
+
+  /** Raw UTF-8 text of a visible, non-symlink `.md` note, or null. Never touches `known`. */
+  readNoteRaw(rel: string): string | null {
+    let file: string
+    try {
+      file = this.abs(rel)
+    } catch {
+      return null
+    }
+    const normRel = this.rel(file)
+    if (!normRel || !isMd(normRel)) return null
+    const segments = normRel.split('/')
+    if (segments.some((s) => s.startsWith('.') || s.toLowerCase() === ASSET_DIR)) return null
+    let cur = this.root
+    for (let i = 0; i < segments.length; i++) {
+      cur = join(cur, segments[i])
+      try {
+        const st = lstatSync(cur)
+        if (st.isSymbolicLink()) return null
+        if (i < segments.length - 1 ? !st.isDirectory() : !st.isFile()) return null
+      } catch {
+        return null
+      }
+    }
+    try {
+      return readFileSync(file, 'utf8')
+    } catch {
+      return null
+    }
   }
 
   /** Id from one note's head; null when none, missing, hidden or outside the folder. */
