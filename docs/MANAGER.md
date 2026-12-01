@@ -49,8 +49,9 @@ and `docs/BACKLOG.md`, then continues. Nothing else from older sessions is neede
 
 ## Open items
 
-- State on 2026-12-01: F1 to F3, all F3 follow-ups (PR #10, PR #17), F1 & L2 follow-ups (PR #18), `fix/e2e-flakes` (PR #14), L1 to L5 (PR #15), and Dark mode (PR #19, main 0b79722) merged.
-- Next: Backlinks (`feature/backlinks`, builder-checked) and Export to PDF/HTML (`feature/export`, builder-checked).
+- State on 2026-12-01: F1 to F3, all F3 follow-ups (PR #10, PR #17), F1 & L2 follow-ups (PR #18), `fix/e2e-flakes` (PR #14), L1 to L5 (PR #15), Dark mode (PR #19), and Backlinks (PR #21, main 7a85311) merged.
+- Next: Export to PDF/HTML (`feature/export`, builder-checked), then further backlog items from "Ideas (not yet agreed)".
+- Automatic session hygiene (standing user directive, 2026-12-01): keep finished idle subagents cleaned up (`manage_subagents`), and when the manager session's context grows long or gets compacted, automatically write a fresh handover file under `.superpowers/`, spawn a new Manager conversation via the `conversations` skill (`ConversationService/CreateConversation` with `projectId`), and archive the old session (`ConversationService/UpdateConversation` with `archived: true`).
 - Usage rules: sonnet for UI/CSS/docs/e2e tasks and their reviews, opus only for parser/serializer work and final reviews, one fix round per task. Review worker PRs with a fresh subagent (diff only), not in the manager context. Hand the manager over to a fresh session at >= 50 % context.
 
 - User check after F3: copy a real ChatGPT and a real Claude answer (formula plus code block) with Ctrl+C and with the copy button, paste into Hushmark, save, reopen. The paste fixtures were built from memory.
