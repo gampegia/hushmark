@@ -85,6 +85,8 @@ export class Tabs {
   slashHooks: SlashHooks | null = null
   /** True while focus mode paragraph dimming is active (set by main.ts) */
   isFocusDim: () => boolean = () => false
+  /** True while focus mode typewriter scrolling is active (set by main.ts) */
+  isFocusTypewriter: () => boolean = () => false
   /** Link-Anbindung für neue Editoren (setzt main.ts mit dem LinkController) */
   linkHost: ((getPath: () => string) => EditorLinkHost) | null = null
   /** Umbenennen/Verschieben/Löschen laufen nacheinander, nie gleichzeitig (siehe exclusive) */
@@ -172,7 +174,8 @@ export class Tabs {
       links: this.linkHost?.(() => tab.path),
       isDumpList: () => tab.dump !== null,
       slash: this.slashHooks ?? undefined,
-      isFocusDim: () => this.isFocusDim()
+      isFocusDim: () => this.isFocusDim(),
+      isFocusTypewriter: () => this.isFocusTypewriter()
     })
     tab.editor.on('transaction', () => {
       if (tab === this.active) this.onEditorTransaction()

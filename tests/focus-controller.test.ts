@@ -32,23 +32,29 @@ beforeEach(() => {
 })
 
 describe('FocusController', () => {
-  it('starts off with dimming enabled for when focus mode turns on', () => {
+  it('starts off with dimming enabled and typewriter disabled for when focus mode turns on', () => {
     expect(ctrl.mode).toBe(false)
     expect(ctrl.dim).toBe(true)
     expect(ctrl.dimming).toBe(false)
+    expect(ctrl.typewriter).toBe(false)
+    expect(ctrl.typewriterActive).toBe(false)
     expect(app.classList.contains('focus-mode')).toBe(false)
     expect(app.classList.contains('focus-dim')).toBe(false)
+    expect(app.classList.contains('focus-typewriter')).toBe(false)
     expect(exitBtn.hidden).toBe(true)
   })
 
   it('load applies persisted state without calling onChange or stealing focus', () => {
     treeEl.focus()
-    ctrl.load(true, true)
+    ctrl.load(true, true, true)
     expect(ctrl.mode).toBe(true)
     expect(ctrl.dim).toBe(true)
     expect(ctrl.dimming).toBe(true)
+    expect(ctrl.typewriter).toBe(true)
+    expect(ctrl.typewriterActive).toBe(true)
     expect(app.classList.contains('focus-mode')).toBe(true)
     expect(app.classList.contains('focus-dim')).toBe(true)
+    expect(app.classList.contains('focus-typewriter')).toBe(true)
     expect(exitBtn.hidden).toBe(false)
     expect(refreshDim).toHaveBeenCalledOnce()
     expect(onChange).not.toHaveBeenCalled()
@@ -95,6 +101,35 @@ describe('FocusController', () => {
     expect(ctrl.dim).toBe(true)
     expect(ctrl.dimming).toBe(true)
     expect(app.classList.contains('focus-dim')).toBe(true)
+  })
+
+  it('toggleTypewriter toggles .focus-typewriter only while focus mode is active', () => {
+    ctrl.load(true, true, false)
+    onChange.mockClear()
+
+    ctrl.toggleTypewriter()
+    expect(ctrl.typewriter).toBe(true)
+    expect(ctrl.typewriterActive).toBe(true)
+    expect(app.classList.contains('focus-typewriter')).toBe(true)
+    expect(onChange).toHaveBeenCalledOnce()
+
+    // Leaving focus mode removes .focus-typewriter while keeping the persisted preference
+    ctrl.toggleMode()
+    expect(ctrl.mode).toBe(false)
+    expect(ctrl.typewriter).toBe(true)
+    expect(ctrl.typewriterActive).toBe(false)
+    expect(app.classList.contains('focus-typewriter')).toBe(false)
+
+    // Re-entering focus mode restores .focus-typewriter
+    ctrl.toggleMode()
+    expect(ctrl.mode).toBe(true)
+    expect(ctrl.typewriterActive).toBe(true)
+    expect(app.classList.contains('focus-typewriter')).toBe(true)
+
+    ctrl.toggleTypewriter()
+    expect(ctrl.typewriter).toBe(false)
+    expect(ctrl.typewriterActive).toBe(false)
+    expect(app.classList.contains('focus-typewriter')).toBe(false)
   })
 
   it('preserves focus when activeElement is inside .note-view.active (title, editor, or math-source)', () => {

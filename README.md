@@ -29,7 +29,7 @@ Uninstall "Notizen" afterwards (Settings → Apps); your notes stay where they a
 | `Ctrl+P` | Open note by title (empty query: recent notes and favorites) |
 | `Ctrl+Shift+F` | Full-text search |
 | `Ctrl+Shift+P` | Command palette: search and run any action |
-| `Ctrl+Shift+D` | Toggle focus mode (hide sidebar/tabs/toolbar, dim inactive paragraphs) |
+| `Ctrl+Shift+D` | Toggle focus mode (hide sidebar/tabs/toolbar, dim inactive paragraphs, optional typewriter scrolling via palette) |
 | `Ctrl+Tab` / `Ctrl+W` | Switch / close tab |
 | `Ctrl+1/2/3` | Heading 1–3 |
 | `Ctrl+B/I/E` | Bold / italic / code |
@@ -108,6 +108,7 @@ npm run dist                            # build the installer into dist\
 | `src/renderer/src/palette.ts` | Command palette (`Ctrl+Shift+P`) |
 | `src/renderer/src/editor/slash.ts` | Slash menu editor plugin: trigger, query, close rules, keys |
 | `src/renderer/src/editor/focus-dim.ts` | Focus mode dimming plugin: active block and list-item decorations |
+| `src/renderer/src/editor/typewriter-scroll.ts` | Focus mode typewriter scrolling: vertical caret centering on typing and keyboard navigation |
 | `src/renderer/src/focus-controller.ts` | Focus mode state, DOM classes, exit button and focus preservation |
 | `src/renderer/src/slash-items.ts` | Slash menu commands, availability per context, filtering |
 | `src/renderer/src/slash-menu.ts` | Slash menu popup |

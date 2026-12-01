@@ -748,6 +748,7 @@ kbd {
 }
 #app.focus-mode .empty-state { inset: 0; }
 #app.focus-mode .note-page { padding-top: 56px; }
+#app.focus-mode.focus-typewriter .note-page { padding-bottom: 50vh; }
 
 .focus-exit {
   position: absolute;

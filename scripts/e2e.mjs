@@ -1273,6 +1273,134 @@ check(
 )
 await app.evaluate(({ app }) => app.emit('hushmark-test-save-dialog', null))
 
+// ---------- 9i. Focus mode typewriter scrolling ----------
+await createNote(win, 'Schreibmaschine')
+const twLines = Array.from({ length: 60 }, (_, i) => `Absatz Nummer ${i + 1} im langen Text.`).join('\n\n')
+await win.evaluate((text) => {
+  const dt = new DataTransfer()
+  dt.setData('text/plain', text)
+  const target = document.querySelector('.note-view.active .tiptap')
+  target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+}, twLines)
+await waitForFile(() => findMd('Schreibmaschine.md'), (t) => t.includes('Absatz Nummer 60'))
+
+await win.keyboard.press('Control+Shift+D')
+await win.waitForSelector('#app.focus-mode')
+await openPalette(win, 'schreibmaschine')
+await win.waitForSelector('.palette-row.focus')
+check(
+  (await win.locator('.palette-row.focus .palette-title').innerText()).trim() === 'Schreibmaschinen-Modus: aus',
+  'Palette bietet „Schreibmaschinen-Modus: aus“ im Fokus-Modus'
+)
+await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
+await win.waitForSelector('#app.focus-mode.focus-typewriter')
+
+// Am Ende der 60-Zeilen-Notiz tippen -> Caret landet in der vertikalen Mitte von .note-view
+await win.keyboard.press('Control+End')
+await win.keyboard.type(' Ende')
+await waitForFile(() => findMd('Schreibmaschine.md'), (t) => t.includes('Absatz Nummer 60 im langen Text. Ende'))
+const caretCenterOffset = () =>
+  win.evaluate(() => {
+    const view = document.querySelector('.note-view.active')
+    const sel = window.getSelection()
+    if (!view || !sel || sel.rangeCount === 0) return null
+    const range = sel.getRangeAt(0).cloneRange()
+    range.collapse(true)
+    const rect = range.getBoundingClientRect()
+    const vRect = view.getBoundingClientRect()
+    const caretMid = (rect.top + rect.bottom) / 2
+    const viewMid = vRect.top + view.clientHeight / 2
+    return {
+      diff: Math.abs(caretMid - viewMid),
+      caretMid,
+      viewMid,
+      scrollTop: view.scrollTop,
+      clientHeight: view.clientHeight
+    }
+  })
+const atEnd = await caretCenterOffset()
+check(
+  atEnd !== null && atEnd.scrollTop > 0 && atEnd.diff <= 40,
+  `Schreibmaschinen-Modus: Caret am Ende vertikal zentriert (Abweichung ${atEnd?.diff.toFixed(1)} px, scrollTop ${atEnd?.scrollTop.toFixed(0)})`
+)
+
+// Datei-Zeitstempel vor reiner Tastaturnavigation festhalten
+await sleep(300)
+const twFile = findMd('Schreibmaschine.md')
+const twBefore = readFileSync(twFile, 'utf8')
+const twMtime = statSync(twFile).mtimeMs
+
+for (let i = 0; i < 20; i++) await win.keyboard.press('ArrowUp')
+await win.waitForFunction(() => {
+  const view = document.querySelector('.note-view.active')
+  const sel = window.getSelection()
+  if (!view || !sel || sel.rangeCount === 0) return false
+  const range = sel.getRangeAt(0).cloneRange()
+  range.collapse(true)
+  const rect = range.getBoundingClientRect()
+  const vRect = view.getBoundingClientRect()
+  const caretMid = (rect.top + rect.bottom) / 2
+  const viewMid = vRect.top + view.clientHeight / 2
+  return Math.abs(caretMid - viewMid) <= 5
+})
+const inMiddle = await caretCenterOffset()
+check(
+  inMiddle !== null && inMiddle.diff <= 40,
+  `Schreibmaschinen-Modus: Caret nach ArrowUp in der Mitte vertikal zentriert (Abweichung ${inMiddle?.diff.toFixed(1)} px)`
+)
+
+// Mausklick auf einen Absatz oben im Viewport darf nicht springen
+const scrollBeforeClick = await win.evaluate(() => document.querySelector('.note-view.active').scrollTop)
+const clickTarget = await win.evaluate(() => {
+  const view = document.querySelector('.note-view.active')
+  const vRect = view.getBoundingClientRect()
+  for (const p of view.querySelectorAll('.tiptap > p')) {
+    const r = p.getBoundingClientRect()
+    if (r.top > vRect.top + 60 && r.bottom < vRect.top + view.clientHeight * 0.35) {
+      return { x: r.left + 20, y: (r.top + r.bottom) / 2 }
+    }
+  }
+  return null
+})
+if (clickTarget) {
+  await win.mouse.click(clickTarget.x, clickTarget.y)
+  await sleep(150)
+  const scrollAfterClick = await win.evaluate(() => document.querySelector('.note-view.active').scrollTop)
+  check(
+    Math.abs(scrollAfterClick - scrollBeforeClick) <= 2,
+    `Schreibmaschinen-Modus: Mausklick springt nicht (vorher ${scrollBeforeClick.toFixed(0)}, nachher ${scrollAfterClick.toFixed(0)})`
+  )
+} else {
+  check(false, 'Schreibmaschinen-Modus: kein sichtbarer Absatz zum Klicken gefunden')
+}
+
+await sleep(900)
+check(
+  readFileSync(twFile, 'utf8') === twBefore && statSync(twFile).mtimeMs === twMtime,
+  'Schreibmaschinen-Modus: Tastaturnavigation und Klick ändern Datei und Änderungszeit nicht'
+)
+
+let twCfg
+await waitFor(() => {
+  twCfg = readConfig().ui
+  return twCfg?.focusTypewriter === true
+})
+check(twCfg?.focusTypewriter === true, 'Schreibmaschinen-Modus in der Konfiguration gespeichert')
+
+// Schreibmaschinen-Modus und Fokus-Modus sauber beenden
+await openPalette(win, 'schreibmaschine')
+await win.waitForSelector('.palette-row.focus')
+check(
+  (await win.locator('.palette-row.focus .palette-title').innerText()).trim() === 'Schreibmaschinen-Modus: an',
+  'Palette zeigt „Schreibmaschinen-Modus: an“'
+)
+await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
+await win.waitForSelector('#app.focus-mode:not(.focus-typewriter)')
+await win.keyboard.press('Control+Shift+D')
+await win.waitForSelector('#app:not(.focus-mode)')
+
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
 await win.click('.menu-item:has-text("Löschen")')

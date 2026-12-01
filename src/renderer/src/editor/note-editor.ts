@@ -57,6 +57,8 @@ export interface NoteEditorHost {
   slash?: SlashHooks
   /** True while focus mode paragraph dimming is active */
   isFocusDim?(): boolean
+  /** True while focus mode typewriter scrolling is active */
+  isFocusTypewriter?(): boolean
 }
 
 export function createNoteEditor(element: HTMLElement, body: string, host: NoteEditorHost): Editor {
@@ -128,7 +130,8 @@ export function createNoteEditor(element: HTMLElement, body: string, host: NoteE
       onLinkTrigger: links && ((range) => links.trigger(editor, range)),
       isDumpList: () => host.isDumpList?.() ?? false,
       slash: host.slash,
-      isFocusDim: () => host.isFocusDim?.() ?? false
+      isFocusDim: () => host.isFocusDim?.() ?? false,
+      isFocusTypewriter: () => host.isFocusTypewriter?.() ?? false
     }),
     editorProps: {
       attributes: { spellcheck: 'true' },

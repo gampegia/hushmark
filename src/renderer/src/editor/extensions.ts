@@ -16,6 +16,7 @@ import { Marked, type marked } from 'marked'
 import type { LinkKind } from '../../../shared/links'
 import { dumpListMove } from './dump-move'
 import { focusDimExtension } from './focus-dim'
+import { typewriterScrollExtension } from './typewriter-scroll'
 import { aiPaste } from './nodes/ai-paste'
 import { markdownSafety } from './nodes/markdown-safety'
 import { Callout, CalloutKeys, CalloutTitle, QuoteBlockquote } from './nodes/callout'
@@ -42,6 +43,8 @@ export interface ExtensionOptions {
   slash?: SlashHooks
   /** True while focus mode paragraph dimming is active. Default: never. */
   isFocusDim?: () => boolean
+  /** True while focus mode typewriter scrolling is active. Default: never. */
+  isFocusTypewriter?: () => boolean
 }
 
 const KATEX_OPTIONS = { throwOnError: false, trust: false }
@@ -234,6 +237,7 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     noteLinks(opts),
     aiPaste(),
     dumpListMove(opts.isDumpList ?? (() => false)),
-    focusDimExtension(opts.isFocusDim ?? (() => false))
+    focusDimExtension(opts.isFocusDim ?? (() => false)),
+    typewriterScrollExtension(opts.isFocusTypewriter ?? (() => false))
   ]
 }

@@ -44,6 +44,7 @@ export const DEFAULT_UI: UiState = {
   favorites: [],
   focusMode: false,
   focusDim: true,
+  focusTypewriter: false,
   theme: DEFAULT_THEME
 }
 
@@ -71,6 +72,7 @@ export function uiForNewVault(ui: UiState): UiState {
     favorites: ui.favorites ?? [],
     focusMode: ui.focusMode === true,
     focusDim: ui.focusDim !== false,
+    focusTypewriter: ui.focusTypewriter === true,
     theme: normalizeTheme(ui.theme)
   }
 }
@@ -126,6 +128,7 @@ export class ConfigStore {
         favorites: noteRefs(loaded.ui?.favorites),
         focusMode: loaded.ui?.focusMode === true,
         focusDim: loaded.ui?.focusDim !== false,
+        focusTypewriter: loaded.ui?.focusTypewriter === true,
         theme: normalizeTheme(loaded.ui?.theme)
       },
       capture: normalizeCapture(loaded.capture)
