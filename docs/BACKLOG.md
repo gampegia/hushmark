@@ -32,6 +32,7 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 | BL | Backlinks ("Rückverweise": collapsible footer, incremental index, palette picker) | [#21](https://github.com/gampegia/hushmark/pull/21) |
 | EX | Export single note to HTML and PDF (palette + explorer menu) | [#23](https://github.com/gampegia/hushmark/pull/23) |
 | L1+ | Focus mode typewriter scrolling (`app.focusTypewriter`, `UiState.focusTypewriter`) | [#25](https://github.com/gampegia/hushmark/pull/25) |
+| EX+ | Folder export to HTML tree and merged A4 PDF (explorer + palette picker) | [#27](https://github.com/gampegia/hushmark/pull/27) |
 
 ## Later (agreed ideas)
 
@@ -75,7 +76,8 @@ Left on purpose (no character lost):
 
 - Markdown rendering left out of F3: mermaid diagrams, emoji shortcodes, rendered sub-/superscript, definition lists
 
-- Folder export (PDF/HTML): builder-checked design ready (HTML folder tree with link rewriting + single merged PDF with TOC)
+- Edit tables (`SPEC.md` V2+ #2): builder-checked design ready (GFM-safe cell schema, header guards, right-click menu, palette commands)
+- Ranked multi-term full-text and title search: builder-checked design ready (accent/ss folding, proximity snippets, `<mark>` highlighting)
 - Dictation in quick capture
 - Semantic search ("what did I think about budget?")
 - Local AI tidy-up of dump lists
