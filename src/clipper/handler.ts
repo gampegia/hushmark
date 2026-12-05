@@ -116,7 +116,7 @@ export function createClipperHandler(deps: ClipperHandlerDeps): (raw: unknown) =
         const isGlobal = key === '' || key.toLowerCase() === GLOBAL_LABEL.toLowerCase()
         let resolvedListPath: string | null = null
         if (!isGlobal) {
-          resolvedListPath = notePath(vault, list)
+          resolvedListPath = notePath(vault, key)
           if (vault.readDumpInfo(resolvedListPath) === null) {
             throw new ToolError(`${resolvedListPath} is not a dump list.`)
           }

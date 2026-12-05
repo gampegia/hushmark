@@ -22,17 +22,21 @@ describe('clipper format & URL validation', () => {
     ).toBe('[Example Page](https://example.com/a) · Read later')
   })
 
-  it('escapes square brackets in titles and parentheses/spaces in URLs', () => {
+  it('escapes backslashes, square brackets, parentheses, spaces, and lone CR characters', () => {
     expect(escapeMarkdownLinkTitle('Docs [v2] (beta)\nLine 2')).toBe('Docs \\[v2\\] (beta) Line 2')
-    expect(encodeMarkdownLinkUrl('https://en.wikipedia.org/wiki/Markdown (markup) test')).toBe(
-      'https://en.wikipedia.org/wiki/Markdown%20%28markup%29%20test'
+    expect(escapeMarkdownLinkTitle('Trailing\\')).toBe('Trailing\\\\')
+    expect(escapeMarkdownLinkTitle('Already\\]Escaped')).toBe('Already\\\\\\]Escaped')
+    expect(escapeMarkdownLinkTitle('Lone\rCR\rHere')).toBe('Lone CR Here')
+    expect(encodeMarkdownLinkUrl('https://en.wikipedia.org/wiki/Markdown (markup) test\\slash')).toBe(
+      'https://en.wikipedia.org/wiki/Markdown%20%28markup%29%20test%5Cslash'
     )
     expect(
       formatClipEntry({
-        title: 'Wiki [1]',
-        url: 'https://en.wikipedia.org/wiki/Foo_(bar) baz'
+        title: 'Wiki [1]\\',
+        url: 'https://en.wikipedia.org/wiki/Foo_(bar)?q=a\\b baz',
+        note: 'First\rSecond'
       })
-    ).toBe('[Wiki \\[1\\]](https://en.wikipedia.org/wiki/Foo_%28bar%29%20baz)')
+    ).toBe('[Wiki \\[1\\]\\\\](https://en.wikipedia.org/wiki/Foo_%28bar%29?q=a%5Cb%20baz) · First Second')
   })
 
   it('falls back to the URL when the title is blank', () => {

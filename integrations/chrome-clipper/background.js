@@ -6,6 +6,16 @@ const PREFS_KEY = 'clipperPrefs'
 const DEFAULT_LISTS = [{ key: '', label: 'Allgemein' }]
 
 let flushing = null
+let queueLock = Promise.resolve()
+
+function withQueueLock(fn) {
+  const run = queueLock.then(fn, fn)
+  queueLock = run.then(
+    () => undefined,
+    () => undefined
+  )
+  return run
+}
 
 function storageGet(keys) {
   return new Promise((resolve) => chrome.storage.local.get(keys, resolve))
@@ -56,54 +66,70 @@ async function setQueue(queue) {
 }
 
 async function enqueueClip(payload) {
-  const queue = await getQueue()
-  queue.push({
-    id: crypto.randomUUID(),
-    payload,
-    attempts: 0,
-    createdAt: Date.now()
+  return withQueueLock(async () => {
+    const queue = await getQueue()
+    queue.push({
+      id: crypto.randomUUID(),
+      payload,
+      attempts: 0,
+      createdAt: Date.now()
+    })
+    await setQueue(queue)
+    return queue.length
   })
-  await setQueue(queue)
-  return queue.length
 }
 
 async function flushQueue() {
   if (flushing) return flushing
   flushing = (async () => {
-    let queue = await getQueue()
-    while (queue.length > 0) {
-      const item = queue[0]
+    while (true) {
+      const item = await withQueueLock(async () => {
+        const queue = await getQueue()
+        return queue[0] ?? null
+      })
+      if (!item) break
+
       try {
         const res = await sendNative({ action: 'clip', id: item.id, ...item.payload })
         if (res && res.ok) {
-          queue = (await getQueue()).filter((q) => q.id !== item.id)
-          await setQueue(queue)
+          await withQueueLock(async () => {
+            const updated = (await getQueue()).filter((q) => q.id !== item.id)
+            await setQueue(updated)
+          })
           continue
         }
         if (res && res.permanent) {
           console.warn('Hushmark Clipper dropped invalid item:', res.error)
-          queue = (await getQueue()).filter((q) => q.id !== item.id)
-          await setQueue(queue)
+          await withQueueLock(async () => {
+            const updated = (await getQueue()).filter((q) => q.id !== item.id)
+            await setQueue(updated)
+          })
           continue
         }
-        const current = await getQueue()
-        if (current[0]?.id === item.id) {
-          current[0].attempts = (current[0].attempts || 0) + 1
-          current[0].lastError = (res && res.error) || 'Unbekannter Fehler'
-          await setQueue(current)
-        }
+        await withQueueLock(async () => {
+          const current = await getQueue()
+          const idx = current.findIndex((q) => q.id === item.id)
+          if (idx >= 0) {
+            current[idx].attempts = (current[idx].attempts || 0) + 1
+            current[idx].lastError = (res && res.error) || 'Unbekannter Fehler'
+            await setQueue(current)
+          }
+        })
         break
       } catch (err) {
-        const current = await getQueue()
-        if (current[0]?.id === item.id) {
-          current[0].attempts = (current[0].attempts || 0) + 1
-          current[0].lastError = err instanceof Error ? err.message : String(err)
-          await setQueue(current)
-        }
+        await withQueueLock(async () => {
+          const current = await getQueue()
+          const idx = current.findIndex((q) => q.id === item.id)
+          if (idx >= 0) {
+            current[idx].attempts = (current[idx].attempts || 0) + 1
+            current[idx].lastError = err instanceof Error ? err.message : String(err)
+            await setQueue(current)
+          }
+        })
         break
       }
     }
-    return (await getQueue()).length
+    return withQueueLock(async () => (await getQueue()).length)
   })().finally(() => {
     flushing = null
   })
@@ -157,8 +183,10 @@ chrome.runtime.onStartup.addListener(() => {
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   const url = info.linkUrl || info.pageUrl || tab?.url || ''
   if (!isHttpUrl(url)) return
-  const title = (tab?.title || '').trim() || url
-  const note = info.selectionText ? info.selectionText.trim() : ''
+  const title = info.linkUrl
+    ? (info.selectionText || '').trim() || url
+    : (tab?.title || '').trim() || url
+  const note = info.linkUrl ? '' : info.selectionText ? info.selectionText.trim() : ''
   void (async () => {
     const data = await storageGet([PREFS_KEY])
     const prefs = data[PREFS_KEY] || { lastList: '', summarize: false }
@@ -178,7 +206,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === 'clipper:getState') {
     void (async () => {
-      await flushQueue()
+      void flushQueue()
       const [{ lists, hostError }, data] = await Promise.all([
         fetchLists(),
         storageGet([PREFS_KEY, QUEUE_KEY])

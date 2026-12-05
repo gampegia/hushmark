@@ -44,18 +44,18 @@ $hushmarkExe = Join-Path $env:LOCALAPPDATA 'Programs\Hushmark\Hushmark.exe'
 if ($NodePath) {
   $resolvedNode = (Resolve-Path $NodePath).Path
   $launcherLine = "`"$resolvedNode`" `"$HostScript`" %*"
-  $cmdBody = "@echo off`r`n$launcherLine`r`n"
+  $cmdBody = "@echo off`r`nchcp 65001 >nul`r`n$launcherLine`r`n"
 } elseif (Test-Path $hushmarkExe) {
-  $cmdBody = "@echo off`r`nset ELECTRON_RUN_AS_NODE=1`r`n`"$hushmarkExe`" `"$HostScript`" %*`r`n"
+  $cmdBody = "@echo off`r`nchcp 65001 >nul`r`nset ELECTRON_RUN_AS_NODE=1`r`n`"$hushmarkExe`" `"$HostScript`" %*`r`n"
 } else {
   $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
   if (-not $nodeCmd) {
     throw 'Neither installed Hushmark.exe nor node.exe on PATH was found. Pass -NodePath <path-to-node.exe>.'
   }
-  $cmdBody = "@echo off`r`n`"$($nodeCmd.Source)`" `"$HostScript`" %*`r`n"
+  $cmdBody = "@echo off`r`nchcp 65001 >nul`r`n`"$($nodeCmd.Source)`" `"$HostScript`" %*`r`n"
 }
 
-[System.IO.File]::WriteAllText($cmdPath, $cmdBody, [System.Text.Encoding]::ASCII)
+[System.IO.File]::WriteAllText($cmdPath, $cmdBody, (New-Object System.Text.UTF8Encoding $false))
 
 $manifest = @{
   name = 'ch.glm.hushmark.clipper'

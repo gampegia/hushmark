@@ -25,15 +25,20 @@ export function validateHttpUrl(rawUrl: string): string {
   return parsed.toString()
 }
 
-/** Escapes spaces and parentheses so Markdown `[title](url)` destinations stay valid. */
-export function encodeMarkdownLinkUrl(url: string): string {
-  return url.replace(/[ ()<>]/g, (c) => (c === ' ' ? '%20' : '%' + c.charCodeAt(0).toString(16).toUpperCase()))
+/** Collapses CR, LF, and CRLF line breaks into single spaces and trims. */
+function cleanSingleLine(raw: string): string {
+  return entryText(raw.replace(/\r\n?/g, '\n'))
 }
 
-/** Normalizes a title to one line and escapes `[` and `]` so it never breaks Markdown links. */
+/** Escapes spaces, backslashes, parentheses, and angle brackets so Markdown `[title](url)` destinations stay valid. */
+export function encodeMarkdownLinkUrl(url: string): string {
+  return url.replace(/[ \\()<>]/g, (c) => (c === ' ' ? '%20' : '%' + c.charCodeAt(0).toString(16).toUpperCase()))
+}
+
+/** Normalizes a title to one line and escapes `\`, `[`, and `]` so it never breaks Markdown links. */
 export function escapeMarkdownLinkTitle(rawTitle: string, fallback = 'Link'): string {
-  const single = entryText(rawTitle) || entryText(fallback) || 'Link'
-  return single.replace(/([[\]])/g, '\\$1')
+  const single = cleanSingleLine(rawTitle) || cleanSingleLine(fallback) || 'Link'
+  return single.replace(/([\\[\]])/g, '\\$1')
 }
 
 export interface FormatClipOptions {
@@ -48,7 +53,7 @@ export function formatClipEntry(opts: FormatClipOptions): string {
   const normalizedUrl = validateHttpUrl(opts.url)
   const safeUrl = encodeMarkdownLinkUrl(normalizedUrl)
   const safeTitle = escapeMarkdownLinkTitle(opts.title, normalizedUrl)
-  const cleanNote = opts.note ? entryText(opts.note) : ''
+  const cleanNote = opts.note ? cleanSingleLine(opts.note) : ''
 
   if (opts.noteLink && opts.noteLink.trim()) {
     const safeNoteLink = encodeMarkdownLinkUrl(opts.noteLink.trim())
@@ -70,7 +75,7 @@ export function formatClipNoteBody(opts: {
   const normalizedUrl = validateHttpUrl(opts.url)
   const safeUrl = encodeMarkdownLinkUrl(normalizedUrl)
   const safeTitle = escapeMarkdownLinkTitle(opts.title, normalizedUrl)
-  const cleanNote = opts.note ? entryText(opts.note) : ''
+  const cleanNote = opts.note ? cleanSingleLine(opts.note) : ''
   const lines = [`Quelle: [${safeTitle}](${safeUrl})`]
   if (cleanNote) lines.push(`Notiz: ${cleanNote}`)
   lines.push('', '## Zusammenfassung', '', opts.summary.trim())

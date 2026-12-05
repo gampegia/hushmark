@@ -95,7 +95,7 @@ describe('clipper handler', () => {
       action: 'clip',
       url: 'https://example.com/work',
       title: 'Work Ref',
-      list: 'Work/Dump.md'
+      list: '  Work/Dump.md  '
     })
     expect(r2).toMatchObject({
       ok: true,
