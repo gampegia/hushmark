@@ -402,4 +402,40 @@ describe('Vault', () => {
     // Empty / whitespace query returns empty
     expect(vault.search('   ')).toEqual([])
   })
+
+  it('ignores mixed-case _Assets directories in listTree, notePaths, and readFolderSnapshot', () => {
+    vault.createFolder('', 'Projekt')
+    vault.createNoteWithContent('Projekt', 'Echt', 'Hallo')
+    mkdirSync(join(dir, 'Projekt', '_Assets'), { recursive: true })
+    writeFileSync(join(dir, 'Projekt', '_Assets', 'Fake.md'), '---\ntitle: Fake\n---\n\nAsset\n')
+
+    expect(vault.notePaths().some((p) => p.toLowerCase().includes('_assets'))).toBe(false)
+    const projektNode = vault.listTree().children?.find((n) => n.path === 'Projekt')
+    expect(projektNode?.children?.some((c) => c.name.toLowerCase() === '_assets')).toBe(false)
+    expect(vault.readFolderSnapshot('Projekt').notes.map((n) => n.path)).toEqual(['Projekt/Echt.md'])
+    expect(() => vault.readFolderSnapshot('Projekt/_Assets')).toThrow()
+  })
+
+  it('allows readFolderSnapshot on a symlinked/junctioned vault root while rejecting symlinks inside', () => {
+    vault.createNoteWithContent('Inbox', 'Start', 'Inhalt')
+    const linkParent = mkdtempSync(join(tmpdir(), 'hushmark-vault-link-'))
+    const linkedRoot = join(linkParent, 'vault-junction')
+    try {
+      let linked = false
+      try {
+        symlinkSync(dir, linkedRoot, 'junction')
+        linked = true
+      } catch {
+        // Windows sandbox or restricted filesystems may deny creating junctions/symlinks
+      }
+      if (linked) {
+        const linkedVault = new Vault(linkedRoot, async () => {})
+        const snap = linkedVault.readFolderSnapshot('')
+        expect(snap.folderRel).toBe('')
+        expect(snap.notes.map((n) => n.path)).toContain('Inbox/Start.md')
+      }
+    } finally {
+      rmSync(linkParent, { recursive: true, force: true })
+    }
+  })
 })

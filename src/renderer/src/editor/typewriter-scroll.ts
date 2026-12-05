@@ -52,8 +52,10 @@ export function typewriterScrollExtension(isEnabled: () => boolean): AnyExtensio
     name: 'typewriterScroll',
     addProseMirrorPlugins() {
       let keyboardActive = false
+      let centeredThisUpdate = false
       const suppressPointer = (): boolean => {
         keyboardActive = false
+        centeredThisUpdate = false
         return false
       }
       const allowKeyboard = (): boolean => {
@@ -67,6 +69,7 @@ export function typewriterScrollExtension(isEnabled: () => boolean): AnyExtensio
           state: {
             init: () => {
               keyboardActive = false
+              centeredThisUpdate = false
               return { seq: 0 }
             },
             apply(tr, old) {
@@ -83,15 +86,22 @@ export function typewriterScrollExtension(isEnabled: () => boolean): AnyExtensio
             handleDOMEvents: {
               mousedown: suppressPointer,
               pointerdown: suppressPointer,
+              blur: suppressPointer,
               keydown: allowKeyboard,
               beforeinput: allowKeyboard,
               compositionstart: allowKeyboard,
               paste: allowKeyboard,
               cut: allowKeyboard
+            },
+            handleScrollToSelection() {
+              const handled = centeredThisUpdate && isEnabled() && keyboardActive && !isMathSourceFocused()
+              centeredThisUpdate = false
+              return handled
             }
           },
           view: () => ({
             update(view, prevState) {
+              centeredThisUpdate = false
               const cur = typewriterScrollKey.getState(view.state)
               const prev = typewriterScrollKey.getState(prevState)
               if (!cur || cur.seq === 0 || cur.seq === prev?.seq) return
@@ -104,6 +114,7 @@ export function typewriterScrollExtension(isEnabled: () => boolean): AnyExtensio
               } catch {
                 return
               }
+              centeredThisUpdate = true
               const rect = container.getBoundingClientRect()
               const next = computeTypewriterScrollTop({
                 scrollTop: container.scrollTop,

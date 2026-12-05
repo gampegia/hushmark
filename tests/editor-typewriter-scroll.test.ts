@@ -2,7 +2,7 @@
 // Focus mode typewriter scrolling: pure offset helper and ProseMirror plugin skip conditions.
 import { Editor } from '@tiptap/core'
 import { undoDepth } from '@tiptap/pm/history'
-import { EditorState, TextSelection } from '@tiptap/pm/state'
+import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 // KaTeX refuses quirks mode on import; happy-dom reports no compatMode.
@@ -67,6 +67,7 @@ function make(
   })
   editor.view.coordsAtPos = () => ({ left: 100, right: 100, top: caretTop, bottom: caretBottom })
   editor.commands.setContent(md, { contentType: 'markdown', emitUpdate: false })
+  editor.view.dom.focus()
   editors.push(editor)
 
   return {
@@ -277,6 +278,7 @@ describe('typewriterScroll plugin', () => {
     expect(view.scrollTop).toBe(200)
 
     mathInput.blur()
+    editor.view.dom.focus()
     editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
     editor.commands.setTextSelection(5)
     expect(view.scrollTop).toBe(400)
@@ -297,5 +299,86 @@ describe('typewriterScroll plugin', () => {
     expect(view.scrollTop).toBe(400)
     expect(editor.getMarkdown()).toBe(baseline)
     expect(undoDepth(editor.state)).toBe(depthBefore)
+  })
+
+  it('clears keyboardActive on blur so subsequent non-keyboard selections do not scroll until next keydown', () => {
+    const { editor, view } = make('Erste Zeile\n\nZweite Zeile', {
+      scrollTop: 200,
+      caretTop: 490
+    })
+
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    editor.view.dom.blur()
+    editor.commands.setTextSelection(4)
+    expect(view.scrollTop).toBe(200)
+
+    editor.view.dom.focus()
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    editor.commands.setTextSelection(6)
+    expect(view.scrollTop).toBe(400)
+  })
+
+  it('suppresses default scrollToSelection for tall NodeSelections after keyboard navigation, but allows it after mousedown or when disabled', () => {
+    let enabled = true
+    const { editor, view } = make('Oben\n\n---\n\nUnten', {
+      enabled: () => enabled,
+      scrollTop: 200,
+      caretTop: 490
+    })
+    view.style.overflowY = 'auto'
+
+    let hrPos = -1
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'horizontalRule') {
+        hrPos = pos
+        return false
+      }
+      return true
+    })
+    expect(hrPos).toBeGreaterThan(0)
+
+    const hrDom = editor.view.nodeDOM(hrPos) as HTMLElement | null
+    expect(hrDom).not.toBeNull()
+    hrDom!.getBoundingClientRect = () =>
+      ({
+        top: 480,
+        bottom: 980,
+        left: 0,
+        right: 700,
+        width: 700,
+        height: 500,
+        x: 0,
+        y: 480,
+        toJSON: () => ({})
+      }) as DOMRect
+
+    // After keydown: typewriter centers to 400 and handleScrollToSelection returns true,
+    // so ProseMirror's default scrollRectIntoView does not overwrite scrollTop.
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    editor.view.dispatch(
+      editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, hrPos)).scrollIntoView()
+    )
+    expect(view.scrollTop).toBe(400)
+
+    // After mousedown: handleScrollToSelection returns false so default ProseMirror scroll runs.
+    view.scrollTop = 200
+    editor.view.dom.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    const handledAfterMouse = editor.view.someProp('handleScrollToSelection', (f) => f(editor.view))
+    expect(handledAfterMouse).toBeFalsy()
+    editor.view.dispatch(
+      editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, hrPos)).scrollIntoView()
+    )
+    expect(view.scrollTop).not.toBe(400)
+
+    // When disabled: handleScrollToSelection returns false even after keydown.
+    enabled = false
+    view.scrollTop = 200
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    editor.view.dispatch(
+      editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, hrPos)).scrollIntoView()
+    )
+    const handledWhenDisabled = editor.view.someProp('handleScrollToSelection', (f) => f(editor.view))
+    expect(handledWhenDisabled).toBeFalsy()
+    expect(view.scrollTop).not.toBe(400)
   })
 })

@@ -107,7 +107,7 @@ function readPrefix(file: string, bytes: number): { text: string; partial: boole
   }
 }
 
-const isHidden = (name: string) => name.startsWith('.') || name === ASSET_DIR
+const isHidden = (name: string) => name.startsWith('.') || name.toLowerCase() === ASSET_DIR
 const key = (abs: string) => abs.toLowerCase()
 const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' })
 
@@ -811,9 +811,9 @@ export class Vault {
     const dir = this.abs(rel)
     const normRel = this.rel(dir)
     if (!normRel) {
-      let st: ReturnType<typeof lstatSync>
+      let st: ReturnType<typeof statSync>
       try {
-        st = lstatSync(this.root)
+        st = statSync(this.root)
       } catch {
         throw new VaultError('Ordner nicht gefunden')
       }

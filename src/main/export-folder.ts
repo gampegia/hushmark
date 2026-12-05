@@ -15,7 +15,7 @@ export const MAX_MERGED_PDF_HTML_BYTES = 128 * 1024 * 1024
 export interface FolderHtmlPlan {
   /** Vault-relative note path -> export-relative `.html` path using `/`. */
   byNotePath: Map<string, string>
-  /** Root table-of-contents file: `index.html`, or `_index.html` if a root note claimed `index.html`. */
+  /** Root table-of-contents file: `index.html`, or `_index.html` / `_index (2).html` ... on conflict. */
   indexRel: string
 }
 
@@ -120,9 +120,28 @@ function isInsideDir(rootReal: string, candidate: string): boolean {
   return candidate === rootReal || candidate.startsWith(prefix)
 }
 
+export function resolveCanonicalPath(p: string): string {
+  try {
+    return realpathSync(p)
+  } catch {
+    try {
+      return join(realpathSync(dirname(p)), basename(p))
+    } catch {
+      return resolve(p)
+    }
+  }
+}
+
+export function isInsideOrSamePath(targetPath: string, vaultRoot: string): boolean {
+  const realVault = resolveCanonicalPath(vaultRoot)
+  const realTarget = resolveCanonicalPath(targetPath)
+  return isInsideDir(realVault, realTarget)
+}
+
 /**
  * Pure planner mapping vault-relative note paths to sanitized, collision-free `.html` paths
- * inside the exported folder tree, and choosing `index.html` vs. `_index.html` for the root TOC.
+ * inside the exported folder tree, and choosing a collision-free root TOC filename
+ * (`index.html`, or `_index.html`, `_index (2).html`, ...).
  */
 export function planFolderHtmlPaths(noteRels: readonly string[], folderRel: string): FolderHtmlPlan {
   const byNotePath = new Map<string, string>()
@@ -155,7 +174,13 @@ export function planFolderHtmlPaths(noteRels: readonly string[], folderRel: stri
   }
 
   const rootTaken = takenByDir.get('')
-  const indexRel = rootTaken?.has('index.html') ? '_index.html' : 'index.html'
+  let indexRel = 'index.html'
+  if (rootTaken?.has(indexRel.toLowerCase())) {
+    indexRel = '_index.html'
+    for (let i = 2; rootTaken.has(indexRel.toLowerCase()); i++) {
+      indexRel = `_index (${i}).html`
+    }
+  }
   return { byNotePath, indexRel }
 }
 

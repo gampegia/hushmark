@@ -686,7 +686,7 @@ export function renderNoteBody(note: NoteData, options: ExportHtmlOptions = {}):
           /* keep raw */
         }
         if (/\.md$/i.test(decoded.replace(/\\/g, '/'))) {
-          const resolved = resolveNoteLink?.(href) ?? null
+          const resolved = resolveNoteLink?.(href)?.trim() ?? null
           if (resolved && !/^[a-z][a-z0-9+.-]*:/i.test(resolved) && !resolved.startsWith('//')) {
             return `<a href="${escapeHtml(resolved)}"${titleAttr}>${inner}</a>`
           }

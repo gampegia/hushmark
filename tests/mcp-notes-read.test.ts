@@ -117,9 +117,8 @@ describe('searchNotes', () => {
 
   it('drops hits under hidden folders in any casing', () => {
     // Work/_assets already exists in lower case and the test FS may be case-insensitive: use a fresh folder.
-    // A title hit sorts first, so the limit check proves the filter runs before the limit.
     put('Other/_Assets/Plan B.md', 'plan inside assets\n')
-    expect(v.search('plan').map((h) => h.path)).toContain('Other/_Assets/Plan B.md')
+    expect(v.search('plan').map((h) => h.path)).not.toContain('Other/_Assets/Plan B.md')
     const expected = ['Work/Alpha/Plan.md', 'Work/Todo.md']
     expect(searchNotes(v, 'plan').hits.map((h) => h.path)).toEqual(expected)
     expect(searchNotes(v, 'plan', 2).hits.map((h) => h.path)).toEqual(expected)
