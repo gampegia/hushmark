@@ -20,6 +20,7 @@ import { aiPaste } from './nodes/ai-paste'
 import { markdownSafety } from './nodes/markdown-safety'
 import { Callout, CalloutKeys, CalloutTitle, QuoteBlockquote } from './nodes/callout'
 import { createCodeBlock } from './nodes/code-highlight'
+import { EmojiShortcode } from './nodes/emoji-shortcode'
 import { FootnoteDef, FootnoteGroup, FootnoteLiteral, FootnoteRef, FootnoteView } from './nodes/footnotes'
 import { KeptEscape, MathBlock, MathInline, TexSource } from './nodes/math'
 import { HeadingListItem } from './nodes/list-item'
@@ -223,6 +224,7 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     Placeholder.configure({ placeholder: opts.placeholder ?? 'Schreib los …' }),
     RawBlock,
     RawHtmlInline,
+    EmojiShortcode,
     FootnoteRef,
     FootnoteGroup,
     FootnoteDef,

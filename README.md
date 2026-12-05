@@ -50,6 +50,7 @@ Markdown rendering:
 - Callouts (`> [!NOTE]`, `> [!TIP]`, `> [!WARNING]` and others) are shown as boxes with an icon. An empty title shows a German default title (display only).
 - Tables: GFM tables with a single-paragraph header row and body cells. `Enter` moves to the cell below, `Tab` moves across cells or adds a row at the end, right-clicking a cell (links keep precedence) opens the table context menu, and the command palette (`Ctrl+Shift+P`, `Tabelle` group) provides row, column, alignment, and delete actions. Multi-line pastes into a single cell are joined with spaces so cells never insert `<br>`.
 - Footnotes (`[^a]`) show a number. The numbers are display only, the file keeps your labels.
+- Emoji shortcodes (`:smile:`, `:white_check_mark:`, `:rocket:` and ~160 common shortcodes) render as inline emoji in the editor and in HTML/PDF export, while the file keeps the `:shortcode:` syntax unchanged. Unknown shortcodes, times, URLs, code, and math stay literal text.
 - Raw HTML in a note is shown as text and saved unchanged. It is never rendered.
 
 Links are standard relative Markdown links (`[Todo](../Work/Todo.md)`). They are updated automatically when notes or folders are renamed or moved. Broken links are shown dashed. Notes with incoming links show a quiet collapsible "Verlinkt von …" footer below the text (hidden when empty and in focus mode); `Ctrl+Shift+P` → "Rückverweise …" also lists them from anywhere.
@@ -117,7 +118,8 @@ npm run dist                            # build the installer into dist\
 | `src/renderer/src/ribbon.ts` | Formatting toolbar: add the command in `commands.ts`, then its id in `GROUPS` |
 | `src/renderer/src/editor/syntax/` | Markdown scanners: formulas, callouts, footnotes, raw HTML, escaping |
 | `src/renderer/src/editor/paste/` | Paste handling: HTML cleanup and TeX recovery, Markdown detection |
-| `src/renderer/src/editor/nodes/` | Editor nodes and views: table, math, callout, footnote, raw HTML, code highlighting, AI paste |
+| `src/renderer/src/editor/nodes/` | Editor nodes and views: table, math, callout, footnote, emoji shortcodes, raw HTML, code highlighting, AI paste |
+| `src/shared/emoji-shortcodes.ts` | Curated zero-dependency emoji shortcode map and boundary-safe scanner |
 | `src/shared/theme.ts` | Theme modes (`system`, `light`, `dark`), normalization, window background colors, no Electron |
 | `src/main/katex-assets.ts` | Loads KaTeX CSS and inlines `.woff2` fonts for standalone export |
 | `src/main/export-html.ts` | Pure Markdown-to-HTML export pipeline (KaTeX, callouts, footnotes, code colors, light print CSS) |
