@@ -67,6 +67,7 @@ Links are standard relative Markdown links (`[Todo](../Work/Todo.md)`). They are
   Placeholders: `{{date}}` `{{time}}` `{{title}}` `{{cursor}}`.
 - Claude: a local MCP server and a Claude Code skill let Claude (Claude Code and Claude Desktop, subscription, no API key) search and read notes, append to dump lists and create notes. Setup: [docs/claude-integration.md](docs/claude-integration.md).
 - Web clipper: a Chrome/Edge Manifest V3 extension and local Native Messaging host clip web links, notes, and optional local Claude summaries into dump lists, with an offline retry queue. Setup: [docs/web-clipper.md](docs/web-clipper.md).
+- Logitech MX Master 4: Logi Options+ bindings, CLI `--action` triggers (`capture`, `capture:<list>`, `open-today`, `focus-mode`, `where-was-i`, `inbox-triage`) over the single-instance named pipe, and a C# .NET 10 Logi Actions SDK plugin scaffold. Setup: [docs/mx-master-4.md](docs/mx-master-4.md).
 - Version history (last 20 states, at least 5 min apart): `<notes folder>\.notes\history\<id>\`.
 
 ## Development
@@ -100,6 +101,9 @@ npm run dist                            # build the installer into dist\
 | `src/clipper/` | Chrome Native Messaging host (4-byte stdio framing, link formatting, optional `claude -p` summary), bundled to `out/clipper/hushmark-clipper-host.mjs` |
 | `integrations/chrome-clipper/` | Manifest V3 Chrome/Edge extension, offline retry queue, and Windows HKCU installer |
 | `integrations/claude/` | Claude Code skill with the vault conventions |
+| `integrations/logi-actions/` | C# .NET 10 Logi Actions SDK plugin scaffold for MX Master 4 Actions Ring |
+| `src/main/single-instance.ts` | Single-instance named pipe and CLI `--action` protocol |
+| `src/main/action-dispatcher.ts` | Pure dispatcher for external actions (`capture`, `open-today`, `focus-mode`, `where-was-i`, `inbox-triage`) |
 | `src/main/index.ts` | Window, tray, shortcuts, shutdown handling, IPC |
 | `src/shared/links.ts`, `src/shared/link-rewrite.ts` | Link resolving and rewriting, no Electron, fully tested |
 | `src/shared/search-match.ts` | Multi-term accent/`ß`-insensitive search matching, 5-tier ranking, snippet extraction, and XSS-safe `<mark>` highlighting, no Electron, fully tested |

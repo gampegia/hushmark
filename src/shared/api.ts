@@ -130,6 +130,11 @@ export type FolderExportResult =
   | { ok: true; canceled: false; targetPath: string; noteCount: number }
   | { ok: false; error: string }
 
+export type AppActionEvent =
+  | { type: 'open-note'; path: string; hasCursor: boolean; focusTitle: boolean }
+  | { type: 'focus-mode' }
+  | { type: 'where-was-i' }
+
 export interface CreatedNote {
   path: string
   /** Vorlage enthielt {{cursor}}: Oberfläche setzt den Cursor dorthin */
@@ -216,6 +221,8 @@ export interface NotesApi {
   onExternalChange(cb: (path: string) => void): void
   onFlushRequest(cb: () => void): void
   onOpenNote(cb: (note: CreatedNote) => void): void
+  /** Dispatched external app action (named pipe / CLI `--action`) */
+  onAppAction(cb: (action: AppActionEvent) => void): void
   /** Entry for a list that may be open in a tab; the reply goes back as `dump-append-done` */
   onDumpAppend(cb: (path: string, text: string) => Promise<TabAppendResult>): void
 }

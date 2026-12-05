@@ -99,7 +99,7 @@ schema: 1
 3. **Windows shutdown** (`WM_QUERYENDSESSION`) → save everything immediately
 4. **Version history**: last 20 states per note in `.notes/history/<id>/`
 5. **Delete** = Windows recycle bin, with a confirmation showing the contents ("Folder X with 12 notes")
-6. **Single instance** (via named pipe, not Electron's lock, which can stay stuck after a crash): a second start brings the existing window to the front
+6. **Single instance** (via named pipe `\\.\pipe\hushmark-<sha1(userData)>`, not Electron's lock, which can stay stuck after a crash): a second start sends `'show'` (bringing the existing window to the front) or a newline-delimited JSON action `{"type":"action","action":"<spec>"}\n` (4 KB line cap, single-line JSON ack) when started with `--action <spec>`
 7. **File watching**: external change → reload; conflicting change → ask
 
 Target: on crash/power loss at most ~0.5 s of typing lost, never a broken file.
@@ -287,6 +287,16 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - Optional typewriter scrolling is off by default and toggled via `app.focusTypewriter` ("Schreibmaschinen-Modus: an" / "Schreibmaschinen-Modus: aus", shown while focus mode is on). While active in focus mode, typing and keyboard navigation keep the caret line vertically centered in `.note-view` using instant scroll (never on mouse clicks, programmatic reloads, or while a `.math-source` input is focused), and `.note-page` gains `50vh` bottom padding so the last lines can scroll to the middle. It has zero effect outside focus mode
 - Dimming uses a composite-only opacity transition and respects `prefers-reduced-motion: reduce`. Focus mode uses ProseMirror decorations and view-only scroll adjustments, and never modifies or saves note files
 - Storage: `UiState.focusMode` (default `false`), `UiState.focusDim` (default `true`) and `UiState.focusTypewriter` (default `false`) survive restarts and vault switches; hiding the sidebar preserves the saved `sidebarWidth`
+
+### CLI actions & Logitech MX Master 4
+- `--action <name>` / `--action=<name>` triggers one of six actions directly in a running instance over the single-instance named pipe (returning `{"ok":true}\n` or `{"ok":false,"error":"..."}\n`), or handles it on cold start:
+  - `capture` and `capture:<list>`: open Quick Capture (with `<list>` matched case-insensitively against dump list keys, `Allgemein`, and labels while preserving any draft text). On cold start these suppress the main window, just like `--hidden`
+  - `open-today`: opens an existing note matching today's `DD.MM.YYYY` or `YYYY-MM-DD` date (filename or frontmatter title) or creates `Inbox/DD.MM.YYYY.md` from `Tagesnotiz`
+  - `focus-mode`: shows the main window and toggles Focus mode
+  - `where-was-i`: shows the main window and focuses the active tab's editor, opens the most recent existing note from `NoteMemory`, or opens Quick Open (`Zuletzt geöffnet`)
+  - `inbox-triage`: opens the global dump list or creates `Inbox/Allgemein.md`
+- Cold-start non-capture actions defer `app-action` IPC onto `did-finish-load` and queue in the renderer until startup tab restoration finishes
+- Setup guide for Logi Options+ and Stage 3 haptics hardware verification: `docs/mx-master-4.md`; C# .NET 10 Logi Actions SDK plugin scaffold: `integrations/logi-actions/`
 
 ---
 

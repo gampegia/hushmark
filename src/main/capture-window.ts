@@ -14,7 +14,7 @@ export const CAPTURE_SIZE = { width: 560, height: 96 }
 export const OFFSCREEN_X = -10000
 
 export interface CaptureWindow {
-  open(): void
+  open(listQuery?: string): void
   setBackgroundColor(color: string): void
   setTheme(theme: ResolvedTheme): void
   destroy(): void
@@ -54,6 +54,7 @@ export function createCaptureWindow(
   const background = !!opts.background
   let win: BrowserWindow | null = null
   let pendingOpen = false
+  let pendingListQuery: string | undefined
   let destroyed = false
   // Counts present() calls: a slow submit's ok must not hide a window the user opened again (I2)
   let opens = 0
@@ -102,17 +103,18 @@ export function createCaptureWindow(
     w.on('closed', () => {
       if (win === w) win = null
       pendingOpen = false
+      pendingListQuery = undefined
     })
     if (process.env.ELECTRON_RENDERER_URL) void w.loadURL(`${process.env.ELECTRON_RENDERER_URL}/capture.html`)
     else void w.loadFile(join(__dirname, '../renderer/capture.html'))
     return w
   }
 
-  function present(w: BrowserWindow): void {
+  function present(w: BrowserWindow, listQuery?: string): void {
     if (w.isDestroyed()) return
     opens++
     if (opts.theme) w.webContents.send('theme-changed', opts.theme())
-    w.webContents.send('capture:show', service.state())
+    w.webContents.send('capture:show', listQuery !== undefined ? service.state(listQuery) : service.state())
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
     const { x, y } = centerIn(area, CAPTURE_SIZE)
     if (background) {
@@ -183,7 +185,7 @@ export function createCaptureWindow(
   win = make()
 
   return {
-    open() {
+    open(listQuery?: string) {
       if (destroyed) return
       if (!win || win.isDestroyed()) win = make()
       const w = win
@@ -192,15 +194,18 @@ export function createCaptureWindow(
         return
       }
       if (w.webContents.isLoading()) {
+        pendingListQuery = listQuery
         if (pendingOpen) return
         pendingOpen = true
         w.webContents.once('did-finish-load', () => {
           pendingOpen = false
-          if (win === w) present(w)
+          const query = pendingListQuery
+          pendingListQuery = undefined
+          if (win === w) present(w, query)
         })
         return
       }
-      present(w)
+      present(w, listQuery)
     },
     setBackgroundColor(color: string) {
       if (win && !win.isDestroyed()) win.setBackgroundColor(color)

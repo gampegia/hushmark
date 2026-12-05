@@ -125,8 +125,7 @@ function stamp(d = new Date()): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
 }
 
-export function fillPlaceholders(text: string, title = ''): string {
-  const d = new Date()
+export function fillPlaceholders(text: string, title = '', d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0')
   return text
     .replace(/\{\{date\}\}/g, `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`)
@@ -356,7 +355,7 @@ export class Vault {
     return { path: newRel, change, ...this.updateLinks(oldPaths, change) }
   }
 
-  createNote(folderRel: string, template?: string): CreatedNote {
+  createNote(folderRel: string, template?: string, now = new Date()): CreatedNote {
     const dir = this.abs(folderRel)
     mkdirSync(dir, { recursive: true })
     let title = ''
@@ -365,18 +364,61 @@ export class Vault {
       const tplFile = join(this.root, TEMPLATE_DIR, template + '.md')
       if (existsSync(tplFile)) {
         const tpl = parseNote(readFileSync(tplFile, 'utf8'))
-        title = fillPlaceholders(getStr(tpl.doc, 'title'))
-        body = fillPlaceholders(tpl.body, title)
+        title = fillPlaceholders(getStr(tpl.doc, 'title'), '', now)
+        body = fillPlaceholders(tpl.body, title, now)
       }
     }
-    const now = localIso()
+    const isoNow = localIso()
     const file = this.writeNewNote(
       dir,
       sanitizeName(title || 'Unbenannt'),
-      { id: newId(), title, created: now, updated: now, ...(template ? { template } : {}), schema: SCHEMA_VERSION },
+      { id: newId(), title, created: isoNow, updated: isoNow, ...(template ? { template } : {}), schema: SCHEMA_VERSION },
       body
     )
     return { path: this.rel(file), hasCursor: body.includes('{{cursor}}') }
+  }
+
+  /** Finds today's note (DD.MM.YYYY or YYYY-MM-DD by filename or title), or creates one in Inbox. */
+  findOrCreateToday(now = new Date()): CreatedNote & { created: boolean } {
+    const p = (n: number) => String(n).padStart(2, '0')
+    const deDate = `${p(now.getDate())}.${p(now.getMonth() + 1)}.${now.getFullYear()}`
+    const isoDate = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`
+    const matchesDate = (v: string): boolean => v === deDate || v === isoDate
+
+    const entries = this.allNotes()
+      .map((abs) => ({ abs, rel: this.rel(abs) }))
+      .sort((a, b) => collator.compare(a.rel, b.rel))
+
+    const inboxPrefix = `${INBOX_DIR}/`.toLowerCase()
+    const prioritized = [
+      ...entries.filter((e) => e.rel.toLowerCase().startsWith(inboxPrefix)),
+      ...entries.filter((e) => !e.rel.toLowerCase().startsWith(inboxPrefix))
+    ]
+
+    for (const e of prioritized) {
+      if (matchesDate(basename(e.rel, extname(e.rel)))) {
+        return { path: e.rel, hasCursor: false, created: false }
+      }
+    }
+    for (const e of prioritized) {
+      try {
+        const stem = basename(e.rel, extname(e.rel))
+        const { title } = extractTitleAndBodyFast(readFileSync(e.abs, 'utf8'), stem)
+        if (matchesDate(title.trim())) {
+          return { path: e.rel, hasCursor: false, created: false }
+        }
+      } catch {
+        /* ignore unreadable note */
+      }
+    }
+
+    const tplFile = join(this.root, TEMPLATE_DIR, 'Tagesnotiz.md')
+    if (existsSync(tplFile)) {
+      const note = this.createNote(INBOX_DIR, 'Tagesnotiz', now)
+      return { ...note, created: true }
+    }
+    const created = this.createNoteWithContent(INBOX_DIR, deDate, '')
+    return { path: created.path, hasCursor: false, created: true }
   }
 
   /** Creates a note with the given title and body (used by the MCP server). */

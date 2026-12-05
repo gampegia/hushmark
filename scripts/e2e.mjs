@@ -2,11 +2,12 @@
 // Startet die gebaute App mit einem Test-Notizordner, tippt, beendet hart (wie Absturz) und prüft die Dateien.
 // Aufruf: npm run build && node scripts/e2e.mjs [screenshot-ordner]
 import { _electron as electron } from 'playwright-core'
+import electronPath from 'electron'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { execSync } from 'node:child_process'
+import { execFile, execSync } from 'node:child_process'
 import { callTool, runSmoke } from './mcp-smoke.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -1947,6 +1948,34 @@ check(
   `Mermaid PDF-Export: gültiges PDF (${mermaidPdfBuf.length} Bytes)`
 )
 await app.evaluate(({ app }) => app.emit('hushmark-test-save-dialog', null))
+
+// ---------- 7n. CLI --action ueber Single-Instance Named Pipe ----------
+{
+  const runAction = (action) =>
+    new Promise((resolve) => {
+      execFile(electronPath, [root, '--action', action], { env, timeout: 10000 }, (err) => resolve(!err))
+    })
+
+  const focusOnOk = await runAction('focus-mode')
+  await win.waitForSelector('#app.focus-mode')
+  const focusOffOk = await runAction('focus-mode')
+  await win.waitForSelector('#app:not(.focus-mode)')
+  check(focusOnOk && focusOffOk, 'CLI --action focus-mode schaltet Fokus-Modus ueber Named Pipe um')
+
+  const now = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  const todayTitle = `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()}`
+  const todayOk = await runAction('open-today')
+  await waitFor(() => existsSync(join(vault, 'Inbox', `${todayTitle}.md`)))
+  await win.waitForFunction(
+    (t) => document.querySelector('.note-view.active .note-title')?.value === t,
+    todayTitle
+  )
+  check(todayOk, `CLI --action open-today legt Inbox/${todayTitle}.md an und oeffnet sie`)
+
+  const unknownOk = await runAction('unknown-action')
+  check(!unknownOk, 'CLI --action mit unbekannter Aktion liefert Fehler-Exitcode')
+}
 
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })

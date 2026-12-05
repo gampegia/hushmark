@@ -154,6 +154,18 @@ describe('createCaptureWindow', () => {
     expect(w.calls).toEqual(['setAlwaysOnTop true', 'setBounds 2600,472,560x96', 'show', 'focus'])
   })
 
+  it('open(listQuery) forwards listQuery to service.state both immediately and after did-finish-load', () => {
+    const s = fakeService()
+    const c = createCaptureWindow(s, { background: false })
+    const w = win()
+    c.open('Work')
+    loaded(w)
+    expect(s.state).toHaveBeenCalledWith('Work')
+    w.emit('blur')
+    c.open('Inbox')
+    expect(s.state).toHaveBeenCalledWith('Inbox')
+  })
+
   it('open while the page is still loading waits for did-finish-load, once', () => {
     const c = createCaptureWindow(fakeService(), { background: false })
     const w = win()
