@@ -540,6 +540,18 @@ const ms = Date.now() - t0
 console.log(`Erfassen-Fenster bereit nach ${ms} ms`)
 check(ms < 500, `Erfassen-Fenster tippbereit in unter 500 ms (${ms} ms)`)
 check((await isVisible(app, 'index.html')) === false && (await isVisible(app, 'capture.html')) === true, 'Hauptfenster bleibt versteckt, Erfassen-Fenster sichtbar')
+check(
+  await cap.evaluate(() => {
+    const mic = document.getElementById('capture-mic')
+    return (
+      !!mic &&
+      mic.tabIndex === -1 &&
+      mic.getAttribute('aria-label') === 'Diktieren (Ctrl+M)' &&
+      mic.dataset.state === 'idle'
+    )
+  }),
+  'Diktieren-Button im Erfassen-Fenster vorhanden'
+)
 await cap.keyboard.type('Erste Idee')
 await cap.keyboard.press('Enter')
 const globalFile = join(vault, 'Inbox', 'Allgemein.md')

@@ -1,9 +1,11 @@
 // App-Einstellungen (nicht die Notizen!) in %APPDATA%\Notizen\config.json
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { NoteRef, UiState } from '../shared/api'
+import type { DictationConfig, NoteRef, UiState } from '../shared/api'
 import { DEFAULT_THEME, normalizeTheme } from '../shared/theme'
 import { atomicWrite } from './atomic'
+
+export type { DictationConfig } from '../shared/api'
 
 export interface Bounds {
   x?: number
@@ -32,6 +34,7 @@ export interface Config {
   trayHintShown: boolean
   autostartInitialized: boolean
   capture: CaptureConfig
+  dictation?: DictationConfig
 }
 
 export const DEFAULT_UI: UiState = {
@@ -92,6 +95,30 @@ function normalizeCapture(raw: unknown): CaptureConfig {
   }
 }
 
+function nonEmptyString(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined
+  const t = v.trim()
+  return t ? t : undefined
+}
+
+/** Keeps only well-typed dictation settings; returns undefined when nothing valid is set. */
+export function normalizeDictation(raw: unknown): DictationConfig | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const d = raw as Record<string, unknown>
+  const out: DictationConfig = {}
+  const command = nonEmptyString(d.command)
+  if (command) out.command = command
+  const modelPath = nonEmptyString(d.modelPath)
+  if (modelPath) out.modelPath = modelPath
+  const language = nonEmptyString(d.language)
+  if (language) out.language = language
+  if (Array.isArray(d.argsTemplate)) {
+    const args = d.argsTemplate.filter((a): a is string => typeof a === 'string')
+    if (args.length > 0) out.argsTemplate = args
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 export class ConfigStore {
   private file: string
   data: Config
@@ -117,6 +144,7 @@ export class ConfigStore {
         // Kaputte Einstellungen: mit Standardwerten weiter (Notizen sind davon nicht betroffen).
       }
     }
+    const dictation = normalizeDictation(loaded.dictation)
     this.data = {
       ...defaults,
       ...loaded,
@@ -131,8 +159,10 @@ export class ConfigStore {
         focusTypewriter: loaded.ui?.focusTypewriter === true,
         theme: normalizeTheme(loaded.ui?.theme)
       },
-      capture: normalizeCapture(loaded.capture)
+      capture: normalizeCapture(loaded.capture),
+      dictation
     }
+    if (!dictation) delete this.data.dictation
   }
 
   save(): void {

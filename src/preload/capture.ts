@@ -28,6 +28,7 @@ const api: CaptureApi = {
   onShow: (cb) => void ipcRenderer.on('capture:show', (_e, s: CaptureState) => cb(s)),
   saveDraft: (text, list) => ipcRenderer.send('capture:draft', text, list),
   submit: (text, list) => ipcRenderer.invoke('capture:submit', text, list),
+  transcribe: (wavBytes) => ipcRenderer.invoke('capture:transcribe', wavBytes),
   cancel: () => ipcRenderer.send('capture:cancel'),
   hide: () => ipcRenderer.send('capture:hide')
 }
