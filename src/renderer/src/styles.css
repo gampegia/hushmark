@@ -541,9 +541,15 @@ kbd {
 .search-hit:hover { background: var(--bg-subtle); }
 .search-hit.focus { background: var(--bg-hover); }
 .search-hit:active { background: var(--bg-active); }
+.search-hit .hit-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.search-hit .hit-head .hit-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-hit .hit-head .hit-path { margin-left: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-hit .hit-score { margin-left: auto; flex: none; color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.search-hit .hit-heading { color: var(--text-muted); font-size: 11.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .search-hit .hit-title { font-weight: 500; }
 .search-hit .hit-path { color: var(--text-muted); font-size: 12px; margin-left: 6px; }
 .search-hit .hit-snippet { color: var(--text-muted); font-size: 12.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-hit .hit-snippet.semantic { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.4; }
 .search-hit mark { background: var(--highlight); color: var(--text); border-radius: 3px; padding: 0 1px; }
 .search-section { padding: 8px 10px 4px; font-size: 12px; color: var(--text-muted); cursor: default; }
 /* More room above a header than below it, so each header binds to its own rows */

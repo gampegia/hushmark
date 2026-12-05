@@ -76,6 +76,7 @@ schema: 1
 ├─ .templates/               ← templates (plain .md files)
 └─ .notes/
    ├─ history/               ← version history
+   ├─ semantic-index.json    ← local semantic search cache (can always be rebuilt)
    └─ config.json            ← settings (can always be rebuilt)
 ```
 
@@ -230,7 +231,10 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 ### Search
 - `Ctrl+P`: open note by title or folder path. With an empty query it shows recent notes and favorites
 - `Ctrl+Shift+F`: full-text search across note titles, folder paths, and bodies
-- Matching is multi-term (every whitespace-separated term must match) and case-, accent-, and `ß`-insensitive (`ubersicht` finds "Übersicht", `strasse` finds "Straße")
+- `Semantisch` chip (`Tab` cycles `Titel` -> `Volltext` -> `Semantisch` -> `Titel`, or command palette `nav.semanticSearch` "Semantische Suche …"): local offline meaning-and-concept search across titles, folders, headings, and ~40 to 500 character Markdown-cleaned passages
+- Semantic matching applies DE/EN diacritic/`ß` folding, `ae`/`oe`/`ue` normalization, lightweight DE/EN rule-based stemming, query stopword filtering (falling back to all terms when all query words are stopwords), curated DE/EN synonym clusters (1.0 original stem weight, 0.45 synonym weight), and German compound matching. Results rank via BM25 (`k1=1.2, b=0.75`), TF-IDF cosine similarity, phrase/proximity bonuses, and title/heading/folder boosts normalized to a 0 to 100 score, selecting the best passage per note
+- Semantic hits render title, folder path, percentage score (`.hit-score`), optional heading breadcrumb (`.hit-heading`), and a highlighted passage snippet (`.hit-snippet.semantic`). Indexed lazily in `.notes/semantic-index.json` with `mtimeMs`/`size` diffing and updated incrementally without ever modifying `.md` files
+- Matching in `Ctrl+P` and `Ctrl+Shift+F` is multi-term (every whitespace-separated term must match) and case-, accent-, and `ß`-insensitive (`ubersicht` finds "Übersicht", `strasse` finds "Straße")
 - Deterministic 5-tier ranking with German locale tie-breaking: exact title > title prefix > all terms in title (contiguous phrase > word boundary > earlier position) > title/folder + body > body-only (contiguous phrase > tight multi-term span within 120 characters > word start)
 - Full-text body hits show a ~140-character plain-text snippet anchored on the tightest match cluster with Markdown markers stripped and links unwrapped (title-only hits omit the snippet). Matching terms are highlighted with `<mark>` in titles, folder paths, and snippets
 

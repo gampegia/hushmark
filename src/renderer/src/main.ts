@@ -14,7 +14,7 @@ import { NoteMemory } from './note-memory'
 import { openPalette } from './palette'
 import { pushRecent, sanitizeRecent } from './recent-commands'
 import { Ribbon } from './ribbon'
-import { openSearch } from './search'
+import { openSearch, type SearchMode } from './search'
 import { SlashMenu } from './slash-menu'
 import { isTemplatePath, Tabs } from './tabs'
 import { api, closeMenu, errorText, showMenu, toast } from './ui'
@@ -39,7 +39,7 @@ memory.onChange = () => {
   renderFavorites()
   saveState()
 }
-const search = (mode: 'title' | 'text') =>
+const search = (mode: SearchMode) =>
   openSearch(explorer, tabs, mode, { quick: () => memory.quick(tabs.active?.id || null, treePaths()) })
 let switchingVault = false
 /** Command palette: recently used command ids, most recent first */

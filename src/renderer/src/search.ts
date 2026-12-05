@@ -1,5 +1,5 @@
-// Suche: Ctrl+P = Notiz per Titel öffnen, Ctrl+Shift+F = Volltext.
-import type { SearchHit, TreeNode } from '../../shared/api'
+// Suche: Ctrl+P = Notiz per Titel öffnen, Ctrl+Shift+F = Volltext, Semantisch = Bedeutungssuche.
+import type { SearchHit, SemanticSearchHit, TreeNode } from '../../shared/api'
 import {
   compareSearchScores,
   highlightMatchesHtml,
@@ -7,13 +7,21 @@ import {
   tokenizeQuery,
   type SearchScore
 } from '../../shared/search-match'
+import { highlightSemanticMatchesHtml } from '../../shared/semantic-search'
 import type { Explorer } from './explorer'
 import { icon } from './icons'
 import type { QuickRows } from './note-memory'
 import type { Tabs } from './tabs'
 import { api, el, escapeHtml } from './ui'
 
-type Mode = 'title' | 'text'
+export type SearchMode = 'title' | 'text' | 'semantic'
+type AnySearchHit = SearchHit | SemanticSearchHit
+
+const MODE_ORDER: readonly SearchMode[] = ['title', 'text', 'semantic']
+
+function isSemanticHit(h: AnySearchHit): h is SemanticSearchHit {
+  return 'score' in h && Array.isArray(h.matchedTerms)
+}
 
 /** Alle Notizen des Baums (ohne Ordner), in Baumreihenfolge. */
 export function collectNotes(node: TreeNode, out: TreeNode[] = []): TreeNode[] {
@@ -43,7 +51,7 @@ export interface SearchOptions {
   quick?: () => QuickRows
 }
 
-export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title', opts: SearchOptions = {}): void {
+export function openSearch(explorer: Explorer, tabs: Tabs, mode: SearchMode = 'title', opts: SearchOptions = {}): void {
   if (document.querySelector('.search-box')) return
   const overlay = el('div', 'overlay')
   const box = el('div', 'search-box')
@@ -53,14 +61,15 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title',
   const modes = el('div', 'search-modes')
   const chipTitle = el('button', 'chip', 'Titel')
   const chipText = el('button', 'chip', 'Volltext')
-  modes.append(chipTitle, chipText)
+  const chipSemantic = el('button', 'chip', 'Semantisch')
+  modes.append(chipTitle, chipText, chipSemantic)
   head.append(input, modes)
   const results = el('div', 'search-results')
   box.append(head, results)
   overlay.append(box)
   document.body.append(overlay)
 
-  let hits: SearchHit[] = []
+  let hits: AnySearchHit[] = []
   // Quick list only: section headers (shown before hits[start]) and starred rows
   let sections: { label: string; start: number }[] = []
   let starred = new Set<number>()
@@ -69,6 +78,7 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title',
   let seq = 0
 
   const close = () => {
+    clearTimeout(timer)
     overlay.remove()
     if (tabs.active && !tabs.active.editor.isDestroyed) tabs.active.editor.view.focus()
   }
@@ -77,7 +87,14 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title',
     results.innerHTML = ''
     const q = input.value.trim()
     if (!hits.length) {
-      results.append(el('div', 'search-empty', q ? 'Nichts gefunden' : mode === 'title' ? 'Titel eingeben …' : 'Suchbegriff eingeben …'))
+      const emptyText = q
+        ? 'Nichts gefunden'
+        : mode === 'title'
+          ? 'Titel eingeben …'
+          : mode === 'text'
+            ? 'Suchbegriff eingeben …'
+            : 'Frage oder Thema eingeben …'
+      results.append(el('div', 'search-empty', emptyText))
       return
     }
     hits.forEach((h, i) => {
@@ -86,13 +103,27 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title',
       row.dataset.path = h.path
       const folder = h.path.includes('/') ? h.path.slice(0, h.path.lastIndexOf('/')) : ''
       const titleText = h.title || 'Unbenannt'
-      const titleHtml = q ? highlightMatchesHtml(titleText, q, escapeHtml) : escapeHtml(titleText)
-      const folderHtml = q ? highlightMatchesHtml(folder, q, escapeHtml) : escapeHtml(folder)
-      const snippetHtml = h.snippet ? (q ? highlightMatchesHtml(h.snippet, q, escapeHtml) : escapeHtml(h.snippet)) : ''
-      row.innerHTML =
-        `<div><span class="hit-title">${titleHtml}</span>${starred.has(i) ? `<span class="hit-star">${icon('star', 12)}</span>` : ''}` +
-        `<span class="hit-path">${folderHtml}</span></div>` +
-        (snippetHtml ? `<div class="hit-snippet">${snippetHtml}</div>` : '')
+      if (mode === 'semantic' && isSemanticHit(h)) {
+        const titleHtml = highlightSemanticMatchesHtml(titleText, h.matchedTerms, escapeHtml)
+        const folderHtml = highlightSemanticMatchesHtml(folder, h.matchedTerms, escapeHtml)
+        const scoreVal = Math.max(0, Math.min(100, Math.round(h.score)))
+        const headingHtml = h.heading ? highlightSemanticMatchesHtml(h.heading, h.matchedTerms, escapeHtml) : ''
+        const snippetHtml = h.snippet ? highlightSemanticMatchesHtml(h.snippet, h.matchedTerms, escapeHtml) : ''
+        row.innerHTML =
+          `<div class="hit-head"><span class="hit-title">${titleHtml}</span>` +
+          `<span class="hit-path">${folderHtml}</span>` +
+          `<span class="hit-score">${scoreVal}%</span></div>` +
+          (headingHtml ? `<div class="hit-heading">${headingHtml}</div>` : '') +
+          (snippetHtml ? `<div class="hit-snippet semantic">${snippetHtml}</div>` : '')
+      } else {
+        const titleHtml = q ? highlightMatchesHtml(titleText, q, escapeHtml) : escapeHtml(titleText)
+        const folderHtml = q ? highlightMatchesHtml(folder, q, escapeHtml) : escapeHtml(folder)
+        const snippetHtml = h.snippet ? (q ? highlightMatchesHtml(h.snippet, q, escapeHtml) : escapeHtml(h.snippet)) : ''
+        row.innerHTML =
+          `<div><span class="hit-title">${titleHtml}</span>${starred.has(i) ? `<span class="hit-star">${icon('star', 12)}</span>` : ''}` +
+          `<span class="hit-path">${folderHtml}</span></div>` +
+          (snippetHtml ? `<div class="hit-snippet">${snippetHtml}</div>` : '')
+      }
       row.onclick = () => pick(i)
       results.append(row)
     })
@@ -102,11 +133,14 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title',
   const pick = (i: number) => {
     const h = hits[i]
     if (!h) return
+    clearTimeout(timer)
     overlay.remove()
     void tabs.open(h.path)
   }
 
   const run = () => {
+    clearTimeout(timer)
+    const my = ++seq
     const q = input.value.trim()
     focus = 0
     sections = []
@@ -131,15 +165,14 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title',
       }
       render()
     } else {
-      clearTimeout(timer)
-      const my = ++seq
       if (!q) {
         hits = []
         render()
         return
       }
+      const targetMode = mode
       timer = window.setTimeout(async () => {
-        const r = await api.search(q)
+        const r = targetMode === 'semantic' ? await api.semanticSearch(q) : await api.search(q)
         if (my !== seq) return
         hits = r
         render()
@@ -147,17 +180,20 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title',
     }
   }
 
-  const setMode = (m: Mode) => {
+  const setMode = (m: SearchMode) => {
     mode = m
     chipTitle.classList.toggle('on', m === 'title')
     chipText.classList.toggle('on', m === 'text')
-    input.placeholder = m === 'title' ? 'Notiz öffnen …' : 'In allen Notizen suchen …'
+    chipSemantic.classList.toggle('on', m === 'semantic')
+    input.placeholder =
+      m === 'title' ? 'Notiz öffnen …' : m === 'text' ? 'In allen Notizen suchen …' : 'Frage oder Thema eingeben …'
     input.focus()
     run()
   }
 
   chipTitle.onclick = () => setMode('title')
   chipText.onclick = () => setMode('text')
+  chipSemantic.onclick = () => setMode('semantic')
   input.addEventListener('input', run)
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') close()
@@ -174,7 +210,9 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title',
       pick(focus)
     } else if (e.key === 'Tab') {
       e.preventDefault()
-      setMode(mode === 'title' ? 'text' : 'title')
+      const step = e.shiftKey ? -1 : 1
+      const next = MODE_ORDER[(MODE_ORDER.indexOf(mode) + step + MODE_ORDER.length) % MODE_ORDER.length]
+      setMode(next)
     }
   })
   overlay.addEventListener('mousedown', (e) => {

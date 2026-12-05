@@ -103,6 +103,15 @@ export interface SearchHit {
   snippet: string
 }
 
+export interface SemanticSearchHit {
+  path: string
+  title: string
+  score: number
+  snippet: string
+  heading?: string
+  matchedTerms: string[]
+}
+
 export interface Backlink {
   path: string
   title: string
@@ -182,6 +191,7 @@ export interface NotesApi {
   listTemplates(): Promise<string[]>
   createTemplate(name: string): Promise<string>
   search(query: string): Promise<SearchHit[]>
+  semanticSearch(query: string): Promise<SemanticSearchHit[]>
   backlinks(path: string): Promise<Backlink[]>
   exportNote(path: string, format: ExportFormat): Promise<ExportResult>
   exportFolder(folderPath: string, format: ExportFormat): Promise<FolderExportResult>

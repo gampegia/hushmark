@@ -1741,6 +1741,59 @@ await waitFor(async () => (await win.locator('.note-view.active .tiptap table').
 const tableDeletedMd = await waitForFile(() => findMd('Tabellen Test.md'), (t) => !t.includes('KopfA'))
 check(!tableDeletedMd.includes('|'), 'Kontextmenü: Tabelle vollständig gelöscht')
 
+// ---------- 9m. Semantische Suche ----------
+const semDir = join(vault, 'SemantikTest')
+mkdirSync(semDir, { recursive: true })
+writeFileSync(
+  join(semDir, 'Cloud Ausgaben.md'),
+  '---\nid: 01JSEMANTIC0000001\ntitle: Cloud Ausgaben\ncreated: 2026-11-06T14:32:00+01:00\nupdated: 2026-11-06T15:10:00+01:00\nschema: 1\n---\n\n# Infrastruktur\n\nDie monatlichen Kosten für Server und Hosting im Büro steigen.\n'
+)
+writeFileSync(
+  join(semDir, 'Küche.md'),
+  '---\nid: 01JSEMANTIC0000002\ntitle: Küche\ncreated: 2026-11-06T14:33:00+01:00\nupdated: 2026-11-06T15:11:00+01:00\nschema: 1\n---\n\nTomatensuppe kochen.\n'
+)
+await win.waitForSelector('.tree-row:has-text("SemantikTest")')
+
+// Palette: "Semantische Suche …" öffnet direkt im Semantisch-Modus und findet Synonyme über Sprachgrenzen hinweg
+await openPalette(win, 'Semantische Suche')
+await win.waitForSelector('.palette-row:has(.palette-title:text-is("Semantische Suche …"))')
+await win.click('.palette-row:has(.palette-title:text-is("Semantische Suche …"))')
+await waitForFocus(win, '.overlay .search-input')
+check((await win.locator('.search-modes .chip.on').innerText()).trim() === 'Semantisch', 'Semantische Suche: Chip „Semantisch“ ist aktiv')
+
+await win.keyboard.type('expenses in buero')
+await win.waitForSelector('.search-hit .hit-score')
+const semHits = await win.evaluate(() =>
+  [...document.querySelectorAll('.search-hit')].map((row) => ({
+    title: row.querySelector('.hit-title')?.textContent?.trim() ?? '',
+    score: row.querySelector('.hit-score')?.textContent?.trim() ?? '',
+    heading: row.querySelector('.hit-heading')?.textContent?.trim() ?? '',
+    snippet: row.querySelector('.hit-snippet.semantic')?.textContent?.trim() ?? '',
+    marks: [...row.querySelectorAll('mark')].map((m) => m.textContent ?? '')
+  }))
+)
+check(
+  semHits[0]?.title === 'Cloud Ausgaben' &&
+    /^\d+%$/.test(semHits[0]?.score ?? '') &&
+    semHits[0]?.heading === 'Infrastruktur' &&
+    semHits[0]?.snippet.includes('Kosten') &&
+    semHits[0]?.marks.length >= 2,
+  `Semantische Suche: Synonym- & Digraph-Match, Score, Heading und Marks (${semHits[0]?.title}, ${semHits[0]?.score})`
+)
+await win.keyboard.press('Escape')
+await win.waitForSelector('.overlay', { state: 'detached' })
+
+// Tab-Zyklus: Titel -> Volltext -> Semantisch -> Titel
+await win.keyboard.press('Control+P')
+await waitForFocus(win, '.overlay .search-input')
+await win.keyboard.press('Tab')
+await win.keyboard.press('Tab')
+check((await win.locator('.search-modes .chip.on').innerText()).trim() === 'Semantisch', 'Tab-Zyklus wechselt bis Semantisch')
+await win.keyboard.press('Tab')
+check((await win.locator('.search-modes .chip.on').innerText()).trim() === 'Titel', 'Tab-Zyklus kehrt zu Titel zurück')
+await win.keyboard.press('Escape')
+await win.waitForSelector('.overlay', { state: 'detached' })
+
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
 await win.click('.menu-item:has-text("Löschen")')
