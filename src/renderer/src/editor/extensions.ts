@@ -20,6 +20,7 @@ import { aiPaste } from './nodes/ai-paste'
 import { markdownSafety } from './nodes/markdown-safety'
 import { Callout, CalloutKeys, CalloutTitle, QuoteBlockquote } from './nodes/callout'
 import { createCodeBlock } from './nodes/code-highlight'
+import { withMermaidNodeView, type MermaidRenderer } from './nodes/mermaid'
 import { EmojiShortcode } from './nodes/emoji-shortcode'
 import { FootnoteDef, FootnoteGroup, FootnoteLiteral, FootnoteRef, FootnoteView } from './nodes/footnotes'
 import { KeptEscape, MathBlock, MathInline, TexSource } from './nodes/math'
@@ -46,6 +47,8 @@ export interface ExtensionOptions {
   isFocusDim?: () => boolean
   /** True while focus mode typewriter scrolling is active. Default: never. */
   isFocusTypewriter?: () => boolean
+  /** Optional custom Mermaid renderer (used by unit tests; defaults to offline bundled Mermaid). */
+  renderMermaid?: MermaidRenderer
 }
 
 const KATEX_OPTIONS = { throwOnError: false, trust: false }
@@ -204,7 +207,7 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
       codeBlock: false // createCodeBlock (syntax colors)
     }),
     TightDocument,
-    createCodeBlock(),
+    withMermaidNodeView(createCodeBlock(), opts.renderMermaid),
     NumericOrderedList,
     HeadingListItem,
     QuoteBlockquote,

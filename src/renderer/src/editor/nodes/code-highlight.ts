@@ -1,7 +1,6 @@
 // Syntax colors for fenced code blocks (display only: decorations never change the document).
 // Own plugin instead of CodeBlockLowlight's, which re-highlights every block whenever the cursor sits
 // in any code block and auto-detects unknown languages (preflight M5, m14).
-import type { AnyExtension } from '@tiptap/core'
 import { CodeBlock } from '@tiptap/extension-code-block'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
@@ -125,10 +124,10 @@ function codeHighlight(): Plugin<DecorationSet> {
 }
 
 /** StarterKit's CodeBlock (Markdown, options, commands, spec.code unchanged) plus syntax colors. */
-export function createCodeBlock(): AnyExtension {
+export function createCodeBlock(): typeof CodeBlock {
   return CodeBlock.extend({
     addProseMirrorPlugins() {
       return [...(this.parent?.() ?? []), codeHighlight()]
     }
-  }).configure({ defaultLanguage: null })
+  }).configure({ defaultLanguage: null }) as typeof CodeBlock
 }

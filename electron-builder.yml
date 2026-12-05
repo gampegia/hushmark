@@ -20,6 +20,8 @@ extraResources:
     to: katex/fonts
     filter:
       - '*.woff2'
+  - from: node_modules/mermaid/dist/mermaid.min.js
+    to: mermaid/mermaid.min.js
 # vorhandene Electron-Dateien nutzen statt erneut herunterladen
 electronDist: node_modules/electron/dist
 npmRebuild: false

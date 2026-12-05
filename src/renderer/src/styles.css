@@ -470,6 +470,26 @@ kbd {
 .tiptap textarea.math-source { display: block; width: 100%; resize: none; text-align: left; font-size: 13px; line-height: 1.55; overflow: hidden; }
 .tiptap .math-source.math-invalid { color: var(--math-error); }
 .tiptap .math-editing:has(.math-invalid) { outline-color: var(--math-error); }
+/* Mermaid diagrams: calm preview at rest, real code block while editing or on syntax error */
+.tiptap .mermaid-block { margin: 0.8em 0; border-radius: var(--radius); }
+.tiptap .mermaid-preview {
+  padding: 12px 16px; border-radius: var(--radius); background: var(--bg-subtle);
+  text-align: center; overflow-x: auto; cursor: pointer;
+}
+.tiptap .mermaid-preview svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+@media (hover: hover) and (pointer: fine) {
+  .tiptap .mermaid-preview { transition: background-color 120ms ease; }
+  .tiptap .mermaid-preview:hover { background: var(--bg-hover); }
+}
+.tiptap .mermaid-preview:focus-visible,
+.tiptap .mermaid-block.ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tiptap .mermaid-block.mermaid-ready:not(.mermaid-editing) > .mermaid-source { display: none; }
+.tiptap .mermaid-block:not(.mermaid-ready) > .mermaid-preview,
+.tiptap .mermaid-block.mermaid-editing > .mermaid-preview { display: none; }
+.tiptap .mermaid-block > .mermaid-source { margin: 0; }
+.tiptap .mermaid-block.mermaid-editing > .mermaid-source { background: var(--math-edit-bg); outline: 1px solid var(--math-edit-ring); }
+.tiptap .mermaid-hint { margin-top: 4px; font-size: 12px; color: var(--math-error); }
+.tiptap .mermaid-hint[hidden] { display: none; }
 .tiptap p.is-editor-empty:first-child::before {
   content: attr(data-placeholder); color: var(--text-faint); float: left; height: 0; pointer-events: none;
 }
@@ -814,7 +834,8 @@ kbd {
   .bl-chev,
   .bl-row,
   :where(.note-title, .note-meta, .tiptap > :not(ul):not(ol):not(.ProseMirror-gapcursor), .tiptap > :is(ul, ol) > li),
-  .tiptap .math-block {
+  .tiptap .math-block,
+  .tiptap .mermaid-preview {
     transition: none;
   }
 }

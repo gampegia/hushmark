@@ -47,6 +47,7 @@ Markdown rendering:
 - Formulas: `$x^2$` is an inline formula, `$$` on its own lines is a block formula. Click a formula to edit its source, `Enter` closes it (`Ctrl+Enter` in a block formula). Prices like `$5 and $10` stay text.
 - Pasting an AI answer (ChatGPT, Claude): formulas, headings, lists, tables, code and links arrive as clean Markdown. Chat code-block headers and copy buttons are removed. Pasting into code stays verbatim.
 - Code blocks are colored for 19 languages. Unknown languages stay uncolored.
+- Mermaid diagrams: fenced `mermaid` code blocks render offline in the editor (theme-aware, click to edit the underlying code, quiet `Diagramm-Syntaxfehler` hint on invalid or empty source) and export as static inline SVGs in HTML and PDF without adding JavaScript to exported files.
 - Callouts (`> [!NOTE]`, `> [!TIP]`, `> [!WARNING]` and others) are shown as boxes with an icon. An empty title shows a German default title (display only).
 - Tables: GFM tables with a single-paragraph header row and body cells. `Enter` moves to the cell below, `Tab` moves across cells or adds a row at the end, right-clicking a cell (links keep precedence) opens the table context menu, and the command palette (`Ctrl+Shift+P`, `Tabelle` group) provides row, column, alignment, and delete actions. Multi-line pastes into a single cell are joined with spaces so cells never insert `<br>`.
 - Footnotes (`[^a]`) show a number. The numbers are display only, the file keeps your labels.
@@ -121,10 +122,12 @@ npm run dist                            # build the installer into dist\
 | `src/renderer/src/ribbon.ts` | Formatting toolbar: add the command in `commands.ts`, then its id in `GROUPS` |
 | `src/renderer/src/editor/syntax/` | Markdown scanners: formulas, callouts, footnotes, raw HTML, escaping |
 | `src/renderer/src/editor/paste/` | Paste handling: HTML cleanup and TeX recovery, Markdown detection |
-| `src/renderer/src/editor/nodes/` | Editor nodes and views: table, math, callout, footnote, emoji shortcodes, raw HTML, code highlighting, AI paste |
+| `src/renderer/src/editor/nodes/` | Editor nodes and views: table, math, callout, footnote, emoji shortcodes, raw HTML, code highlighting, Mermaid diagrams, AI paste |
 | `src/shared/emoji-shortcodes.ts` | Curated zero-dependency emoji shortcode map and boundary-safe scanner |
+| `src/shared/mermaid.ts` | Shared Mermaid language check and SVG XSS sanitizer |
 | `src/shared/theme.ts` | Theme modes (`system`, `light`, `dark`), normalization, window background colors, no Electron |
 | `src/main/katex-assets.ts` | Loads KaTeX CSS and inlines `.woff2` fonts for standalone export |
+| `src/main/export-mermaid.ts` | Collects Mermaid blocks and pre-renders static SVGs in a locked-down hidden window for export |
 | `src/main/export-html.ts` | Pure Markdown-to-HTML export pipeline (KaTeX, callouts, footnotes, code colors, light print CSS) |
 | `src/main/export-folder.ts` | Folder export pipeline: linked HTML directory tree and single merged A4 PDF builder |
 | `src/main/export-pdf.ts` | Locked-down hidden window printing exported HTML to A4 PDF |

@@ -6,6 +6,7 @@ import type { NoteData } from '../shared/api'
 import { calloutDefaultLabel, calloutIconSvg } from '../shared/callout-meta'
 import { lowlight } from '../shared/code-languages'
 import { findEmojiShortcodeStart, scanEmojiShortcode } from '../shared/emoji-shortcodes'
+import { sanitizeMermaidSvg } from '../shared/mermaid'
 import { formatMeta } from '../shared/note-meta'
 import { calloutKind, parseCalloutMarker } from '../shared/syntax/callout-scan'
 import { numberFootnotes, rawDefinitionIds } from '../shared/syntax/footnote-numbers'
@@ -21,6 +22,7 @@ export interface ExportHtmlOptions {
   katexCss?: string | (() => string)
   footnotePrefix?: string
   resolveNoteLink?: (href: string) => string | null
+  mermaidSvgs?: ReadonlyMap<string, string>
 }
 
 export interface RenderedNoteBody {
@@ -338,23 +340,27 @@ body {
   font-family: var(--font-mono); font-size: 0.85em; color: var(--math-error);
   text-decoration: underline wavy var(--math-error); text-decoration-thickness: 1px; text-underline-offset: 3px;
 }
+.doc-body .mermaid-diagram { margin: 0.8em 0; text-align: center; }
+.doc-body .mermaid-diagram svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
 @media print {
   @page { size: A4; margin: 20mm 18mm; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body { padding: 0; background: var(--bg); }
   .doc-page { max-width: none; padding: 0; }
   h1, h2, h3, h4, h5, h6 { break-after: avoid; page-break-after: avoid; }
-  .callout, .math-block, blockquote, img, tr, .footnote-def { break-inside: avoid; page-break-inside: avoid; }
+  .callout, .math-block, .mermaid-diagram, blockquote, img, tr, .footnote-def { break-inside: avoid; page-break-inside: avoid; }
   pre { white-space: pre-wrap; word-break: break-word; }
 }
 `
 
-export function renderNoteBody(note: NoteData, options: ExportHtmlOptions = {}): RenderedNoteBody {
+function createExportMarked(options: ExportHtmlOptions = {}): {
+  marked: Marked
+  setFootnotes: (numbers: Map<string, number>, defined: Set<string>) => void
+} {
   const forPdf = options.forPdf === true
   const resolveImage = options.resolveImage ?? (() => null)
   const footnotePrefix = (options.footnotePrefix ?? '').replace(/[^A-Za-z0-9_-]/g, '')
   const resolveNoteLink = options.resolveNoteLink
-  const cleanBody = note.body.replace(/\r\n?/g, '\n')
 
   let probing: string | null = null
   const afterTextLexers = new WeakSet<object>()
@@ -653,6 +659,12 @@ export function renderNoteBody(note: NoteData, options: ExportHtmlOptions = {}):
         const tag = (lang || '').match(/^\S+/)?.[0] ?? ''
         const normalized = tag.toLowerCase()
         const clean = text.replace(/\n$/, '')
+        if (normalized === 'mermaid') {
+          const rawSvg = options.mermaidSvgs?.get(clean)
+          const svg = rawSvg ? sanitizeMermaidSvg(rawSvg) : null
+          if (svg) return `<figure class="mermaid-diagram">${svg}</figure>\n`
+          return `<pre><code class="language-mermaid">${escapeHtml(clean)}</code></pre>\n`
+        }
         if (normalized && lowlight.registered(normalized)) {
           const highlighted = renderHast(lowlight.highlight(normalized, clean).children as HastNode[])
           return `<pre><code class="language-${escapeHtml(normalized)}">${highlighted}</code></pre>\n`
@@ -732,11 +744,28 @@ export function renderNoteBody(note: NoteData, options: ExportHtmlOptions = {}):
     }
   })
 
-  const tokens = m.lexer(cleanBody)
+  return {
+    marked: m,
+    setFootnotes: (numbers: Map<string, number>, defined: Set<string>) => {
+      footnoteNumbers = numbers
+      definedSet = defined
+    }
+  }
+}
+
+/** Lexes Markdown using the export pipeline's exact fence, raw-block, math, and callout rules. */
+export function lexExportMarkdown(markdown: string): Token[] {
+  const { marked } = createExportMarked()
+  return marked.lexer(markdown.replace(/\r\n?/g, '\n'))
+}
+
+export function renderNoteBody(note: NoteData, options: ExportHtmlOptions = {}): RenderedNoteBody {
+  const cleanBody = note.body.replace(/\r\n?/g, '\n')
+  const { marked, setFootnotes } = createExportMarked(options)
+  const tokens = marked.lexer(cleanBody)
   const info = collectPassInfo(tokens)
-  footnoteNumbers = numberFootnotes(info.refIds, info.defIds)
-  definedSet = new Set(info.defIds)
-  const bodyHtml = m.parser(tokens)
+  setFootnotes(numberFootnotes(info.refIds, info.defIds), new Set(info.defIds))
+  const bodyHtml = marked.parser(tokens)
 
   const title = note.title.trim()
   const docTitle = title || basename(note.path.replace(/\\/g, '/'), '.md') || 'Unbenannt'

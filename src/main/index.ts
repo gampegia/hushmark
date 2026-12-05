@@ -30,6 +30,7 @@ import { transcribeAudio } from './dictation'
 import { DumpIndex } from './dump-lists'
 import { buildMergedFolderPdfHtml, exportFolderToHtmlTree, isInsideOrSamePath } from './export-folder'
 import { exportNoteToHtml } from './export-html'
+import { collectMermaidBlocks, collectMermaidBlocksFromNotes, renderMermaidSvgs } from './export-mermaid'
 import { exportHtmlToPdf } from './export-pdf'
 import { sanitizeName } from './filenames'
 import { SemanticIndex } from './semantic-index'
@@ -432,9 +433,12 @@ function registerIpc(): void {
           : await dialog.showSaveDialog(win!, dialogOpts)
       if (r.canceled || !r.filePath) return { ok: true, canceled: true }
       lastExportDir = dirname(r.filePath)
+      const mermaidSources = collectMermaidBlocks(note.body)
+      const mermaidSvgs = mermaidSources.length > 0 ? await renderMermaidSvgs(mermaidSources) : undefined
       const html = exportNoteToHtml(note, {
         forPdf: format === 'pdf',
-        resolveImage: (src) => vault.resolveImageAsset(note.path, src)
+        resolveImage: (src) => vault.resolveImageAsset(note.path, src),
+        mermaidSvgs
       })
       const data = format === 'pdf' ? await exportHtmlToPdf(html) : html
       atomicWrite(r.filePath, data)
@@ -473,8 +477,11 @@ function registerIpc(): void {
           return { ok: false, error: 'Bitte wähle einen Zielordner ausserhalb des Notizordners.' }
         }
         lastExportDir = parentDir
+        const mermaidSources = collectMermaidBlocksFromNotes(snapshot.notes)
+        const mermaidSvgs = mermaidSources.length > 0 ? await renderMermaidSvgs(mermaidSources) : undefined
         const out = exportFolderToHtmlTree(snapshot, parentDir, {
-          resolveImage: (notePath, src) => vault.resolveImageAsset(notePath, src)
+          resolveImage: (notePath, src) => vault.resolveImageAsset(notePath, src),
+          mermaidSvgs
         })
         return { ok: true, canceled: false, targetPath: out.exportRootDir, noteCount: out.noteCount }
       }
@@ -493,8 +500,11 @@ function registerIpc(): void {
         return { ok: false, error: 'Bitte wähle einen Zielordner ausserhalb des Notizordners.' }
       }
       lastExportDir = dirname(r.filePath)
+      const mermaidSources = collectMermaidBlocksFromNotes(snapshot.notes)
+      const mermaidSvgs = mermaidSources.length > 0 ? await renderMermaidSvgs(mermaidSources) : undefined
       const html = buildMergedFolderPdfHtml(snapshot, {
-        resolveImage: (notePath, src) => vault.resolveImageAsset(notePath, src)
+        resolveImage: (notePath, src) => vault.resolveImageAsset(notePath, src),
+        mermaidSvgs
       })
       const pdf = await exportHtmlToPdf(html, {
         timeoutMs: 45_000,
