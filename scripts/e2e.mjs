@@ -4,15 +4,22 @@
 import { _electron as electron } from 'playwright-core'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execSync } from 'node:child_process'
 import { callTool, runSmoke } from './mcp-smoke.mjs'
 
-// Nach hartem Abschuss liegengebliebene Kindprozesse dieser Electron-Version aufräumen
-const killOrphans = () => { try { execSync(`powershell -NoProfile -Command "Get-Process electron -EA 0 | Where-Object Path -like '*hushmark*' | Stop-Process -Force"`) } catch {} }
-
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+// Nach hartem Abschuss liegengebliebene Kindprozesse dieser Electron-Version aufräumen
+const killOrphans = () => {
+  try {
+    const rootPrefix = root.endsWith(sep) ? root : `${root}${sep}`
+    execSync(
+      `powershell -NoProfile -Command "Get-Process electron -EA 0 | Where-Object { $_.Path -and ($_.Path.StartsWith($env:HUSHMARK_ROOT, 'OrdinalIgnoreCase') -or $_.Path -like '*hushmark*') } | Stop-Process -Force"`,
+      { env: { ...process.env, HUSHMARK_ROOT: rootPrefix }, stdio: 'ignore' }
+    )
+  } catch {}
+}
 const shots = process.argv[2] ?? join(root, 'out', 'e2e')
 mkdirSync(shots, { recursive: true })
 const testDir = mkdtempSync(join(tmpdir(), 'hushmark-e2e-'))
@@ -1793,6 +1800,153 @@ await win.keyboard.press('Tab')
 check((await win.locator('.search-modes .chip.on').innerText()).trim() === 'Titel', 'Tab-Zyklus kehrt zu Titel zurück')
 await win.keyboard.press('Escape')
 await win.waitForSelector('.overlay', { state: 'detached' })
+
+// ---------- 9n. Mermaid-Diagramme ----------
+await createNote(win, 'Mermaid Test')
+await waitFor(() => findMd('Mermaid Test.md'))
+const mermaidMd = [
+  '```Mermaid',
+  'graph TD',
+  '  Start --> Ende',
+  '```',
+  '',
+  '```mermaid',
+  'ungueltig %%% syntax',
+  '```',
+  '',
+  'Nachbarabsatz'
+].join('\n')
+await win.evaluate((text) => {
+  const dt = new DataTransfer()
+  dt.setData('text/plain', text)
+  const target = document.querySelector('.note-view.active .tiptap')
+  target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+}, mermaidMd)
+await waitForFile(() => findMd('Mermaid Test.md'), (t) => t.includes('Nachbarabsatz'))
+await win.waitForSelector('.note-view.active .tiptap .mermaid-block.mermaid-ready .mermaid-preview svg')
+const mermaidState = await win.evaluate(() => {
+  const blocks = [...document.querySelectorAll('.note-view.active .tiptap .mermaid-block')]
+  const ready = blocks[0]
+  const err = blocks[1]
+  const svg = ready?.querySelector('.mermaid-preview svg')
+  const rect = svg?.getBoundingClientRect()
+  return {
+    count: blocks.length,
+    hasSvg: !!svg,
+    svgWidth: rect?.width ?? 0,
+    svgHeight: rect?.height ?? 0,
+    readySourceHidden: ready ? getComputedStyle(ready.querySelector('.mermaid-source')).display === 'none' : false,
+    errActive: err?.classList.contains('mermaid-error') ?? false,
+    errHint: err?.querySelector('.mermaid-hint')?.textContent ?? '',
+    errSourceVisible: err ? getComputedStyle(err.querySelector('.mermaid-source')).display !== 'none' : false
+  }
+})
+check(
+  mermaidState.count === 2 &&
+    mermaidState.hasSvg &&
+    mermaidState.svgWidth > 0 &&
+    mermaidState.svgHeight > 0 &&
+    mermaidState.readySourceHidden &&
+    mermaidState.errActive &&
+    mermaidState.errHint === 'Diagramm-Syntaxfehler' &&
+    mermaidState.errSourceVisible,
+  'Mermaid im Editor: gültiges Diagramm als SVG gerendert, ungültiges zeigt Quelltext mit Hinweis Diagramm-Syntaxfehler'
+)
+check(
+  readFileSync(findMd('Mermaid Test.md'), 'utf8').includes('```Mermaid\ngraph TD\n  Start --> Ende\n```'),
+  'Mermaid im Editor: Gross-/Kleinschreibung ```Mermaid bleibt unverändert'
+)
+
+// Klick auf Vorschau öffnet den echten ProseMirror-Quelltext, Verlassen rendert erneut
+await win.locator('.note-view.active .tiptap .mermaid-block.mermaid-ready .mermaid-preview').click()
+await win.waitForSelector('.note-view.active .tiptap .mermaid-block.mermaid-editing')
+await win.keyboard.press('Enter')
+await win.keyboard.type('  Ende --> Ziel')
+await waitForEditorText(win, 'Ende --> Ziel')
+await win.locator('.note-view.active .tiptap p', { hasText: 'Nachbarabsatz' }).click()
+await win.waitForSelector('.note-view.active .tiptap .mermaid-block.mermaid-editing', { state: 'detached' })
+await win.waitForFunction(() => {
+  const svg = document.querySelector('.note-view.active .tiptap .mermaid-block.mermaid-ready .mermaid-preview svg')
+  return !!svg && (svg.textContent ?? '').includes('Ziel')
+})
+const mermaidSaved = await waitForFile(() => findMd('Mermaid Test.md'), (t) => t.includes('Ende --> Ziel'))
+check(mermaidSaved.includes('Ende --> Ziel'), 'Mermaid Klick-zum-Bearbeiten: Bearbeitung gespeichert und Vorschau aktualisiert')
+
+// Themenwechsel: Dunkelmodus rendert Diagramm neu ohne Datei zu verändern
+const mermaidFile = findMd('Mermaid Test.md')
+const mermaidBeforeTheme = readFileSync(mermaidFile, 'utf8')
+const mermaidMtime = statSync(mermaidFile).mtimeMs
+await openPalette(win, 'Design: Dunkel')
+await win.waitForSelector('.palette-row.focus')
+await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
+await win.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+await win.waitForFunction(() => {
+  const svg = document.querySelector('.note-view.active .tiptap .mermaid-block.mermaid-ready .mermaid-preview svg')
+  return !!svg && svg.getBoundingClientRect().width > 0
+})
+await sleep(900)
+check(
+  readFileSync(mermaidFile, 'utf8') === mermaidBeforeTheme && statSync(mermaidFile).mtimeMs === mermaidMtime,
+  'Mermaid im Dunkelmodus: Diagramm neu gerendert ohne Datei zu ändern'
+)
+await openPalette(win, 'Design: Hell')
+await win.waitForSelector('.palette-row.focus')
+await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
+await win.waitForFunction(() => {
+  const notDark = document.documentElement.dataset.theme !== 'dark'
+  const svg = document.querySelector('.note-view.active .tiptap .mermaid-block.mermaid-ready .mermaid-preview svg')
+  return notDark && !!svg && svg.getBoundingClientRect().width > 0
+})
+await openPalette(win, 'Design: System')
+await win.waitForSelector('.palette-row.focus')
+await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
+await waitFor(() => readConfig().ui?.theme === 'system')
+await win.waitForFunction(() => {
+  const svg = document.querySelector('.note-view.active .tiptap .mermaid-block.mermaid-ready .mermaid-preview svg')
+  return !!svg && svg.getBoundingClientRect().width > 0
+})
+
+// Export (HTML & PDF) mit vorab gerendertem SVG und Code-Fallback für Syntaxfehler
+const mermaidHtmlOut = join(testDir, 'Mermaid Test.html')
+await app.evaluate(({ app }, target) => {
+  app.emit('hushmark-test-save-dialog', () => ({ canceled: false, filePath: target }))
+}, mermaidHtmlOut)
+await openPalette(win, 'Als HTML exportieren')
+await win.waitForSelector('.palette-row:has(.palette-title:text-is("Als HTML exportieren …"))')
+await win.click('.palette-row:has(.palette-title:text-is("Als HTML exportieren …"))')
+await win.waitForSelector('.overlay', { state: 'detached' })
+const mermaidHtmlCreated = await waitFor(() => existsSync(mermaidHtmlOut), 15000)
+const mermaidExportedHtml = mermaidHtmlCreated ? readFileSync(mermaidHtmlOut, 'utf8') : ''
+check(
+  mermaidHtmlCreated &&
+    mermaidExportedHtml.includes('<figure class="mermaid-diagram"><svg') &&
+    mermaidExportedHtml.includes('<pre><code class="language-mermaid">ungueltig %%% syntax</code></pre>') &&
+    !mermaidExportedHtml.includes('<script') &&
+    mermaidExportedHtml.includes("default-src 'none'"),
+  'Mermaid HTML-Export: statisches SVG, Code-Fallback für Syntaxfehler, kein JavaScript'
+)
+
+const mermaidPdfOut = join(testDir, 'Mermaid Test.pdf')
+await app.evaluate(({ app }, target) => {
+  app.emit('hushmark-test-save-dialog', () => ({ canceled: false, filePath: target }))
+}, mermaidPdfOut)
+await openPalette(win, 'Als PDF exportieren')
+await win.waitForSelector('.palette-row:has(.palette-title:text-is("Als PDF exportieren …"))')
+await win.click('.palette-row:has(.palette-title:text-is("Als PDF exportieren …"))')
+await win.waitForSelector('.overlay', { state: 'detached' })
+const mermaidPdfCreated = await waitFor(() => existsSync(mermaidPdfOut), 20000)
+const mermaidPdfBuf = mermaidPdfCreated ? readFileSync(mermaidPdfOut) : Buffer.alloc(0)
+check(
+  mermaidPdfCreated &&
+    mermaidPdfBuf.length > 5000 &&
+    mermaidPdfBuf.subarray(0, 5).toString('ascii') === '%PDF-' &&
+    mermaidPdfBuf.toString('latin1').trimEnd().endsWith('%%EOF'),
+  `Mermaid PDF-Export: gültiges PDF (${mermaidPdfBuf.length} Bytes)`
+)
+await app.evaluate(({ app }) => app.emit('hushmark-test-save-dialog', null))
 
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })

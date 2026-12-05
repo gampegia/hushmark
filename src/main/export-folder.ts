@@ -22,6 +22,7 @@ export interface FolderHtmlPlan {
 export interface FolderExportOptions {
   resolveImage?: (notePath: string, src: string) => { mime: string; data: Buffer } | null
   katexCss?: string | (() => string)
+  mermaidSvgs?: ReadonlyMap<string, string>
   now?: Date
 }
 
@@ -254,6 +255,7 @@ export function exportFolderToHtmlTree(
       forPdf: false,
       resolveImage: (src) => options.resolveImage?.(note.path, src) ?? null,
       katexCss: getKatexCss,
+      mermaidSvgs: options.mermaidSvgs,
       resolveNoteLink: (href) => {
         const target = resolveLink(href, note.path, vaultIndex)
         if (target.kind !== 'note') return null
@@ -327,6 +329,7 @@ export function buildMergedFolderPdfHtml(snapshot: FolderSnapshot, options: Fold
       forPdf: true,
       footnotePrefix: `n${i}-`,
       resolveImage: (src) => options.resolveImage?.(note.path, src) ?? null,
+      mermaidSvgs: options.mermaidSvgs,
       resolveNoteLink: (href) => {
         const target = resolveLink(href, note.path, vaultIndex)
         if (target.kind !== 'note') return null

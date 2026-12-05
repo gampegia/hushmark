@@ -434,7 +434,12 @@ const CASES: Record<string, string> = {
   // Emoji shortcodes render as inline emoji atoms and always save back as `:shortcode:`.
   emojiShortcodes: 'Fertig :white_check_mark: und los :rocket: mit :+1: und :smile::tada:',
   emojiShortcodeMarked: '**Wichtig :warning: bitte** und [:rocket: Start](https://example.com)',
-  emojiShortcodeLiterals: 'Zeit 12:30:00, :nope:, std::vector, `:smile:` und https://example.com/:rocket:/ok'
+  emojiShortcodeLiterals: 'Zeit 12:30:00, :nope:, std::vector, `:smile:` und https://example.com/:rocket:/ok',
+  // Mermaid diagrams render via NodeView in the editor while keeping exact fence casing and source.
+  mermaidCapitalLang: '```Mermaid\ngraph TD\n  A --> B\n```',
+  mermaidEmpty: '```mermaid\n\n```',
+  mermaidInvalid: '```mermaid\nnot valid %%%\n```',
+  mermaidInCallout: '> [!NOTE]\n> ```mermaid\n> sequenceDiagram\n>   A->>B: Hallo\n> ```'
 }
 
 // Bracket layouts that must also stay exact over three saves.
@@ -1770,4 +1775,20 @@ describe('Tabellen bearbeiten: Round-Trip', () => {
     a.destroy()
     b.destroy()
   })
+})
+
+describe('Mermaid-Diagramme im Editor: Round-Trip', () => {
+  it('behält ```Mermaid-Schreibweise, ungültigen Quelltext und leere Blöcke beim Mounten unverändert bei', async () => {
+    for (const md of [
+      '```mermaid\ngraph TD; A-->B\n```',
+      '```Mermaid\nsequenceDiagram\n  Alice->>Bob: Hi\n```',
+      '```mermaid\ninvalid syntax %%%\n```',
+      '```mermaid\n\n```'
+    ]) {
+      const ed = mountEditor(md)
+      await new Promise((r) => setTimeout(r, 10))
+      expect(ed.getMarkdown().trim()).toBe(md.trim())
+      ed.destroy()
+    }
+  }, 30_000)
 })
