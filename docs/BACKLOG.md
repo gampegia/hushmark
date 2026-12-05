@@ -37,6 +37,9 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 | TB | Edit tables (GFM-safe cell schema, header guards, right-click menu, palette commands) | [#30](https://github.com/gampegia/hushmark/pull/30) |
 | PL | Folder export and typewriter scroll polish (6 review follow-ups) | [#31](https://github.com/gampegia/hushmark/pull/31) |
 | EM | Emoji shortcodes (`:smile:`, round-trip-safe inline atom node + HTML/PDF export, zero deps) | [#32](https://github.com/gampegia/hushmark/pull/32) |
+| DQ | Quick Capture dictation (16 kHz mono WAV, local whisper CLI, scoped media permission) | [#34](https://github.com/gampegia/hushmark/pull/34) |
+| SS | Semantic search (offline DE/EN stemming, synonym clusters, BM25 + cosine, `.notes/semantic-index.json`) | [#35](https://github.com/gampegia/hushmark/pull/35) |
+| MM | Mermaid diagrams (offline Mermaid 12.4.1 NodeView, SVG sanitizer, async Chromium HTML/PDF export) | [#36](https://github.com/gampegia/hushmark/pull/36) |
 
 ## Later (agreed ideas)
 
@@ -78,9 +81,12 @@ Left on purpose (no character lost):
 
 ## Ideas (not yet agreed)
 
-- Markdown rendering left out of F3: mermaid diagrams (needs ~2.5-3 MB `mermaid` dependency + export decision), definition lists (high round-trip/false-positive risk on leading `: `), rendered sub-/superscript (`~x~` conflicts with `SPEC.md` and existing round-trip tests)
-- Dictation in quick capture
-- Semantic search ("what did I think about budget?")
+- Markdown rendering left out of F3: definition lists (high round-trip/false-positive risk on leading `: `), rendered sub-/superscript (`~x~` conflicts with `SPEC.md` and existing round-trip tests)
 - Local AI tidy-up of dump lists
 - L6 Web clipper (Chrome extension): save the current page or a text selection into a dump list as `- [ ] [Title](url) · note`, using the same chooser as quick capture. Optional Claude summary note in `Clips/` via the local `claude -p` (subscription, no API key), linked from the entry. Talks to the tray app via Chrome native messaging and queues clips while Hushmark is not running.
 - L7 Logitech MX Master 4: stage 1, no code (assign `Ctrl+Alt+N` etc. per app in Logi Options+). Stage 2, a Logi Actions SDK plugin exposing Hushmark actions for the Actions Ring (capture, capture into a specific list, open today, focus mode, "where was I?", inbox triage). Stage 3, haptic pulse as confirmation (capture saved / error) and for a focus-session timer; check first whether plugins may trigger haptics.
+
+## Follow-ups from Wave 1 (not blocking)
+
+- Dictation: user check with a real microphone and local `whisper-cli` / `whisper` model in Quick Capture (`Ctrl+M`).
+- Mermaid: user check with the packaged installer (`npm run dist`) verifying `extraResources/mermaid/mermaid.min.js` export.
