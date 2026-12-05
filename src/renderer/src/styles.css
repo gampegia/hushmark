@@ -415,6 +415,8 @@ kbd {
 .tiptap .footnote-ref::after { content: attr(data-n); }
 .tiptap .footnote-ref.footnote-missing { color: var(--text-muted); }
 .tiptap .footnote-ref.ProseMirror-selectednode { outline: 1px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
+.tiptap .emoji-shortcode { font-style: normal; }
+.tiptap .emoji-shortcode.ProseMirror-selectednode { outline: 1px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
 .tiptap .footnote-group { margin-top: 1.2em; padding-top: 0.6em; border-top: 1px solid var(--border); font-size: 0.88em; line-height: 1.55; color: var(--text-muted); }
 .tiptap .footnote-def { position: relative; padding-left: 1.8em; }
 .tiptap .footnote-def + .footnote-def { margin-top: 0.2em; }

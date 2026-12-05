@@ -430,7 +430,11 @@ const CASES: Record<string, string> = {
   nbspBetweenCheckboxLists: '- [x]\n\n&nbsp;\n\n- b',
   nbspBetweenOpenCheckboxLists: '- [ ]\n\n&nbsp;\n\n- b',
   // Tabellen-Ausrichtung (:---, :---:, ---:) überlebt Laden und Speichern unverändert.
-  tableAligned: '| A   | B   | C   |\n| :--- | :---: | ---: |\n| 1   | 2   | 3   |'
+  tableAligned: '| A   | B   | C   |\n| :--- | :---: | ---: |\n| 1   | 2   | 3   |',
+  // Emoji shortcodes render as inline emoji atoms and always save back as `:shortcode:`.
+  emojiShortcodes: 'Fertig :white_check_mark: und los :rocket: mit :+1: und :smile::tada:',
+  emojiShortcodeMarked: '**Wichtig :warning: bitte** und [:rocket: Start](https://example.com)',
+  emojiShortcodeLiterals: 'Zeit 12:30:00, :nope:, std::vector, `:smile:` und https://example.com/:rocket:/ok'
 }
 
 // Bracket layouts that must also stay exact over three saves.

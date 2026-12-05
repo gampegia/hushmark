@@ -5,6 +5,7 @@ import { basename } from 'node:path'
 import type { NoteData } from '../shared/api'
 import { calloutDefaultLabel, calloutIconSvg } from '../shared/callout-meta'
 import { lowlight } from '../shared/code-languages'
+import { findEmojiShortcodeStart, scanEmojiShortcode } from '../shared/emoji-shortcodes'
 import { formatMeta } from '../shared/note-meta'
 import { calloutKind, parseCalloutMarker } from '../shared/syntax/callout-scan'
 import { numberFootnotes, rawDefinitionIds } from '../shared/syntax/footnote-numbers'
@@ -302,6 +303,7 @@ body {
 .doc-body .footnote-ref { font-size: 0.72em; line-height: 0; vertical-align: super; padding: 0 1px; color: var(--accent); font-variant-numeric: tabular-nums; }
 .doc-body .footnote-ref a { color: inherit; text-decoration: none; }
 .doc-body .footnote-ref.footnote-missing { color: var(--text-muted); }
+.doc-body .emoji-shortcode { font-style: normal; }
 .doc-body .footnote-group { margin-top: 1.2em; padding-top: 0.6em; border-top: 1px solid var(--border); font-size: 0.88em; line-height: 1.55; color: var(--text-muted); }
 .doc-body .footnote-def { display: grid; grid-template-columns: 1.4em minmax(0, 1fr); column-gap: 0.4em; align-items: baseline; }
 .doc-body .footnote-def + .footnote-def { margin-top: 0.25em; }
@@ -554,6 +556,23 @@ export function renderNoteBody(note: NoteData, options: ExportHtmlOptions = {}):
         },
         renderer(token: Tokens.Generic) {
           return `<span class="raw-inline">${escapeHtml(String(token.text ?? ''))}</span>`
+        }
+      },
+      {
+        name: 'emojiShortcode',
+        level: 'inline',
+        start: (src: string) => findEmojiShortcodeStart(src),
+        tokenizer(src: string, tokens: Token[]) {
+          const prevToken = tokens[tokens.length - 1]
+          const prevIsEmoji = prevToken?.type === 'emojiShortcode'
+          const prevChar = prevToken?.raw?.slice(-1)
+          const hit = scanEmojiShortcode(src, prevChar, prevIsEmoji)
+          return hit ? { type: 'emojiShortcode', raw: hit.raw, shortcode: hit.shortcode, emoji: hit.emoji } : undefined
+        },
+        renderer(token: Tokens.Generic) {
+          const shortcode = String(token.shortcode ?? '')
+          const emoji = String(token.emoji ?? `:${shortcode}:`)
+          return `<span class="emoji-shortcode" title=":${escapeHtml(shortcode)}:" role="img" aria-label="${escapeHtml(shortcode)}">${emoji}</span>`
         }
       },
       {

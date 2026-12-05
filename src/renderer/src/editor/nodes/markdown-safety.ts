@@ -63,7 +63,13 @@ const TRANSPARENT = new Set(['footnoteLiteral', 'rawHtmlInline', 'keptEscape', '
 const KEPT_CHARS = /[$()[\]]/g
 const KEPT_ONLY: ReadonlySet<string> = new Set(['keptEscape'])
 // First and last output character of inline nodes.
-const NODE_EDGES: Record<string, [string, string]> = { hardBreak: [' ', '\n'], footnoteRef: ['[', ']'], image: ['!', ')'], inlineMath: ['$', '$'] }
+const NODE_EDGES: Record<string, [string, string]> = {
+  hardBreak: [' ', '\n'],
+  footnoteRef: ['[', ']'],
+  image: ['!', ')'],
+  inlineMath: ['$', '$'],
+  emojiShortcode: [':', ':']
+}
 const EMPHASIS = new Set(['bold', 'italic'])
 
 type MarkJSON = { type: string; attrs?: Record<string, unknown> }
@@ -183,6 +189,7 @@ function dollarUnits(kids: JSONContent[], code: Set<string>): { units: DollarUni
     } else if (kid.type === 'hardBreak') units.push({ kind: 'opaque', text: '  \n' })
     else if (kid.type === 'image') units.push({ kind: 'opaque', text: `![${String(attrs.alt ?? '')}](${String(attrs.src ?? '')})` })
     else if (kid.type === 'footnoteRef') units.push({ kind: 'opaque', text: `[^${String(attrs.id ?? '')}]` })
+    else if (kid.type === 'emojiShortcode') units.push({ kind: 'opaque', text: `:${String(attrs.shortcode ?? '')}:` })
     else units.push({ kind: 'opaque', text: UNKNOWN })
   }
   close([])
@@ -412,7 +419,7 @@ function leadingMathItems(node: JSONContent, render: (blocks: JSONContent[]) => 
 }
 
 // Inline atoms that may carry marks (bold, italic, link …) like text does.
-const MARKED_ATOMS = new Set(['inlineMath', 'footnoteRef'])
+const MARKED_ATOMS = new Set(['inlineMath', 'footnoteRef', 'emojiShortcode'])
 
 /**
  * The stock serializer closes every mark before an inline atom, so `**a $x$ b**` would save as
@@ -426,6 +433,7 @@ function markedAtoms(node: JSONContent): JSONContent {
     if (!MARKED_ATOMS.has(kid.type ?? '') || !kid.marks?.length) return markedAtoms(kid)
     const attrs = (kid.attrs ?? {}) as Record<string, unknown>
     if (kid.type === 'footnoteRef') return { type: 'text', text: `[^${String(attrs.id ?? '')}]`, marks: [...kid.marks, { type: 'footnoteLiteral' }] }
+    if (kid.type === 'emojiShortcode') return { type: 'text', text: `:${String(attrs.shortcode ?? '')}:`, marks: [...kid.marks, { type: 'rawHtmlInline' }] }
     const latex = String(attrs.latex ?? '')
     let delim = attrs.delim === '$$' ? '$$' : '$'
     // Same rule as mathDelim: `$x$5` does not read back, `$$x$$5` does.
