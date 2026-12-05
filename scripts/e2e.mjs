@@ -1640,6 +1640,95 @@ check(
 await win.keyboard.press('Escape')
 await win.waitForSelector('.overlay', { state: 'detached' })
 
+// ---------- 9k. Tabellen bearbeiten ----------
+await createNote(win, 'Tabellen Test')
+await openPalette(win, 'tabelle')
+await win.waitForSelector('.palette-row:has(.palette-title:text-is("Tabelle"))')
+await win.click('.palette-row:has(.palette-title:text-is("Tabelle"))')
+await win.waitForSelector('.note-view.active .tiptap table')
+check((await win.locator('.note-view.active .tiptap table tr').count()) === 3, 'Tabelle: Standardgröße 3 Zeilen')
+check((await win.locator('.note-view.active .tiptap table th').count()) === 3, 'Tabelle: 3 Kopfzellen')
+
+const ribbonHtml = await win.locator('#ribbon').innerHTML()
+check(!ribbonHtml.includes('Zeile') && !ribbonHtml.includes('Spalte'), 'Ribbon bleibt ruhig ohne Tabellen-Buttons')
+
+// Kopfzelle tippen, Enter springt in nächste Zeile, Shift+Enter fügt keinen Umbruch ein
+await win.keyboard.type('KopfA')
+await win.keyboard.press('Enter')
+await win.keyboard.type('Wert1')
+await win.keyboard.press('Shift+Enter')
+await win.keyboard.type('Mehr')
+const cellBodyText = await win.locator('.note-view.active .tiptap table tr').nth(1).locator('td').first().innerText()
+check(cellBodyText.includes('Wert1Mehr'), 'Enter springt in nächste Zeile, Shift+Enter bleibt in derselben Zeile')
+check((await win.locator('.note-view.active .tiptap table br:not(.ProseMirror-trailingBreak)').count()) === 0, 'Keine <br>-Elemente in Tabellenzellen')
+
+// Palette in Kopfzeile blendet unzulässige Zeilenaktionen aus
+await win.locator('.note-view.active .tiptap table th').first().click()
+await openPalette(win, 'zeile')
+await win.waitForSelector('.palette-row:has-text("Zeile darunter einfügen")')
+check((await win.locator('.palette-row:has-text("Zeile darüber einfügen")').count()) === 0, 'Palette: Zeile darüber in Kopfzeile ausgeblendet')
+check((await win.locator('.palette-row:has-text("Zeile löschen")').count()) === 0, 'Palette: Zeile löschen in Kopfzeile ausgeblendet')
+await win.keyboard.press('Escape')
+
+// Palette in Körperzelle: Zeile darüber, Spalte rechts, Spalte zentriert
+await win.locator('.note-view.active .tiptap table td').first().click()
+await openPalette(win, 'zeile darüber')
+await win.waitForSelector('.palette-row:has-text("Zeile darüber einfügen")')
+await win.click('.palette-row:has-text("Zeile darüber einfügen")')
+await waitFor(async () => (await win.locator('.note-view.active .tiptap table tr').count()) === 4)
+check((await win.locator('.note-view.active .tiptap table tr').count()) === 4, 'Palette: Zeile darüber eingefügt (4 Zeilen)')
+
+await openPalette(win, 'spalte rechts')
+await win.waitForSelector('.palette-row:has-text("Spalte rechts einfügen")')
+await win.click('.palette-row:has-text("Spalte rechts einfügen")')
+await waitFor(async () => (await win.locator('.note-view.active .tiptap table th').count()) === 4)
+check((await win.locator('.note-view.active .tiptap table th').count()) === 4, 'Palette: Spalte rechts eingefügt (4 Spalten)')
+
+await win.locator('.note-view.active .tiptap table th').first().click()
+await openPalette(win, 'spalte zentriert')
+await win.waitForSelector('.palette-row:has-text("Spalte zentriert")')
+await win.click('.palette-row:has-text("Spalte zentriert")')
+
+// Rechtsklick-Kontextmenü: Zeile und Spalte löschen
+await win.locator('.note-view.active .tiptap table tr').nth(1).locator('td').first().click({ button: 'right' })
+await win.waitForSelector('.menu .menu-item:has-text("Zeile löschen")')
+await win.click('.menu .menu-item:has-text("Zeile löschen")')
+await waitFor(async () => (await win.locator('.note-view.active .tiptap table tr').count()) === 3)
+check((await win.locator('.note-view.active .tiptap table tr').count()) === 3, 'Kontextmenü: Zeile gelöscht (wieder 3 Zeilen)')
+
+await win.locator('.note-view.active .tiptap table tr').nth(1).locator('td').nth(1).click({ button: 'right' })
+await win.waitForSelector('.menu .menu-item:has-text("Spalte löschen")')
+await win.click('.menu .menu-item:has-text("Spalte löschen")')
+await waitFor(async () => (await win.locator('.note-view.active .tiptap table th').count()) === 3)
+check((await win.locator('.note-view.active .tiptap table th').count()) === 3, 'Kontextmenü: Spalte gelöscht (wieder 3 Spalten)')
+
+const tableMd = await waitForFile(
+  () => findMd('Tabellen Test.md'),
+  (t) => t.includes('KopfA') && t.includes('Wert1Mehr') && /:-+:/.test(t)
+)
+check(
+  tableMd.includes('KopfA') && tableMd.includes('Wert1Mehr') && /:-+:/.test(tableMd) && !tableMd.includes('<br>'),
+  'Tabelle als sauberes GFM mit Ausrichtung und ohne <br> gespeichert'
+)
+
+// Neustart: Tabelle und Ausrichtung überleben Reload unverändert
+await app.close()
+;({ app, win } = await launch())
+await win.waitForSelector('.note-view.active .tiptap table th')
+check((await win.locator('.note-view.active .tiptap table tr').count()) === 3, 'Neustart: 3 Tabellenzeilen wiederhergestellt')
+check((await win.locator('.note-view.active .tiptap table th').count()) === 3, 'Neustart: 3 Kopfzellen wiederhergestellt')
+const reloadedHeaderStyle = await win.locator('.note-view.active .tiptap table th').first().getAttribute('style')
+check(!!reloadedHeaderStyle?.includes('center'), 'Neustart: Spaltenausrichtung zentriert erhalten')
+check(!readFileSync(findMd('Tabellen Test.md'), 'utf8').includes('<br>'), 'Neustart: gespeicherte Tabellendatei ohne <br>')
+
+// Tabelle per Kontextmenü löschen
+await win.locator('.note-view.active .tiptap table td').first().click({ button: 'right' })
+await win.waitForSelector('.menu .menu-item:has-text("Tabelle löschen")')
+await win.click('.menu .menu-item:has-text("Tabelle löschen")')
+await waitFor(async () => (await win.locator('.note-view.active .tiptap table').count()) === 0)
+const tableDeletedMd = await waitForFile(() => findMd('Tabellen Test.md'), (t) => !t.includes('KopfA'))
+check(!tableDeletedMd.includes('|'), 'Kontextmenü: Tabelle vollständig gelöscht')
+
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
 await win.click('.menu-item:has-text("Löschen")')

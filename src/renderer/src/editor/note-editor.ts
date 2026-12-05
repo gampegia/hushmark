@@ -2,11 +2,13 @@
 import type { SlashHooks } from './slash'
 import { Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
-import type { Transaction } from '@tiptap/pm/state'
+import { Selection, TextSelection, type Transaction } from '@tiptap/pm/state'
+import { CellSelection, cellAround } from '@tiptap/pm/tables'
 import type { LinkKind } from '../../../shared/links'
 import type { EditRange } from '../commands'
-import { api, errorText, toast } from '../ui'
+import { api, errorText, showMenu, toast } from '../ui'
 import { createExtensions } from './extensions'
+import { buildTableMenuEntries } from './nodes/table'
 
 export function dirOf(path: string): string {
   const i = path.lastIndexOf('/')
@@ -155,6 +157,7 @@ export function createNoteEditor(element: HTMLElement, body: string, host: NoteE
   editor.commands.setContent(body, { contentType: 'markdown', emitUpdate: false })
 
   if (links) listenForLinks(editor, element, links)
+  listenForTables(editor, element, Boolean(links))
 
   ;(editor as Editor & { insertImages?: unknown }).insertImages = (files: File[], range?: EditRange) => insertImages(editor, files, undefined, range)
   return editor
@@ -197,6 +200,56 @@ function listenForLinks(editor: Editor, element: HTMLElement, links: EditorLinkH
     pos ??= editor.view.posAtDOM(l.a, 0)
     editor.chain().focus().setTextSelection(pos).run()
     links.menu(editor, l.href, e.clientX, e.clientY)
+  })
+}
+
+// Tabellen: Rechtsklick in einer Zelle öffnet das Tabellen-Kontextmenü; Links behalten Vorrang.
+function listenForTables(editor: Editor, element: HTMLElement, hasLinks: boolean): void {
+  element.addEventListener('contextmenu', (e) => {
+    const target = e.target as HTMLElement | null
+    const cellDom = target?.closest('td, th')
+    if (!cellDom || !element.contains(cellDom)) return
+    if (hasLinks) {
+      const a = target?.closest('a')
+      if (a && element.contains(a)) return
+    }
+
+    let clickPos: number | undefined
+    try {
+      clickPos = editor.view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos
+    } catch {
+      /* ohne Layout (z. B. ausgeblendet) keine Koordinaten-Position */
+    }
+    const domPos = editor.view.posAtDOM(cellDom, 0)
+    const { doc, selection } = editor.state
+    const $cell =
+      cellAround(doc.resolve(domPos)) ??
+      cellAround(doc.resolve(Math.min(domPos + 1, doc.content.size)))
+    if (!$cell) return
+
+    let inCellSelection = false
+    if (selection instanceof CellSelection) {
+      selection.forEachCell((_node, pos) => {
+        if (pos === $cell.pos) inCellSelection = true
+      })
+    }
+
+    if (!inCellSelection) {
+      const currentCell = cellAround(selection.$from)
+      const clickInCell = clickPos !== undefined && cellAround(doc.resolve(clickPos))?.pos === $cell.pos
+      if (selection instanceof CellSelection || clickInCell || currentCell?.pos !== $cell.pos) {
+        const nextSel = clickInCell
+          ? TextSelection.create(doc, clickPos!)
+          : Selection.near(doc.resolve(Math.min($cell.pos + 1, doc.content.size)), 1)
+        editor.view.dispatch(editor.state.tr.setSelection(nextSel))
+      }
+    }
+
+    const entries = buildTableMenuEntries(editor)
+    if (entries.length === 0) return
+    e.preventDefault()
+    editor.view.focus()
+    showMenu(e.clientX, e.clientY, entries)
   })
 }
 

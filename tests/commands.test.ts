@@ -38,10 +38,11 @@ const tab = { editor: { isDestroyed: false, chain, state } } as unknown as Tab
 describe('command registry', () => {
   it('ids are unique and groups follow GROUP_ORDER', () => {
     expect(new Set(COMMANDS.map((c) => c.id)).size).toBe(COMMANDS.length)
+    expect(GROUP_ORDER).toEqual(['Notiz', 'Navigation', 'Format', 'Einfügen', 'Tabelle', 'App'])
     const g = COMMANDS.map((c) => GROUP_ORDER.indexOf(c.group))
     expect(g).toEqual([...g].sort((a, b) => a - b))
     expect(g).not.toContain(-1)
-    expect(COMMANDS).toHaveLength(52)
+    expect(COMMANDS).toHaveLength(62)
   })
 
   it('titles and shortcuts as in the spec', () => {
@@ -59,7 +60,7 @@ describe('command registry', () => {
 
   it('availability without a tab: no editor or note commands', () => {
     const ids = COMMANDS.filter((c) => c.available(fakeCtx())).map((c) => c.id)
-    expect(ids.some((i) => i.startsWith('format.') || i.startsWith('insert.'))).toBe(false)
+    expect(ids.some((i) => i.startsWith('format.') || i.startsWith('insert.') || i.startsWith('table.'))).toBe(false)
     for (const i of ['note.rename', 'note.delete', 'note.reveal', 'note.dumpList', 'nav.closeTab', 'nav.back', 'nav.nextTab']) expect(ids).not.toContain(i)
     expect(ids).toContain('note.new')
     expect(ids).toContain('app.autostart')
@@ -466,5 +467,66 @@ describe('editor commands with a range', () => {
     const e = mountEditor('/li')
     commandById('insert.link').edit!(e, host, { from: 1, to: 4 })
     expect(host.editLink).toHaveBeenCalledWith(e, { from: 1, to: 4 })
+  })
+
+  it('table commands: availability guards and execution via command registry', () => {
+    const tableIds = COMMANDS.filter((c) => c.group === 'Tabelle').map((c) => c.id)
+    expect(tableIds).toEqual([
+      'table.addRowBefore',
+      'table.addRowAfter',
+      'table.deleteRow',
+      'table.addColumnBefore',
+      'table.addColumnAfter',
+      'table.deleteColumn',
+      'table.alignLeft',
+      'table.alignCenter',
+      'table.alignRight',
+      'table.delete'
+    ])
+
+    // Partial depth-0 mock tab must never throw and must hide all table commands
+    for (const id of tableIds) expect(commandById(id).available(fakeCtx({ tab }))).toBe(false)
+
+    // Caret in paragraph outside table -> all hidden
+    const e = mountEditor('| A | B |\n| --- | --- |\n| 1 | 2 |\n\nfoo')
+    e.commands.setTextSelection(e.state.doc.content.size - 1)
+    const ctx = fakeCtx({ tab: { editor: e } as unknown as Tab, tabCount: 1 })
+    for (const id of tableIds) expect(commandById(id).available(ctx)).toBe(false)
+
+    // Caret in header row 0 -> addRowBefore and deleteRow hidden, others visible
+    let headerPos = -1
+    let bodyPos = -1
+    e.state.doc.descendants((n, p) => {
+      if (headerPos < 0 && n.isText && n.text === 'A') headerPos = p + 1
+      if (bodyPos < 0 && n.isText && n.text === '1') bodyPos = p + 1
+    })
+    e.commands.setTextSelection(headerPos)
+    expect(commandById('table.addRowBefore').available(ctx)).toBe(false)
+    expect(commandById('table.deleteRow').available(ctx)).toBe(false)
+    expect(commandById('table.addRowAfter').available(ctx)).toBe(true)
+    expect(commandById('table.deleteColumn').available(ctx)).toBe(true)
+
+    // Caret in body row 1 -> all 10 available
+    e.commands.setTextSelection(bodyPos)
+    for (const id of tableIds) expect(commandById(id).available(ctx)).toBe(true)
+
+    // Execute alignment & row/col edits through run(ctx)
+    commandById('table.alignCenter').run(ctx)
+    expect(e.getMarkdown()).toContain('| :---: | --- |')
+    commandById('table.addRowAfter').run(ctx)
+    expect(e.state.doc.firstChild!.childCount).toBe(3)
+    commandById('table.addColumnAfter').run(ctx)
+    expect(e.state.doc.firstChild!.child(0).childCount).toBe(3)
+    expect(e.getMarkdown()).not.toContain('<br>')
+
+    // Delete columns down to 1 -> table.deleteColumn becomes unavailable
+    commandById('table.deleteColumn').run(ctx)
+    commandById('table.deleteColumn').run(ctx)
+    expect(e.state.doc.firstChild!.child(0).childCount).toBe(1)
+    expect(commandById('table.deleteColumn').available(ctx)).toBe(false)
+
+    // Delete table removes it completely
+    commandById('table.delete').run(ctx)
+    expect(e.state.doc.firstChild!.type.name).toBe('paragraph')
   })
 })

@@ -253,12 +253,95 @@ export function mathFromHtml(html: string): string {
   return doc.body.innerHTML
 }
 
-/** Pasted HTML cleaned for the editor: chat code blocks normalised, formulas as math placeholders. */
-export function cleanPastedHtml(html: string): string {
+const CELL_BLOCKS = new Set(['P', 'DIV', 'LI', 'UL', 'OL', 'BLOCKQUOTE', 'PRE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR'])
+const CELL_NEEDS_FLATTEN = 'br, p, div, ul, ol, li, blockquote, pre, h1, h2, h3, h4, h5, h6, hr'
+
+/**
+ * Flattens multi-block or `<br>` content inside `container` into one inline DOM run separated by
+ * spaces, converting `block-math` placeholders to `inline-math` when round-trip safe.
+ */
+function flattenElementInline(container: Element, doc: Document): void {
+  if (!container.querySelector(CELL_NEEDS_FLATTEN) && !/[\r\n]/.test(container.textContent ?? '')) return
+  const out: Node[] = []
+  let needSpace = false
+  const endsWithSpace = (): boolean => {
+    const last = out[out.length - 1]
+    return last?.nodeType === 3 && /\s$/.test(last.textContent ?? '')
+  }
+  const pushSpace = (): void => {
+    if (out.length && !endsWithSpace()) out.push(doc.createTextNode(' '))
+  }
+  const walk = (node: Node): void => {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === 3) {
+        const text = (child.textContent ?? '').replace(/[ \t]*\r?\n+[ \t]*/g, ' ')
+        if (!text) continue
+        if (needSpace && !/^\s/.test(text)) pushSpace()
+        needSpace = false
+        out.push(doc.createTextNode(text))
+      } else if (child.nodeType === 1) {
+        const el = child as Element
+        const tag = el.tagName.toUpperCase()
+        if (tag === 'BR') {
+          needSpace = true
+        } else if (el.getAttribute('data-type') === 'block-math') {
+          const latex = oneLine(el.getAttribute('data-latex') ?? '')
+          if (!latex) continue
+          if (out.length || needSpace) pushSpace()
+          needSpace = false
+          if (inlineMathReadsBack(latex, '')) {
+            const span = doc.createElement('span')
+            span.setAttribute('data-type', 'inline-math')
+            span.setAttribute('data-latex', latex)
+            out.push(span)
+          } else {
+            out.push(doc.createTextNode(latex))
+          }
+          needSpace = true
+        } else if (CELL_BLOCKS.has(tag)) {
+          if (out.length) needSpace = true
+          walk(el)
+          if (out.length) needSpace = true
+        } else {
+          if (needSpace && !/^\s/.test(el.textContent ?? '')) pushSpace()
+          needSpace = false
+          for (const tn of textNodes(el)) {
+            tn.textContent = (tn.textContent ?? '').replace(/[ \t]*\r?\n+[ \t]*/g, ' ')
+          }
+          out.push(el)
+        }
+      }
+    }
+  }
+  walk(container)
+  container.replaceChildren(...out)
+}
+
+/**
+ * Flattens multi-block or `<br>` content inside `<td>`/`<th>` elements into one inline run
+ * separated by spaces so ProseMirror's single-paragraph cell schema never splits one cell
+ * into extra columns or introduces `<br>`.
+ */
+function cellsInDoc(doc: Document): void {
+  for (const cell of Array.from(doc.querySelectorAll('td, th'))) {
+    flattenElementInline(cell, doc)
+  }
+}
+
+/**
+ * Pasted HTML cleaned for the editor: chat code blocks normalised, formulas as math placeholders,
+ * and table cells flattened inline. When `flattenBody` is true (pasting non-table HTML into a
+ * table cell), the whole HTML body is flattened inline before ProseMirror's DOMParser runs.
+ */
+export function cleanPastedHtml(html: string, flattenBody = false): string {
   const hasCode = /<pre[\s>]/i.test(html)
-  if (!hasCode && !html.includes(TEX)) return html
+  const hasCell = /<(?:td|th)[\s>]/i.test(html)
+  const shouldFlattenBody = flattenBody && !/<(?:table|tr|td|th)[\s>]/i.test(html)
+  if (!hasCode && !hasCell && !shouldFlattenBody && !html.includes(TEX)) return html
   const doc = new DOMParser().parseFromString(html, 'text/html')
   if (hasCode) codeInDoc(doc)
   mathInDoc(doc)
+  if (hasCell) cellsInDoc(doc)
+  if (shouldFlattenBody) flattenElementInline(doc.body, doc)
   return doc.body.innerHTML
 }

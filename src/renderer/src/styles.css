@@ -434,9 +434,11 @@ kbd {
 .tiptap ul[data-type='taskList'] li[data-checked='true'] > div { color: var(--text-faint); text-decoration: line-through; }
 .tiptap img { max-width: 100%; height: auto; border-radius: var(--radius-sm); vertical-align: bottom; }
 .tiptap img.ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tiptap .tableWrapper { overflow-x: auto; }
 .tiptap table { border-collapse: collapse; width: 100%; font-size: 14px; }
 .tiptap th, .tiptap td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
 .tiptap th { background: var(--bg-subtle); font-weight: 600; }
+.tiptap td.selectedCell, .tiptap th.selectedCell { background: var(--bg-active); }
 /* Formeln: KaTeX-Ausgabe; ausgewählt wird der LaTeX-Quelltext im Feld bearbeitet (kein Übergang, sofort:
    öffnet auch per Pfeiltaste, viele Male am Tag) */
 .tiptap .math-inline { display: inline-block; border-radius: 4px; padding: 0 1px; cursor: pointer; }
