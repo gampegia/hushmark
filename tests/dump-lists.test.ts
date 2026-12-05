@@ -62,12 +62,13 @@ describe('DumpIndex', () => {
     expect(reads).toBe(1)
   })
 
-  it('ignores changed paths under _assets (hidden like in the vault)', () => {
+  it('ignores changed paths under _assets (hidden like in the vault, case-insensitive)', () => {
     files.set('P/Dump.md', proj('P/Dump.md'))
     index.rescan()
     files.set('P/_assets/Fake.md', proj('P/_assets/Fake.md'))
+    files.set('P/_Assets/Fake.md', proj('P/_Assets/Fake.md'))
     reads = 0
-    index.update(['P/_assets/Fake.md', '_assets/x.md', 'P/Dump.md'])
+    index.update(['P/_assets/Fake.md', 'P/_Assets/Fake.md', '_assets/x.md', 'P/Dump.md'])
     expect(reads).toBe(1)
     expect(index.lists().map((l) => l.path)).toEqual(['P/Dump.md'])
   })

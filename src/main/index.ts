@@ -15,9 +15,9 @@ import {
   Tray
 } from 'electron'
 import { createHash } from 'node:crypto'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
-import { basename, dirname, extname, join, resolve, sep } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { INBOX_DIR, type ExportResult, type FolderExportResult, type NoteRef, type SaveRequest, type UiState } from '../shared/api'
 import { normalizeTheme, windowBackground, type ResolvedTheme } from '../shared/theme'
@@ -27,7 +27,7 @@ import { CaptureService } from './capture-service'
 import { createCaptureWindow, type CaptureWindow } from './capture-window'
 import { ConfigStore, uiForNewVault } from './config'
 import { DumpIndex } from './dump-lists'
-import { buildMergedFolderPdfHtml, exportFolderToHtmlTree } from './export-folder'
+import { buildMergedFolderPdfHtml, exportFolderToHtmlTree, isInsideOrSamePath } from './export-folder'
 import { exportNoteToHtml } from './export-html'
 import { exportHtmlToPdf } from './export-pdf'
 import { sanitizeName } from './filenames'
@@ -75,30 +75,6 @@ if (TEST_MODE) {
   ;(app as NodeJS.EventEmitter).on('hushmark-test-open-dialog', (fn: unknown) => {
     testOpenDialogHook = typeof fn === 'function' ? (fn as OpenDialogHook) : null
   })
-}
-
-function resolveCanonicalPath(p: string): string {
-  try {
-    return realpathSync(p)
-  } catch {
-    try {
-      return join(realpathSync(dirname(p)), basename(p))
-    } catch {
-      return resolve(p)
-    }
-  }
-}
-
-function isInsideOrSamePath(targetPath: string, vaultRoot: string): boolean {
-  const realVault = realpathSync(vaultRoot)
-  const realTarget = resolveCanonicalPath(targetPath)
-  const prefix = realVault.endsWith(sep) ? realVault : realVault + sep
-  if (process.platform === 'win32') {
-    const lv = realVault.toLowerCase()
-    const lt = realTarget.toLowerCase()
-    return lt === lv || lt.startsWith(prefix.toLowerCase())
-  }
-  return realTarget === realVault || realTarget.startsWith(prefix)
 }
 
 const resource = (name: string) =>

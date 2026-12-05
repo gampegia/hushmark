@@ -5,7 +5,7 @@ import { ASSET_DIR, type DumpListOption } from '../shared/api'
 import type { DumpListFile } from './vault'
 
 /** Same hidden rule as the vault's note walk: dot names and the asset folder. */
-const isHiddenPath = (p: string): boolean => p.split('/').some((s) => s.startsWith('.') || s === ASSET_DIR)
+const isHiddenPath = (p: string): boolean => p.split('/').some((s) => s.startsWith('.') || s.toLowerCase() === ASSET_DIR)
 
 export interface DumpSource {
   notePaths(): string[]

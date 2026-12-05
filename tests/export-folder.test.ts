@@ -1,5 +1,5 @@
 // Folder export pipeline unit tests: HTML path planning, HTML tree export with link rewriting, merged PDF HTML builder.
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -7,6 +7,7 @@ import type { NoteData } from '../src/shared/api'
 import {
   buildMergedFolderPdfHtml,
   exportFolderToHtmlTree,
+  isInsideOrSamePath,
   MAX_MERGED_PDF_NOTES,
   planFolderHtmlPaths
 } from '../src/main/export-folder'
@@ -52,6 +53,46 @@ describe('planFolderHtmlPaths', () => {
     const plan = planFolderHtmlPaths(['Work/Intro.md', 'Work/Sub/index.md'], 'Work')
     expect(plan.indexRel).toBe('index.html')
     expect(plan.byNotePath.get('Work/Sub/index.md')).toBe('Sub/index.html')
+  })
+
+  it('loops _index (2).html, _index (3).html when root notes claim index and _index names', () => {
+    const plan = planFolderHtmlPaths(['Work/index.md', 'Work/_index.md', 'Work/_INDEX (2).md'], 'Work')
+    expect(plan.byNotePath.get('Work/index.md')).toBe('index.html')
+    expect(plan.byNotePath.get('Work/_index.md')).toBe('_index.html')
+    expect(plan.byNotePath.get('Work/_INDEX (2).md')).toBe('_INDEX (2).html')
+    expect(plan.indexRel).toBe('_index (3).html')
+  })
+})
+
+describe('isInsideOrSamePath', () => {
+  it('detects inside, same, outside, non-existent, and symlinked vault paths', () => {
+    const root = makeTempDir()
+    const vaultDir = join(root, 'vault')
+    const subDir = join(vaultDir, 'sub')
+    const outsideDir = join(root, 'outside')
+    mkdirSync(subDir, { recursive: true })
+    mkdirSync(outsideDir, { recursive: true })
+
+    expect(isInsideOrSamePath(vaultDir, vaultDir)).toBe(true)
+    expect(isInsideOrSamePath(subDir, vaultDir)).toBe(true)
+    expect(isInsideOrSamePath(join(subDir, 'new.pdf'), vaultDir)).toBe(true)
+    expect(isInsideOrSamePath(outsideDir, vaultDir)).toBe(false)
+    expect(isInsideOrSamePath(join(outsideDir, 'new.pdf'), vaultDir)).toBe(false)
+    expect(isInsideOrSamePath(join(root, 'missing-vault', 'a.pdf'), join(root, 'missing-vault'))).toBe(true)
+
+    const linkedVault = join(root, 'vault-link')
+    let linked = false
+    try {
+      symlinkSync(vaultDir, linkedVault, 'junction')
+      linked = true
+    } catch {
+      // Windows sandbox or restricted filesystems may deny creating junctions/symlinks
+    }
+    if (linked) {
+      expect(isInsideOrSamePath(join(linkedVault, 'sub'), vaultDir)).toBe(true)
+      expect(isInsideOrSamePath(join(vaultDir, 'sub'), linkedVault)).toBe(true)
+      expect(isInsideOrSamePath(outsideDir, linkedVault)).toBe(false)
+    }
   })
 })
 
@@ -152,6 +193,27 @@ describe('exportFolderToHtmlTree', () => {
     const aHtml = readFileSync(join(res.exportRootDir, 'Sub', 'A.html'), 'utf8')
     expect(aHtml).toContain('<span class="note-link">Dup</span>')
     expect(aHtml).not.toContain('href="../Other/Dup.html"')
+  })
+
+  it('preserves a root _index.md note alongside a _index (2).html TOC when index.md also exists', () => {
+    const parent = makeTempDir()
+    const n1 = makeNote({ path: 'Work/index.md', title: 'Index Note', body: 'Index body.' })
+    const n2 = makeNote({ path: 'Work/_index.md', title: 'Underscore Index Note', body: 'Underscore body.' })
+    const snapshot: FolderSnapshot = {
+      folderRel: 'Work',
+      folderName: 'Work',
+      notes: [n1, n2],
+      allNotePaths: ['Work/index.md', 'Work/_index.md']
+    }
+
+    const res = exportFolderToHtmlTree(snapshot, parent, { katexCss: '' })
+    expect(basename(res.indexPath)).toBe('_index (2).html')
+    const tocHtml = readFileSync(res.indexPath, 'utf8')
+    expect(tocHtml).toContain('href="index.html"')
+    expect(tocHtml).toContain('href="_index.html"')
+
+    const underscoreNoteHtml = readFileSync(join(res.exportRootDir, '_index.html'), 'utf8')
+    expect(underscoreNoteHtml).toContain('Underscore body.')
   })
 })
 

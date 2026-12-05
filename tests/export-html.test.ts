@@ -238,12 +238,21 @@ describe('exportNoteToHtml', () => {
   })
 
   it('supports footnotePrefix and guarded resolveNoteLink for folder exports', () => {
-    const md = 'Siehe [Ziel](Ziel.md#sec), [Aussen](Aussen.md), [Boes](Boes.md) und Text[^a].\n\n[^a]: Fussnote\n'
+    const md = [
+      'Siehe [Ziel](Ziel.md#sec), [Aussen](Aussen.md), [Boes](Boes.md),',
+      '[Leer](Leer.md), [SpaceJs](SpaceJs.md), [Proto](Proto.md) und Text[^a].',
+      '',
+      '[^a]: Fussnote',
+      ''
+    ].join('\n')
     const html = exportNoteToHtml(note({ body: md }), {
       footnotePrefix: 'n2-',
       resolveNoteLink: (href) => {
-        if (href === 'Ziel.md#sec') return 'sub/Ziel.html#sec'
+        if (href === 'Ziel.md#sec') return '  sub/Ziel.html#sec  '
         if (href === 'Boes.md') return 'javascript:alert(1)'
+        if (href === 'Leer.md') return '   '
+        if (href === 'SpaceJs.md') return ' javascript:alert(1)'
+        if (href === 'Proto.md') return '\t//evil.example/a'
         return null
       }
     })
@@ -251,7 +260,11 @@ describe('exportNoteToHtml', () => {
     expect(html).not.toContain('href="sub/Ziel.html#sec" target="_blank"')
     expect(html).toContain('<span class="note-link">Aussen</span>')
     expect(html).toContain('<span class="note-link">Boes</span>')
+    expect(html).toContain('<span class="note-link">Leer</span>')
+    expect(html).toContain('<span class="note-link">SpaceJs</span>')
+    expect(html).toContain('<span class="note-link">Proto</span>')
     expect(html).not.toContain('javascript:alert(1)')
+    expect(html).not.toContain('evil.example')
     expect(html).toContain('href="#fn-n2-1"')
     expect(html).toContain('id="fn-n2-1"')
   })
