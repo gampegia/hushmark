@@ -27,7 +27,7 @@ Uninstall "Notizen" afterwards (Settings → Apps); your notes stay where they a
 | `Ctrl+N` | New note (in the selected folder) |
 | `Ctrl+Alt+N` | Quick capture into a dump list, works anywhere in Windows |
 | `Ctrl+P` | Open note by title (multi-term, accent/`ß`-insensitive, ranked; empty query: recent notes and favorites) |
-| `Ctrl+Shift+F` | Full-text search (multi-term, accent/`ß`-insensitive, ranked snippets with match highlights) |
+| `Ctrl+Shift+F` | Full-text search (multi-term, accent/`ß`-insensitive, ranked snippets with match highlights); switch to `Semantisch` via chip, `Tab`, or `Ctrl+Shift+P` ("Semantische Suche …") for local DE/EN concept and passage search |
 | `Ctrl+Shift+P` | Command palette: search and run any action |
 | `Ctrl+Shift+D` | Toggle focus mode (hide sidebar/tabs/toolbar, dim inactive paragraphs, optional typewriter scrolling via palette) |
 | `Ctrl+Tab` / `Ctrl+W` | Switch / close tab |
@@ -99,6 +99,8 @@ npm run dist                            # build the installer into dist\
 | `src/main/index.ts` | Window, tray, shortcuts, shutdown handling, IPC |
 | `src/shared/links.ts`, `src/shared/link-rewrite.ts` | Link resolving and rewriting, no Electron, fully tested |
 | `src/shared/search-match.ts` | Multi-term accent/`ß`-insensitive search matching, 5-tier ranking, snippet extraction, and XSS-safe `<mark>` highlighting, no Electron, fully tested |
+| `src/shared/semantic-search.ts` | Zero-dependency DE/EN stemming, concept clusters, Markdown passage chunker, BM25 + TF-IDF cosine ranking, and XSS-safe highlighting |
+| `src/main/semantic-index.ts` | Lazy incremental semantic search index persisted in `.notes/semantic-index.json` with `mtimeMs`/`size` diffing |
 | `src/shared/backlinks.ts` | Backlink extraction, snippet cleaning, and reverse index building, no Electron, fully tested |
 | `src/main/backlink-index.ts` | Lazy incremental backlink index over the vault |
 | `src/renderer/src/backlinks-view.ts` | Quiet collapsible backlinks footer below the editor |

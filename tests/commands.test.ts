@@ -42,7 +42,7 @@ describe('command registry', () => {
     const g = COMMANDS.map((c) => GROUP_ORDER.indexOf(c.group))
     expect(g).toEqual([...g].sort((a, b) => a - b))
     expect(g).not.toContain(-1)
-    expect(COMMANDS).toHaveLength(62)
+    expect(COMMANDS).toHaveLength(63)
   })
 
   it('titles and shortcuts as in the spec', () => {
@@ -190,6 +190,22 @@ describe('command registry', () => {
     expect(matchCommands(items, 'hell', [])[0]?.id).toBe('app.themeLight')
   })
 
+  it('semantic search command: always available in Navigation group, matches keywords, calls openSearch("semantic")', () => {
+    const sem = commandById('nav.semanticSearch')
+    expect([sem.title, sem.group, sem.icon, sem.shortcut]).toEqual(['Semantische Suche …', 'Navigation', 'search', undefined])
+    const ctx = fakeCtx()
+    expect(sem.available(ctx)).toBe(true)
+    sem.run(ctx)
+    expect(ctx.app.openSearch).toHaveBeenCalledWith('semantic')
+
+    const items = COMMANDS.filter((c) => c.available(ctx)).map((c) => ({
+      id: c.id,
+      title: commandTitle(c, ctx),
+      keywords: c.keywords
+    }))
+    expect(matchCommands(items, 'semantisch', [])[0]?.id).toBe('nav.semanticSearch')
+  })
+
   it('run calls the app action', () => {
     const ctx = fakeCtx({ tab, activeNote: 'P/A.md' })
     commandById('note.dumpList').run(ctx)
@@ -200,6 +216,8 @@ describe('command registry', () => {
     expect(ctx.app.cycleTab).toHaveBeenCalledWith(-1)
     commandById('nav.search').run(ctx)
     expect(ctx.app.openSearch).toHaveBeenCalledWith('text')
+    commandById('nav.semanticSearch').run(ctx)
+    expect(ctx.app.openSearch).toHaveBeenLastCalledWith('semantic')
     commandById('app.revealVault').run(ctx)
     expect(ctx.app.reveal).toHaveBeenLastCalledWith('')
     commandById('insert.link').run(ctx)

@@ -870,6 +870,16 @@ export class Vault {
     }
   }
 
+  /** File metadata (`mtimeMs`, `size`) of a visible, non-symlink `.md` note, or null. Never touches `known`. */
+  statNote(rel: string): { mtimeMs: number; size: number } | null {
+    try {
+      const st = statSync(this.verifiedNotePath(rel))
+      return { mtimeMs: st.mtimeMs, size: st.size }
+    } catch {
+      return null
+    }
+  }
+
   /** Id from one note's head; null when none, missing, hidden or outside the folder. */
   noteId(rel: string): string | null {
     const file = this.noteFile(rel)

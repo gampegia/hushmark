@@ -32,6 +32,7 @@ import { buildMergedFolderPdfHtml, exportFolderToHtmlTree, isInsideOrSamePath } 
 import { exportNoteToHtml } from './export-html'
 import { exportHtmlToPdf } from './export-pdf'
 import { sanitizeName } from './filenames'
+import { SemanticIndex } from './semantic-index'
 import { TabAppendBridge } from './tab-append'
 import { Vault } from './vault'
 import { watchVault } from './watcher'
@@ -53,6 +54,7 @@ let config: ConfigStore
 let vault: Vault
 let dumpIndex: DumpIndex
 let backlinkIndex: BacklinkIndex
+let semanticIndex: SemanticIndex | undefined
 let capture: CaptureWindow | null = null
 let stopWatch: (() => void) | null = null
 let quitting = false
@@ -85,10 +87,12 @@ const resource = (name: string) =>
 
 function openVault(path: string): void {
   stopWatch?.()
+  semanticIndex?.flushSync()
   vault = new Vault(path, (abs) => shell.trashItem(abs))
   dumpIndex = new DumpIndex(vault)
   dumpIndex.rescan()
   backlinkIndex = new BacklinkIndex(vault)
+  semanticIndex = new SemanticIndex(vault)
   stopWatch = watchVault(vault.root, (paths) => {
     try {
       dumpIndex.update(paths)
@@ -99,6 +103,11 @@ function openVault(path: string): void {
       backlinkIndex.update(paths)
     } catch (err) {
       console.warn('Rückverweise nicht aktualisiert:', err)
+    }
+    try {
+      semanticIndex?.update(paths)
+    } catch (err) {
+      console.warn('Semantischer Index nicht aktualisiert:', err)
     }
     win?.webContents.send('tree-changed')
     for (const p of paths) {
@@ -254,6 +263,7 @@ function showWindow(): void {
 function quickNote(): void {
   const note = vault.createNote(INBOX_DIR)
   backlinkIndex.update([note.path])
+  semanticIndex?.update([note.path])
   showWindow()
   win?.webContents.send('open-note', note)
 }
@@ -335,12 +345,14 @@ function registerIpc(): void {
   h('saveNote', (req: SaveRequest) => {
     const r = vault.saveNote(req)
     backlinkIndex.update([req.path, r.path])
+    semanticIndex?.update([req.path, r.path])
     return r
   })
   ipcMain.on('saveNoteSync', (e, req: SaveRequest) => {
     try {
       const r = vault.saveNote(req)
       backlinkIndex.update([req.path, r.path])
+      semanticIndex?.update([req.path, r.path])
       e.returnValue = r
     } catch {
       e.returnValue = null
@@ -349,11 +361,13 @@ function registerIpc(): void {
   h('setTitle', (p: string, t: string, prev?: string) => {
     const r = vault.setTitle(p, t, prev)
     backlinkIndex.update([p, r.path, ...r.rewritten])
+    semanticIndex?.update([p, r.path, ...r.rewritten])
     return r
   })
   h('createNote', (folder: string, tpl?: string) => {
     const r = vault.createNote(folder, tpl)
     backlinkIndex.update([r.path])
+    semanticIndex?.update([r.path])
     return r
   })
   h('createFolder', (parent: string, name: string) => vault.createFolder(parent, name))
@@ -364,6 +378,7 @@ function registerIpc(): void {
     if (r.created) {
       dumpIndex.update([r.path])
       backlinkIndex.update([r.path])
+      semanticIndex?.update([r.path])
     }
     return r
   })
@@ -371,22 +386,26 @@ function registerIpc(): void {
   h('renameFolder', (p: string, name: string) => {
     const r = vault.renameFolder(p, name)
     backlinkIndex.update([p, r.path, ...r.rewritten])
+    semanticIndex?.update([p, r.path, ...r.rewritten])
     return r
   })
   h('move', (p: string, target: string) => {
     const r = vault.move(p, target)
     backlinkIndex.update([p, r.path, ...r.rewritten])
+    semanticIndex?.update([p, r.path, ...r.rewritten])
     return r
   })
   h('trash', async (p: string) => {
     await vault.trash(p)
     backlinkIndex.update([p])
+    semanticIndex?.update([p])
   })
   h('countNotes', (p: string) => vault.countNotes(p))
   h('saveImage', (p: string, bytes: Uint8Array, name: string) => vault.saveImage(p, bytes, name))
   h('listTemplates', () => vault.listTemplates())
   h('createTemplate', (name: string) => vault.createTemplate(name))
   h('search', (q: string) => vault.search(q))
+  h('semanticSearch', (q: unknown) => (typeof q === 'string' && semanticIndex ? semanticIndex.search(q) : []))
   h('backlinks', (p: string) => backlinkIndex.forTarget(p))
   h('exportNote', async (notePath: unknown, format: unknown): Promise<ExportResult> => {
     if (exporting) return { ok: false, error: 'Ein Export läuft bereits' }
@@ -656,6 +675,7 @@ function acquireSingleInstance(): Promise<boolean> {
     globalShortcut.unregisterAll()
     capture?.destroy()
     stopWatch?.()
+    semanticIndex?.flushSync()
   })
 
   // Tray-App: Fenster zu heisst nicht App beenden

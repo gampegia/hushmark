@@ -29,6 +29,7 @@ import {
 import { dirOf, insertImageFiles, rangeReads } from './editor/note-editor'
 import { blockInsertAllowed } from './editor/slash'
 import type { IconName } from './icons'
+import type { SearchMode } from './search'
 import type { Tab } from './tabs'
 import { el } from './ui'
 
@@ -51,7 +52,7 @@ export interface AppActions extends EditorHost {
   reveal(path: string): void
   createDumpList(folder: string): void
   saveAll(): void
-  openSearch(mode: 'title' | 'text'): void
+  openSearch(mode: SearchMode): void
   back(): void
   forward(): void
   cycleTab(dir: 1 | -1): void
@@ -328,6 +329,14 @@ export const COMMANDS: readonly Command[] = [
   cmd({ id: 'nav.open', title: 'Notiz öffnen …', group: 'Navigation', shortcut: 'Ctrl+P', icon: 'file', keywords: ['open', 'suchen', 'find', 'quick open'], run: (ctx) => ctx.app.openSearch('title') }),
   cmd({ id: 'nav.recent', title: 'Zuletzt geöffnet …', group: 'Navigation', shortcut: 'Ctrl+P', keywords: ['recent', 'zuletzt', 'verlauf', 'history', 'favoriten', 'wo war ich'], run: (ctx) => ctx.app.openRecent() }),
   cmd({ id: 'nav.search', title: 'Volltextsuche', group: 'Navigation', shortcut: 'Ctrl+Shift+F', icon: 'search', keywords: ['search', 'find', 'suchen', 'text'], run: (ctx) => ctx.app.openSearch('text') }),
+  cmd({
+    id: 'nav.semanticSearch',
+    title: 'Semantische Suche …',
+    group: 'Navigation',
+    icon: 'search',
+    keywords: ['semantic', 'semantisch', 'thema', 'topic', 'frage', 'question', 'bedeutung', 'meaning', 'konzept', 'concept', 'synonym', 'suchen', 'search'],
+    run: (ctx) => ctx.app.openSearch('semantic')
+  }),
   cmd({
     id: 'nav.backlinks',
     title: 'Rückverweise …',
