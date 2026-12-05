@@ -33,6 +33,10 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 | EX | Export single note to HTML and PDF (palette + explorer menu) | [#23](https://github.com/gampegia/hushmark/pull/23) |
 | L1+ | Focus mode typewriter scrolling (`app.focusTypewriter`, `UiState.focusTypewriter`) | [#25](https://github.com/gampegia/hushmark/pull/25) |
 | EX+ | Folder export to HTML tree and merged A4 PDF (explorer + palette picker) | [#27](https://github.com/gampegia/hushmark/pull/27) |
+| SR | Ranked multi-term full-text and title search (accent/ss folding, proximity snippets, `<mark>` highlighting) | [#29](https://github.com/gampegia/hushmark/pull/29) |
+| TB | Edit tables (GFM-safe cell schema, header guards, right-click menu, palette commands) | [#30](https://github.com/gampegia/hushmark/pull/30) |
+| PL | Folder export and typewriter scroll polish (6 review follow-ups) | [#31](https://github.com/gampegia/hushmark/pull/31) |
+| EM | Emoji shortcodes (`:smile:`, round-trip-safe inline atom node + HTML/PDF export, zero deps) | [#32](https://github.com/gampegia/hushmark/pull/32) |
 
 ## Later (agreed ideas)
 
@@ -74,10 +78,7 @@ Left on purpose (no character lost):
 
 ## Ideas (not yet agreed)
 
-- Markdown rendering left out of F3: mermaid diagrams, emoji shortcodes, rendered sub-/superscript, definition lists
-
-- Edit tables (`SPEC.md` V2+ #2): builder-checked design ready (GFM-safe cell schema, header guards, right-click menu, palette commands)
-- Ranked multi-term full-text and title search: builder-checked design ready (accent/ss folding, proximity snippets, `<mark>` highlighting)
+- Markdown rendering left out of F3: mermaid diagrams (needs ~2.5-3 MB `mermaid` dependency + export decision), definition lists (high round-trip/false-positive risk on leading `: `), rendered sub-/superscript (`~x~` conflicts with `SPEC.md` and existing round-trip tests)
 - Dictation in quick capture
 - Semantic search ("what did I think about budget?")
 - Local AI tidy-up of dump lists
