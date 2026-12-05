@@ -224,8 +224,11 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - Caveat: if the target note is open in a tab with unsaved edits, the user's version wins and Claude's version stays in history (toast in the app). A clean tab reloads.
 
 ### Search
-- `Ctrl+P`: open note by title. With an empty query it shows recent notes and favorites
-- `Ctrl+Shift+F`: full-text search
+- `Ctrl+P`: open note by title or folder path. With an empty query it shows recent notes and favorites
+- `Ctrl+Shift+F`: full-text search across note titles, folder paths, and bodies
+- Matching is multi-term (every whitespace-separated term must match) and case-, accent-, and `ß`-insensitive (`ubersicht` finds "Übersicht", `strasse` finds "Straße")
+- Deterministic 5-tier ranking with German locale tie-breaking: exact title > title prefix > all terms in title (contiguous phrase > word boundary > earlier position) > title/folder + body > body-only (contiguous phrase > tight multi-term span within 120 characters > word start)
+- Full-text body hits show a ~140-character plain-text snippet anchored on the tightest match cluster with Markdown markers stripped and links unwrapped (title-only hits omit the snippet). Matching terms are highlighted with `<mark>` in titles, folder paths, and snippets
 
 ### Recently opened and favorites
 - `Ctrl+P` with an empty query lists two sections. "Zuletzt geöffnet": up to 8 notes, most recent first, without the note in the active tab (so `Ctrl+P`, `Enter` goes back to the previous note). "Favoriten": all favorites not already listed above, in the order they were added. Every favorite row shows a star, in both sections. Section headers cannot be focused: `↑` / `↓` and `Enter` work over the note rows only. Each row shows title and folder like a search hit

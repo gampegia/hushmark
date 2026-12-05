@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { sanitizeName, uniqueName } from '../src/main/filenames'
-import { parseNote, serializeNote } from '../src/main/frontmatter'
+import { extractTitleAndBodyFast, parseNote, serializeNote } from '../src/main/frontmatter'
 import { Vault } from '../src/main/vault'
 
 let dir: string
@@ -50,6 +50,52 @@ describe('Frontmatter', () => {
   it('verliert nichts bei kaputtem Frontmatter', () => {
     const src = '---\n: : kaputt [\n---\nText'
     expect(parseNote(src).body).toBe(src)
+  })
+
+  it('extractTitleAndBodyFast handles CRLF, BOM, YAML comments/colons/scalars, no frontmatter, and horizontal rules', () => {
+    // CRLF and UTF-8 BOM
+    expect(extractTitleAndBodyFast('\uFEFF---\r\ntitle: Hallo Welt\r\n---\r\n\r\nBody\r\n', 'Fallback')).toEqual({
+      title: 'Hallo Welt',
+      body: 'Body\r\n'
+    })
+    // Leading comment as title value -> empty in YAML -> fallbackTitle
+    expect(extractTitleAndBodyFast('---\ntitle: # nur kommentar\n---\n\nText\n', 'Fallback')).toEqual({
+      title: 'Fallback',
+      body: 'Text\n'
+    })
+    // Inline comment after title -> stripped by YAML parser
+    expect(extractTitleAndBodyFast('---\ntitle: Foo # kommentar\n---\n\nText\n', 'Fallback')).toEqual({
+      title: 'Foo',
+      body: 'Text\n'
+    })
+    // Unquoted colon-space in title is invalid YAML -> matches parseNote() by keeping full text as body
+    const colonSrc = '---\ntitle: Foo: Bar\n---\n\nText\n'
+    expect(extractTitleAndBodyFast(colonSrc, 'Fallback')).toEqual({
+      title: 'Fallback',
+      body: parseNote(colonSrc).body
+    })
+    // Block scalars | and >
+    expect(extractTitleAndBodyFast('---\ntitle: |-\n  Zeile 1\n---\n\nBody\n', 'Fallback')).toEqual({
+      title: 'Zeile 1',
+      body: 'Body\n'
+    })
+    expect(extractTitleAndBodyFast('---\ntitle: >-\n  Gefaltet\n---\n\nBody\n', 'Fallback')).toEqual({
+      title: 'Gefaltet',
+      body: 'Body\n'
+    })
+    // File without frontmatter
+    expect(extractTitleAndBodyFast('Nur Text ohne Kopf.\n', 'Fallback')).toEqual({
+      title: 'Fallback',
+      body: 'Nur Text ohne Kopf.\n'
+    })
+    // Plain Markdown starting with horizontal rule --- and another --- later:
+    // content between the two rules is NOT a valid YAML map, so body stays intact like parseNote()
+    const hrSrc = '---\nErster Absatz mit Suchwort\n---\nZweiter Absatz\n'
+    expect(extractTitleAndBodyFast(hrSrc, 'Fallback')).toEqual({
+      title: 'Fallback',
+      body: parseNote(hrSrc).body
+    })
+    expect(extractTitleAndBodyFast(hrSrc, 'Fallback').body).toContain('Suchwort')
   })
 })
 
@@ -312,5 +358,48 @@ describe('Vault', () => {
     } finally {
       rmSync(outside, { recursive: true, force: true })
     }
+  })
+
+  it('Suche: mehrbegriffig, Akzent-/ß-Faltung, 5-Stufen-Ranking, Ordner+Text und YAML-Zitat-Titel', () => {
+    vault.createFolder('', 'Finanzen')
+    vault.createFolder('', 'Archiv')
+    vault.createNoteWithContent('Finanzen', 'Übersicht', 'Kein Treffer im Text.')
+    vault.createNoteWithContent('Finanzen', 'Übersicht Straße', 'Kurzfassung.')
+    vault.createNoteWithContent('Finanzen', 'Plan', 'Siehe **Straße** in der [Übersicht](Übersicht.md).')
+    vault.createNoteWithContent('Archiv', 'Sonstiges', 'Die Straße und die Übersicht stehen hier zusammen.')
+    // Quoted YAML title with colon/escape exercises parseDocument fallback
+    writeFileSync(
+      join(dir, 'Archiv', 'Zitiert.md'),
+      '---\nid: 01JQUOTEDTITLE00001\ntitle: "Übersicht: \\"Straße\\""\n---\n\nText ohne Treffer.\n'
+    )
+
+    // Accent + ß folding and 5-tier ranking (Sonstiges has a tighter body span than Plan)
+    const hits = vault.search('ubersicht strasse')
+    expect(hits.map((h) => h.path)).toEqual([
+      'Finanzen/Übersicht Straße.md',
+      'Archiv/Zitiert.md',
+      'Archiv/Sonstiges.md',
+      'Finanzen/Plan.md'
+    ])
+    // Title-only hit has empty snippet; body hit has cleaned snippet without Markdown syntax
+    expect(hits[0].snippet).toBe('')
+    expect(hits[1].title).toBe('Übersicht: "Straße"')
+    expect(hits[1].snippet).toBe('')
+    expect(hits[3].snippet).toContain('Straße')
+    expect(hits[3].snippet).toContain('Übersicht')
+    expect(hits[3].snippet).not.toContain('**')
+    expect(hits[3].snippet).not.toContain('(Übersicht.md)')
+
+    // Folder + body multi-term match (Tier 3)
+    const folderHits = vault.search('finanzen strasse')
+    expect(folderHits.map((h) => h.path)).toEqual(['Finanzen/Übersicht Straße.md', 'Finanzen/Plan.md'])
+
+    // Exact title (Tier 0) beats prefix (Tier 1) beats body-only (Tier 4)
+    const singleHits = vault.search('ubersicht')
+    expect(singleHits[0].path).toBe('Finanzen/Übersicht.md')
+    expect(singleHits[1].path).toBe('Finanzen/Übersicht Straße.md')
+
+    // Empty / whitespace query returns empty
+    expect(vault.search('   ')).toEqual([])
   })
 })

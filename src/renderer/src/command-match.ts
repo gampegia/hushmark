@@ -1,13 +1,11 @@
 // Command palette matcher: pure, DOM-free. Filters and orders commands for a query.
+import { fold } from '../../shared/search-match'
+
+export { fold }
 
 export interface Matchable { id: string; title: string; keywords: readonly string[] }
 
 export const RECENT_SHOWN = 5
-
-/** NFD, strip combining marks, lowercase, ß → ss */
-export function fold(s: string): string {
-  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/ß/g, 'ss')
-}
 
 const NO_MATCH = Infinity
 
