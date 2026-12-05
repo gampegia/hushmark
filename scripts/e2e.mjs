@@ -4,15 +4,22 @@
 import { _electron as electron } from 'playwright-core'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execSync } from 'node:child_process'
 import { callTool, runSmoke } from './mcp-smoke.mjs'
 
-// Nach hartem Abschuss liegengebliebene Kindprozesse dieser Electron-Version aufräumen
-const killOrphans = () => { try { execSync(`powershell -NoProfile -Command "Get-Process electron -EA 0 | Where-Object Path -like '*hushmark*' | Stop-Process -Force"`) } catch {} }
-
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+// Nach hartem Abschuss liegengebliebene Kindprozesse dieser Electron-Version aufräumen
+const killOrphans = () => {
+  try {
+    const rootPrefix = root.endsWith(sep) ? root : `${root}${sep}`
+    execSync(
+      `powershell -NoProfile -Command "Get-Process electron -EA 0 | Where-Object { $_.Path -and ($_.Path.StartsWith($env:HUSHMARK_ROOT, 'OrdinalIgnoreCase') -or $_.Path -like '*hushmark*') } | Stop-Process -Force"`,
+      { env: { ...process.env, HUSHMARK_ROOT: rootPrefix }, stdio: 'ignore' }
+    )
+  } catch {}
+}
 const shots = process.argv[2] ?? join(root, 'out', 'e2e')
 mkdirSync(shots, { recursive: true })
 const testDir = mkdtempSync(join(tmpdir(), 'hushmark-e2e-'))
