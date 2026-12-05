@@ -103,6 +103,14 @@ describe('multi-term matching and 5-tier ranking', () => {
     expect(rank(wordItems, 'budget')).toEqual(['start.md', 'mid.md'])
   })
 
+  it('tracks full window end for overlapping terms in findTightestSpan', () => {
+    // 'planung' [0..7) and 'lan' [1..4) overlap; true span is 7, not 4
+    const score = scoreSearchCandidate({ title: 'Notiz', body: 'Die planung steht.' }, tokenizeQuery('planung lan'))
+    expect(score).not.toBeNull()
+    expect(score!.tier).toBe(4)
+    expect(score!.sub3).toBe(7)
+  })
+
   it('matches across folder and body, and rejects when any term is missing', () => {
     const items = [
       { path: 'Finanzen/Notiz.md', cand: { title: 'Notiz', folder: 'Finanzen', body: 'Straße 12' } },
@@ -149,6 +157,18 @@ describe('extractSnippet', () => {
     expect(snippet).toContain('Straße')
     expect(snippet).toContain('Übersicht')
     expect(snippet.length).toBeLessThanOrEqual(155)
+  })
+
+  it('does not discard context when an unbreakable token (>24 chars) spans the snippet window boundary', () => {
+    const longPrefix = 'A'.repeat(120)
+    const longSuffix = 'Z'.repeat(120)
+    const body = `${longPrefix}TREFFER${longSuffix}`
+    const snippet = extractSnippet(body, tokenizeQuery('treffer'))
+    expect(snippet.startsWith('…')).toBe(true)
+    expect(snippet.endsWith('…')).toBe(true)
+    expect(snippet).toContain('TREFFER')
+    // Without discarding 24 chars on either end, snippet keeps full ~140-char window
+    expect(snippet.length).toBeGreaterThanOrEqual(140)
   })
 })
 

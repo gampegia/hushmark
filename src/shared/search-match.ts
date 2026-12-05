@@ -138,6 +138,8 @@ function findTightestSpan(
   events.sort((a, b) => a.pos - b.pos || a.end - b.end)
 
   const counts = new Int32Array(presentTerms.length)
+  const maxEndDeque: number[] = []
+  let dqHead = 0
   let covered = 0
   let left = 0
   let bestStart = -1
@@ -146,14 +148,20 @@ function findTightestSpan(
 
   for (let right = 0; right < events.length; right++) {
     const r = events[right]
+    while (maxEndDeque.length > dqHead && events[maxEndDeque[maxEndDeque.length - 1]].end <= r.end) {
+      maxEndDeque.pop()
+    }
+    maxEndDeque.push(right)
     if (counts[r.termIdx]++ === 0) covered++
     while (covered === presentTerms.length) {
+      while (maxEndDeque[dqHead] < left) dqHead++
       const l = events[left]
-      const span = r.end - l.pos
+      const windowEnd = events[maxEndDeque[dqHead]].end
+      const span = windowEnd - l.pos
       if (span < bestSpan) {
         bestSpan = span
         bestStart = l.pos
-        bestEnd = r.end
+        bestEnd = windowEnd
       }
       if (--counts[l.termIdx] === 0) covered--
       left++
@@ -321,6 +329,7 @@ function snapStartForward(text: string, start: number, limit: number): number {
   let i = start
   const maxStep = Math.min(limit, start + 24)
   while (i < maxStep && !/\s/.test(text[i])) i++
+  if (i >= maxStep) return start
   while (i < maxStep && /\s/.test(text[i])) i++
   return i < limit ? i : start
 }
@@ -331,6 +340,7 @@ function snapEndBackward(text: string, end: number, minEnd: number): number {
   let i = end
   const minStep = Math.max(minEnd, end - 24)
   while (i > minStep && !/\s/.test(text[i - 1])) i--
+  if (i <= minStep) return end
   while (i > minStep && /\s/.test(text[i - 1])) i--
   return i > minEnd ? i : end
 }

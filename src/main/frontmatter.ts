@@ -73,7 +73,13 @@ export function extractTitleAndBodyFast(text: string, fallbackTitle: string): { 
   const fm = m[1]
   const body = clean.slice(m[0].length).replace(/^\r?\n/, '')
   const tm = TITLE_LINE.exec(fm)
-  if (!tm) return { title: fallbackTitle, body }
+  if (!tm) {
+    const doc = parseDocument(fm)
+    if (doc.errors.length === 0 && (doc.contents === null || isMap(doc.contents))) {
+      return { title: fallbackTitle, body }
+    }
+    return { title: fallbackTitle, body: clean }
+  }
   const raw = tm[1].trim()
   if (!raw) return { title: fallbackTitle, body }
   if (
@@ -83,9 +89,11 @@ export function extractTitleAndBodyFast(text: string, fallbackTitle: string): { 
     raw[0] === '>' ||
     raw[0] === '[' ||
     raw[0] === '{' ||
+    raw[0] === '#' ||
     raw.includes('\\') ||
     raw.includes(' #') ||
-    raw.includes('\t#')
+    raw.includes('\t#') ||
+    raw.includes(': ')
   ) {
     const doc = parseDocument(fm)
     if (doc.errors.length === 0 && (doc.contents === null || isMap(doc.contents))) {
