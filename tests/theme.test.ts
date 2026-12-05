@@ -231,7 +231,11 @@ describe('CSS theme tokens and dark-mode audit', () => {
       ['--text', '--callout-important-bg'],
       ['--text', '--callout-warning-bg'],
       ['--text', '--callout-caution-bg'],
-      ['--text', '--callout-other-bg']
+      ['--text', '--callout-other-bg'],
+      ['--diff-add', '--diff-add-bg'],
+      ['--diff-del', '--diff-del-bg'],
+      ['--text', '--diff-add-bg'],
+      ['--text', '--diff-del-bg']
     ]
 
     for (const [fg, bg] of pairs) {

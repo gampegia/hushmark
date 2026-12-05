@@ -15,6 +15,13 @@ export class Explorer {
   onTreeLoaded: () => void = () => {}
   /** Set by main.ts; null = no entry (note without id) */
   favoriteEntry: (node: TreeNode) => Promise<MenuEntry | null> = async () => null
+  /** Checks whether a note is a dump list (open tab first, else via main). */
+  isDumpList: (node: TreeNode) => Promise<boolean> = async (node) => {
+    const tab = this.tabs.find?.(node.path)
+    if (tab) return tab.dump != null
+    return (await api.isDumpList?.(node.path)) ?? false
+  }
+  onTidyDumpList: (path: string) => void = () => {}
   onExport: (path: string, format: ExportFormat) => void = () => {}
   onExportFolder: (path: string, format: ExportFormat) => void = () => {}
   private activePath: string | null = null
@@ -229,13 +236,22 @@ export class Explorer {
   }
 
   private async noteMenu(node: TreeNode): Promise<MenuEntry[]> {
-    // A failed id lookup must not lose the whole menu
-    const fav = await this.favoriteEntry(node).catch(() => null)
+    // Failed lookups must not lose the rest of the menu
+    const [fav, isDump] = await Promise.all([
+      this.favoriteEntry(node).catch(() => null),
+      this.isDumpList(node).catch(() => false)
+    ])
     return [
       { label: 'Öffnen', icon: 'file', action: () => void this.tabs.open(node.path) },
       ...(fav ? [fav] : []),
       { label: 'Umbenennen', action: () => void this.renameNote(node) },
       { label: 'Im Explorer zeigen', action: () => void api.reveal(node.path) },
+      ...(isDump
+        ? [
+            { separator: true as const },
+            { label: 'Dump-Liste aufräumen …', icon: 'sparkles' as const, action: () => this.onTidyDumpList(node.path) }
+          ]
+        : []),
       { separator: true },
       { label: 'Als PDF exportieren …', icon: 'download', action: () => this.onExport(node.path, 'pdf') },
       { label: 'Als HTML exportieren …', icon: 'download', action: () => this.onExport(node.path, 'html') },

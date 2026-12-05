@@ -1977,6 +1977,139 @@ await app.evaluate(({ app }) => app.emit('hushmark-test-save-dialog', null))
   check(!unknownOk, 'CLI --action mit unbekannter Aktion liefert Fehler-Exitcode')
 }
 
+// ---------- 9o. Dump-Liste lokal aufräumen ----------
+{
+  // Bei normaler Notiz weder in Palette noch im Explorer-Kontextmenü verfügbar
+  await openPalette(win, 'Dump-Liste aufräumen')
+  await win.waitForSelector('.search-empty')
+  check(
+    (await win.locator('.palette-row[data-id="dump.tidy"]').count()) === 0,
+    'Palette: Dump-Liste aufräumen bei normaler Notiz ausgeblendet'
+  )
+  await win.keyboard.press('Escape')
+  await win.waitForSelector('.overlay', { state: 'detached' })
+
+  await win.click('.tree-row:has-text("Mermaid Test")', { button: 'right' })
+  await win.waitForSelector('.menu')
+  check(
+    (await win.locator('.menu .menu-item:has-text("Dump-Liste aufräumen …")').count()) === 0,
+    'Kontextmenü: Dump-Liste aufräumen bei normaler Notiz ausgeblendet'
+  )
+  await win.keyboard.press('Escape')
+  await win.waitForSelector('.menu', { state: 'detached' })
+
+  // Zur Dump-Liste wechseln und einen erledigten Eintrag für den Byte-für-Byte-Test anlegen
+  await win.click('.tab:has(.tab-title:text-is("Dump"))')
+  await win.waitForSelector('.tab.active .tab-title:text-is("Dump")')
+  await win.waitForSelector('.tree-row:has(.label:text-is("Dump"))')
+  await win.click('.note-view.active ul[data-type="taskList"] > li:has-text("Von Claude") input[type="checkbox"]')
+  await waitForFile(dumpFile, (t) => /## Erledigt[\s\S]*- \[x\] Von Claude/.test(t))
+  await sleep(600)
+  const beforeTidyRaw = readFileSync(dumpFile, 'utf8')
+  const erledigtIdx = beforeTidyRaw.indexOf('## Erledigt')
+  const erledigtSlice = beforeTidyRaw.slice(erledigtIdx)
+
+  // Fehlende Claude-CLI über HUSHMARK_CLAUDE_BIN liefert klare deutsche Fehlermeldung im Explorer-Kontextmenü
+  await app.evaluate(({ app }) => {
+    app.emit('hushmark-test-tidy-runner', null)
+    process.env.HUSHMARK_CLAUDE_BIN = 'hushmark-missing-claude-cli-e2e'
+  })
+  await win.click('.tree-row:has(.label:text-is("Dump"))', { button: 'right' })
+  await win.waitForSelector('.menu .menu-item:has-text("Dump-Liste aufräumen …")')
+  await win.click('.menu .menu-item:has-text("Dump-Liste aufräumen …")')
+  await win.waitForSelector('.toast.error')
+  const enoentToast = await win.locator('.toast.error').last().innerText()
+  check(enoentToast.includes('nicht gefunden'), `Dump-Aufräumen ENOENT-Hinweis: ${enoentToast}`)
+  await app.evaluate(() => {
+    delete process.env.HUSHMARK_CLAUDE_BIN
+  })
+
+  // Fortschrittsdialog mit Esc abbrechen -> Datei bleibt unverändert
+  await app.evaluate(({ app }) => {
+    app.emit('hushmark-test-tidy-runner', (_bin, _args, _stdin, opts) => {
+      return new Promise((resolve, reject) => {
+        const t = setTimeout(() => resolve({ stdout: '- [ ] spät', stderr: '' }), 10000)
+        opts.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(t)
+            const err = new Error('aborted')
+            err.name = 'AbortError'
+            reject(err)
+          },
+          { once: true }
+        )
+      })
+    })
+  })
+  await openPalette(win, 'Dump-Liste aufräumen')
+  await win.waitForSelector('.palette-row.focus .palette-title:text-is("Dump-Liste aufräumen …")')
+  await win.keyboard.press('Enter')
+  await win.waitForSelector('.dialog.tidy-progress')
+  await win.keyboard.press('Escape')
+  await win.waitForSelector('.overlay', { state: 'detached' })
+  await sleep(200)
+  check(readFileSync(dumpFile, 'utf8') === beforeTidyRaw, 'Dump-Aufräumen: Esc im Fortschrittsdialog lässt Datei unverändert')
+
+  // Offener Tab mit ungespeicherter Änderung -> Vorschau-Modal -> Übernehmen -> Frontmatter & Erledigt byte-gleich
+  await app.evaluate(({ app }) => {
+    app.emit('hushmark-test-tidy-runner', async (_bin, args, stdin, opts) => {
+      if (!opts.windowsHide || !args.includes('--no-session-persistence') || !stdin.includes('E2E-Flush')) {
+        throw new Error('Unerwarteter Runner-Aufruf')
+      }
+      return {
+        stdout: '```markdown\n## Fokus\n- [ ] Zweite Idee (aufgeräumt)\n```',
+        stderr: ''
+      }
+    })
+  })
+  await win.click('.note-view.active ul[data-type="taskList"] > li:has-text("Zweite Idee") p')
+  await waitForEditorFocus(win)
+  await win.keyboard.press('End')
+  await win.keyboard.type(' E2E-Flush')
+  await waitForEditorText(win, 'E2E-Flush')
+
+  await openPalette(win, 'Dump-Liste aufräumen')
+  await win.waitForSelector('.palette-row.focus .palette-title:text-is("Dump-Liste aufräumen …")')
+  await win.keyboard.press('Enter')
+  await win.waitForSelector('.dialog.tidy-modal')
+  const tidyModalState = await win.evaluate(() => {
+    const modal = document.querySelector('.dialog.tidy-modal')
+    return {
+      note: modal?.querySelector('.tidy-note')?.textContent ?? '',
+      maxWidth: modal ? parseFloat(getComputedStyle(modal).maxWidth) : 0,
+      hasAdd: (modal?.querySelectorAll('.tidy-diff-add').length ?? 0) > 0,
+      hasDel: (modal?.querySelectorAll('.tidy-diff-del').length ?? 0) > 0
+    }
+  })
+  check(
+    tidyModalState.note === 'Frontmatter und „Erledigt“ bleiben unverändert.' &&
+      tidyModalState.maxWidth > 0 &&
+      tidyModalState.maxWidth <= 640 &&
+      tidyModalState.hasAdd &&
+      tidyModalState.hasDel,
+    `Dump-Aufräumen Vorschau-Modal korrekt (${JSON.stringify(tidyModalState)})`
+  )
+  await win.screenshot({ path: join(shots, '13-dump-tidy.png') })
+  await win.click('.dialog.tidy-modal .tidy-apply')
+  await win.waitForSelector('.overlay', { state: 'detached' })
+
+  const afterTidyRaw = await waitForFile(dumpFile, (t) => t.includes('Zweite Idee (aufgeräumt)'))
+  check(
+    afterTidyRaw.includes('## Fokus') &&
+      afterTidyRaw.includes('- [ ] Zweite Idee (aufgeräumt)') &&
+      afterTidyRaw.includes('dump: true') &&
+      afterTidyRaw.endsWith(erledigtSlice),
+    'Dump-Aufräumen: offener Bereich aktualisiert, Frontmatter und „Erledigt“ byte-genau erhalten'
+  )
+  await waitForEditorText(win, 'Zweite Idee (aufgeräumt)')
+  check(
+    (await win.locator('.toast', { hasText: 'ausserhalb geändert' }).count()) === 0,
+    'Dump-Aufräumen: offener Tab sauber neu geladen ohne Konflikthinweis'
+  )
+  await app.evaluate(({ app }) => app.emit('hushmark-test-tidy-runner', null))
+}
+
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
 await win.click('.menu-item:has-text("Löschen")')

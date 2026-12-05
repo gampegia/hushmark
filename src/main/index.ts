@@ -24,8 +24,12 @@ import {
   type FolderExportResult,
   type NoteRef,
   type SaveRequest,
+  type TidyApplyRequest,
+  type TidyApplyResult,
+  type TidyPreviewResult,
   type UiState
 } from '../shared/api'
+import { normalizeOpenText } from '../shared/dump'
 import { normalizeTheme, windowBackground, type ResolvedTheme } from '../shared/theme'
 import { dispatchAction } from './action-dispatcher'
 import { atomicWrite } from './atomic'
@@ -35,6 +39,7 @@ import { createCaptureWindow, type CaptureWindow } from './capture-window'
 import { ConfigStore, uiForNewVault } from './config'
 import { transcribeAudio } from './dictation'
 import { DumpIndex } from './dump-lists'
+import { tidyOpenDump, type TidyRunner } from './dump-tidy'
 import { buildMergedFolderPdfHtml, exportFolderToHtmlTree, isInsideOrSamePath } from './export-folder'
 import { exportNoteToHtml } from './export-html'
 import { collectMermaidBlocks, collectMermaidBlocksFromNotes, renderMermaidSvgs } from './export-mermaid'
@@ -81,6 +86,7 @@ let exporting = false
 let lastExportDir: string | null = null
 let pendingShowOnReady = false
 const pendingAppActions: AppActionEvent[] = []
+let activeTidyAbort: AbortController | null = null
 
 type SaveDialogHook = (
   opts: Electron.SaveDialogOptions
@@ -90,12 +96,16 @@ type OpenDialogHook = (
 ) => Promise<Electron.OpenDialogReturnValue> | Electron.OpenDialogReturnValue
 let testSaveDialogHook: SaveDialogHook | null = null
 let testOpenDialogHook: OpenDialogHook | null = null
+let testTidyRunnerHook: TidyRunner | null = null
 if (TEST_MODE) {
   ;(app as NodeJS.EventEmitter).on('hushmark-test-save-dialog', (fn: unknown) => {
     testSaveDialogHook = typeof fn === 'function' ? (fn as SaveDialogHook) : null
   })
   ;(app as NodeJS.EventEmitter).on('hushmark-test-open-dialog', (fn: unknown) => {
     testOpenDialogHook = typeof fn === 'function' ? (fn as OpenDialogHook) : null
+  })
+  ;(app as NodeJS.EventEmitter).on('hushmark-test-tidy-runner', (fn: unknown) => {
+    testTidyRunnerHook = typeof fn === 'function' ? (fn as TidyRunner) : null
   })
 }
 
@@ -105,6 +115,8 @@ const resource = (name: string) =>
 // ---------- Notizordner ----------
 
 function openVault(path: string): void {
+  activeTidyAbort?.abort()
+  activeTidyAbort = null
   stopWatch?.()
   semanticIndex?.flushSync()
   vault = new Vault(path, (abs) => shell.trashItem(abs))
@@ -413,6 +425,70 @@ function registerIpc(): void {
       semanticIndex?.update([r.path])
     }
     return r
+  })
+  h('isDumpList', (p: unknown) => (typeof p === 'string' ? vault.isDumpList(p) : false))
+  h('previewTidyDump', async (p: unknown): Promise<TidyPreviewResult> => {
+    if (typeof p !== 'string' || !p) return { ok: false, error: 'Ungültiger Notizpfad.' }
+    activeTidyAbort?.abort()
+    const controller = new AbortController()
+    activeTidyAbort = controller
+    try {
+      const target = vault.prepareDumpTidy(p)
+      const beforeOpen = normalizeOpenText(target.open)
+      if (beforeOpen.trim() === '') {
+        return {
+          ok: true,
+          empty: true,
+          changed: false,
+          beforeOpen: '',
+          afterOpen: '',
+          baseHash: target.baseHash,
+          title: target.title
+        }
+      }
+      const res = await tidyOpenDump(beforeOpen, {
+        signal: controller.signal,
+        runner: TEST_MODE && testTidyRunnerHook ? testTidyRunnerHook : undefined
+      })
+      if (!res.ok) return { ok: false, canceled: res.canceled, error: res.error }
+      const afterOpen = res.text
+      return {
+        ok: true,
+        empty: false,
+        changed: afterOpen !== beforeOpen,
+        beforeOpen,
+        afterOpen,
+        baseHash: target.baseHash,
+        title: target.title
+      }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    } finally {
+      if (activeTidyAbort === controller) activeTidyAbort = null
+    }
+  })
+  h('cancelTidyDump', () => {
+    activeTidyAbort?.abort()
+    activeTidyAbort = null
+  })
+  h('applyTidyDump', (req: unknown): TidyApplyResult => {
+    if (
+      !req ||
+      typeof req !== 'object' ||
+      typeof (req as TidyApplyRequest).path !== 'string' ||
+      typeof (req as TidyApplyRequest).tidiedOpen !== 'string' ||
+      typeof (req as TidyApplyRequest).baseHash !== 'string'
+    ) {
+      return { ok: false, error: 'Ungültige Anfrage zum Aufräumen.' }
+    }
+    try {
+      const saved = vault.applyDumpTidy(req as TidyApplyRequest)
+      backlinkIndex.update([saved.path])
+      semanticIndex?.update([saved.path])
+      return { ok: true, ...saved }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
   })
   h('openCapture', () => capture?.open())
   h('renameFolder', (p: string, name: string) => {
@@ -747,6 +823,8 @@ function runAppAction(spec: string): PipeAck {
   })
 
   app.on('will-quit', () => {
+    activeTidyAbort?.abort()
+    activeTidyAbort = null
     if (!config) return
     globalShortcut.unregisterAll()
     capture?.destroy()

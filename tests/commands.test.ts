@@ -16,7 +16,7 @@ type Ctx = import('../src/renderer/src/commands').CommandContext
 function fakeCtx(over: Partial<Ctx> = {}): Ctx {
   const app = {
     newNote: vi.fn(), newFolder: vi.fn(), templates: vi.fn(async () => ['Meeting', 'Projekt']), newNoteFromTemplate: vi.fn(),
-    newTemplate: vi.fn(), renameNote: vi.fn(), deleteNote: vi.fn(), reveal: vi.fn(), createDumpList: vi.fn(), saveAll: vi.fn(),
+    newTemplate: vi.fn(), renameNote: vi.fn(), deleteNote: vi.fn(), reveal: vi.fn(), createDumpList: vi.fn(), tidyDumpList: vi.fn(), saveAll: vi.fn(),
     openSearch: vi.fn(), back: vi.fn(), forward: vi.fn(), cycleTab: vi.fn(), closeTab: vi.fn(), openCapture: vi.fn(),
     chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn(), toggleFavorite: vi.fn(), openRecent: vi.fn(),
     toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), toggleFocusTypewriter: vi.fn(), setTheme: vi.fn(),
@@ -42,7 +42,7 @@ describe('command registry', () => {
     const g = COMMANDS.map((c) => GROUP_ORDER.indexOf(c.group))
     expect(g).toEqual([...g].sort((a, b) => a - b))
     expect(g).not.toContain(-1)
-    expect(COMMANDS).toHaveLength(63)
+    expect(COMMANDS).toHaveLength(64)
   })
 
   it('titles and shortcuts as in the spec', () => {
@@ -77,6 +77,30 @@ describe('command registry', () => {
   it('dump list hidden for a note at the vault root', () => {
     expect(commandById('note.dumpList').available(fakeCtx({ tab, activeNote: 'Root.md' }))).toBe(false)
     expect(commandById('note.dumpList').available(fakeCtx({ tab, activeNote: 'P/A.md' }))).toBe(true)
+  })
+
+  it('dump.tidy: available only for dump list tabs and calls tidyDumpList', () => {
+    const tidy = commandById('dump.tidy')
+    expect([tidy.title, tidy.group, tidy.icon]).toEqual(['Dump-Liste aufräumen …', 'Notiz', 'sparkles'])
+    expect(tidy.available(fakeCtx())).toBe(false)
+    expect(tidy.available(fakeCtx({ tab, activeNote: 'P/A.md' }))).toBe(false)
+    expect(tidy.available(fakeCtx({ tab: { ...tab, dump: null } as Tab, activeNote: 'P/A.md' }))).toBe(false)
+    expect(tidy.available(fakeCtx({ tab: { ...tab, dump: 'project' } as Tab, activeNote: null }))).toBe(false)
+
+    const projCtx = fakeCtx({ tab: { ...tab, dump: 'project' } as Tab, activeNote: 'P/Dump.md' })
+    const globalCtx = fakeCtx({ tab: { ...tab, dump: 'global' } as Tab, activeNote: 'Inbox/Allgemein.md' })
+    expect(tidy.available(projCtx)).toBe(true)
+    expect(tidy.available(globalCtx)).toBe(true)
+
+    tidy.run(projCtx)
+    expect(projCtx.app.tidyDumpList).toHaveBeenCalledWith('P/Dump.md')
+
+    const items = COMMANDS.filter((c) => c.available(projCtx)).map((c) => ({
+      id: c.id,
+      title: commandTitle(c, projCtx),
+      keywords: c.keywords
+    }))
+    expect(matchCommands(items, 'aufräumen', [])[0]?.id).toBe('dump.tidy')
   })
 
   it('autostart: hidden when unsupported, title shows the state', () => {

@@ -31,9 +31,10 @@ import {
   type SaveRequest,
   type SaveResult,
   type SearchHit,
+  type TidyApplyRequest,
   type TreeNode
 } from '../shared/api'
-import { appendEntry, dumpKindOf, entryText, type DumpKind } from '../shared/dump'
+import { appendEntry, dumpKindOf, entryText, joinDumpBody, splitDumpBody, type DumpKind } from '../shared/dump'
 import { mapPath, planRewrite, rewriteLinks, type LinkChange } from '../shared/link-rewrite'
 import {
   compareSearchScores,
@@ -63,6 +64,17 @@ export interface DumpListFile {
   path: string
   title: string
   kind: DumpKind
+}
+
+export interface DumpTidyTarget {
+  path: string
+  id: string
+  title: string
+  kind: DumpKind
+  body: string
+  open: string
+  done: string
+  baseHash: string
 }
 
 export interface FolderSnapshot {
@@ -500,6 +512,66 @@ export class Vault {
     atomicWrite(file, out)
     this.known.set(key(file), out)
     return { path: this.rel(file), id, updated }
+  }
+
+  /** Fast check whether a visible, non-symlink `.md` note has a `dump:` frontmatter flag. */
+  isDumpList(rel: string): boolean {
+    try {
+      this.verifiedNotePath(rel)
+      return this.readDumpInfo(rel) !== null
+    } catch {
+      return false
+    }
+  }
+
+  /** Reads a dump list for tidy-up preview without mutating `known`. */
+  prepareDumpTidy(rel: string): DumpTidyTarget {
+    const file = this.verifiedNotePath(rel)
+    const current = readFileSync(file, 'utf8')
+    const { doc, body } = parseNote(current)
+    const kind = dumpKindOf(doc.get('dump'))
+    if (!kind) throw new VaultError('Diese Notiz ist keine Dump-Liste.')
+    const id = getStr(doc, 'id')
+    const title = doc.has('title') ? getStr(doc, 'title') : basename(file, extname(file))
+    const { open, done } = splitDumpBody(body)
+    const baseHash = createHash('sha256').update(current, 'utf8').digest('hex')
+    return {
+      path: this.rel(file),
+      id,
+      title,
+      kind,
+      body,
+      open,
+      done,
+      baseHash
+    }
+  }
+
+  /** Applies a previewed open-section tidy-up after verifying `baseHash` and saving an unconditional snapshot. */
+  applyDumpTidy(req: TidyApplyRequest): SaveResult {
+    const file = this.verifiedNotePath(req.path)
+    const current = readFileSync(file, 'utf8')
+    const { doc } = parseNote(current)
+    if (!dumpKindOf(doc.get('dump'))) throw new VaultError('Diese Notiz ist keine Dump-Liste.')
+    const currentHash = createHash('sha256').update(current, 'utf8').digest('hex')
+    if (currentHash !== req.baseHash) {
+      throw new VaultError('Die Dump-Liste wurde zwischenzeitlich geändert. Bitte erneut aufräumen.')
+    }
+    const { head, body } = splitFrontmatter(current)
+    const { open } = splitDumpBody(body)
+    if (open.trim() !== '' && req.tidiedOpen.trim() === '') {
+      throw new VaultError('Aufgeräumter Inhalt darf nicht leer sein.')
+    }
+    const id = getStr(doc, 'id')
+    const normRel = this.rel(file)
+    // Always snapshot before an AI rewrite, bypassing the 5-minute interval.
+    this.snapshot(id, current, normRel)
+    const updated = localIso()
+    const newBody = joinDumpBody(body, req.tidiedOpen)
+    const out = setUpdatedLine(head, updated) + newBody
+    atomicWrite(file, out)
+    this.known.set(key(file), out)
+    return { path: normRel, id, updated }
   }
 
   /** Legt Inbox/Allgemein.md mit `dump: global` an (bei Namenskonflikt mit Suffix). */
