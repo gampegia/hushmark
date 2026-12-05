@@ -75,6 +75,22 @@ it('matchNotes: alle Begriffe, Gross/Klein egal, Limit', () => {
   expect(matchNotes(notes, '', 5)).toHaveLength(2)
   expect(matchNotes(notes, 'work', 1)).toHaveLength(1)
 })
+it('matchNotes: Akzent-/ß-Faltung und Ranking (Exakt > Präfix > Enthalten > Ordner)', () => {
+  const notes: TreeNode[] = [
+    { type: 'note', name: 'Notiz', path: 'Übersicht/Notiz.md' },
+    { type: 'note', name: 'Alte Übersicht', path: 'Work/Alte Übersicht.md' },
+    { type: 'note', name: 'Übersicht Straße', path: 'Work/Übersicht Straße.md' },
+    { type: 'note', name: 'Übersicht', path: 'Work/Übersicht.md' }
+  ]
+  expect(matchNotes(notes, 'ubersicht').map((n) => n.path)).toEqual([
+    'Work/Übersicht.md',
+    'Work/Übersicht Straße.md',
+    'Work/Alte Übersicht.md',
+    'Übersicht/Notiz.md'
+  ])
+  expect(matchNotes(notes, 'strasse work').map((n) => n.path)).toEqual(['Work/Übersicht Straße.md'])
+  expect(matchNotes(notes, '', 2).map((n) => n.path)).toEqual(['Übersicht/Notiz.md', 'Work/Alte Übersicht.md'])
+})
 it('Titel: einfügen ohne, bearbeiten mit bisherigem Ziel', async () => {
   const p = openLinkPicker({ tree })
   expect(q('.lp-title').textContent).toBe('Link einfügen')

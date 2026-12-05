@@ -313,4 +313,47 @@ describe('Vault', () => {
       rmSync(outside, { recursive: true, force: true })
     }
   })
+
+  it('Suche: mehrbegriffig, Akzent-/ß-Faltung, 5-Stufen-Ranking, Ordner+Text und YAML-Zitat-Titel', () => {
+    vault.createFolder('', 'Finanzen')
+    vault.createFolder('', 'Archiv')
+    vault.createNoteWithContent('Finanzen', 'Übersicht', 'Kein Treffer im Text.')
+    vault.createNoteWithContent('Finanzen', 'Übersicht Straße', 'Kurzfassung.')
+    vault.createNoteWithContent('Finanzen', 'Plan', 'Siehe **Straße** in der [Übersicht](Übersicht.md).')
+    vault.createNoteWithContent('Archiv', 'Sonstiges', 'Die Straße und die Übersicht stehen hier zusammen.')
+    // Quoted YAML title with colon/escape exercises parseDocument fallback
+    writeFileSync(
+      join(dir, 'Archiv', 'Zitiert.md'),
+      '---\nid: 01JQUOTEDTITLE00001\ntitle: "Übersicht: \\"Straße\\""\n---\n\nText ohne Treffer.\n'
+    )
+
+    // Accent + ß folding and 5-tier ranking (Sonstiges has a tighter body span than Plan)
+    const hits = vault.search('ubersicht strasse')
+    expect(hits.map((h) => h.path)).toEqual([
+      'Finanzen/Übersicht Straße.md',
+      'Archiv/Zitiert.md',
+      'Archiv/Sonstiges.md',
+      'Finanzen/Plan.md'
+    ])
+    // Title-only hit has empty snippet; body hit has cleaned snippet without Markdown syntax
+    expect(hits[0].snippet).toBe('')
+    expect(hits[1].title).toBe('Übersicht: "Straße"')
+    expect(hits[1].snippet).toBe('')
+    expect(hits[3].snippet).toContain('Straße')
+    expect(hits[3].snippet).toContain('Übersicht')
+    expect(hits[3].snippet).not.toContain('**')
+    expect(hits[3].snippet).not.toContain('(Übersicht.md)')
+
+    // Folder + body multi-term match (Tier 3)
+    const folderHits = vault.search('finanzen strasse')
+    expect(folderHits.map((h) => h.path)).toEqual(['Finanzen/Übersicht Straße.md', 'Finanzen/Plan.md'])
+
+    // Exact title (Tier 0) beats prefix (Tier 1) beats body-only (Tier 4)
+    const singleHits = vault.search('ubersicht')
+    expect(singleHits[0].path).toBe('Finanzen/Übersicht.md')
+    expect(singleHits[1].path).toBe('Finanzen/Übersicht Straße.md')
+
+    // Empty / whitespace query returns empty
+    expect(vault.search('   ')).toEqual([])
+  })
 })

@@ -1580,6 +1580,66 @@ await app.evaluate(({ app }) => {
   app.emit('hushmark-test-save-dialog', null)
 })
 
+// ---------- 9l. Suche (Multi-Term & Ranking) ----------
+const suDir = join(vault, 'SucheTest')
+mkdirSync(suDir, { recursive: true })
+writeFileSync(
+  join(suDir, 'Übersichtskarte.md'),
+  '---\nid: 01JSEARCHUP0000001\ntitle: Übersichtskarte\ncreated: 2026-11-06T14:32:00+01:00\nupdated: 2026-11-06T15:10:00+01:00\nschema: 1\n---\n\nUnverwandter Text.\n'
+)
+writeFileSync(
+  join(suDir, 'Übersichtskarte Straße.md'),
+  '---\nid: 01JSEARCHUP0000002\ntitle: Übersichtskarte Straße\ncreated: 2026-11-06T14:33:00+01:00\nupdated: 2026-11-06T15:11:00+01:00\nschema: 1\n---\n\nPlan für Q4.\n'
+)
+writeFileSync(
+  join(suDir, 'Notiz.md'),
+  '---\nid: 01JSEARCHUP0000003\ntitle: Notiz\ncreated: 2026-11-06T14:34:00+01:00\nupdated: 2026-11-06T15:12:00+01:00\nschema: 1\n---\n\nDie **Übersichtskarte** liegt in der Straße 12 beim [Plan](Plan.md).\n'
+)
+await win.waitForSelector('.tree-row:has-text("SucheTest")')
+
+// Ctrl+P: Akzent-/ß-Faltung, Ranking (Exakt vor Präfix) und <mark>-Hervorhebung
+await win.keyboard.press('Control+P')
+await waitForFocus(win, '.overlay .search-input')
+await win.keyboard.type('ubersichtskarte')
+await win.waitForFunction(() => document.querySelectorAll('.search-hit').length === 2)
+const titleHitOrder = await win.evaluate(() =>
+  [...document.querySelectorAll('.search-hit .hit-title')].map((el) => el.textContent?.trim())
+)
+const titleMarkCount = await win.locator('.search-hit .hit-title mark').count()
+check(
+  titleHitOrder[0] === 'Übersichtskarte' && titleHitOrder[1] === 'Übersichtskarte Straße' && titleMarkCount === 2,
+  `Titelsuche: Akzentfaltung, Ranking und <mark> (${titleHitOrder.join(', ')})`
+)
+await win.keyboard.press('Escape')
+await win.waitForSelector('.overlay', { state: 'detached' })
+
+// Ctrl+Shift+F: Multi-Term, ß-Faltung, Ranking (Titel vor Inhalt) und bereinigter Snippet mit <mark>
+await win.keyboard.press('Control+Shift+F')
+await waitForFocus(win, '.overlay .search-input')
+await win.keyboard.type('ubersichtskarte strasse')
+await win.waitForFunction(() => document.querySelectorAll('.search-hit').length === 2)
+const fullHits = await win.evaluate(() =>
+  [...document.querySelectorAll('.search-hit')].map((row) => ({
+    title: row.querySelector('.hit-title')?.textContent?.trim() ?? '',
+    snippet: row.querySelector('.hit-snippet')?.textContent?.trim() ?? '',
+    marks: [...row.querySelectorAll('mark')].map((m) => m.textContent ?? '')
+  }))
+)
+check(
+  fullHits[0]?.title === 'Übersichtskarte Straße' &&
+    fullHits[0]?.snippet === '' &&
+    fullHits[1]?.title === 'Notiz' &&
+    fullHits[1]?.snippet.includes('Übersichtskarte') &&
+    fullHits[1]?.snippet.includes('Straße') &&
+    !fullHits[1]?.snippet.includes('**') &&
+    !fullHits[1]?.snippet.includes('(Plan.md)') &&
+    fullHits[0]?.marks.length === 2 &&
+    fullHits[1]?.marks.length === 2,
+  `Volltextsuche: Multi-Term, ß-Faltung, Ranking und Snippet-Marks (${fullHits.map((h) => h.title).join(', ')})`
+)
+await win.keyboard.press('Escape')
+await win.waitForSelector('.overlay', { state: 'detached' })
+
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
 await win.click('.menu-item:has-text("Löschen")')

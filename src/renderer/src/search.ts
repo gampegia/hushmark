@@ -1,5 +1,12 @@
 // Suche: Ctrl+P = Notiz per Titel öffnen, Ctrl+Shift+F = Volltext.
 import type { SearchHit, TreeNode } from '../../shared/api'
+import {
+  compareSearchScores,
+  highlightMatchesHtml,
+  scoreSearchCandidate,
+  tokenizeQuery,
+  type SearchScore
+} from '../../shared/search-match'
 import type { Explorer } from './explorer'
 import { icon } from './icons'
 import type { QuickRows } from './note-memory'
@@ -17,10 +24,18 @@ export function collectNotes(node: TreeNode, out: TreeNode[] = []): TreeNode[] {
   return out
 }
 
-/** Titelsuche: alle Begriffe (durch Leerzeichen getrennt) müssen im Pfad vorkommen, Gross-/Kleinschreibung egal. */
+/** Titelsuche: mehrbegriffig, Akzent-/ß-tolerant und nach Relevanz sortiert. */
 export function matchNotes(notes: TreeNode[], query: string, limit = 50): TreeNode[] {
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  return notes.filter((n) => terms.every((t) => n.path.toLowerCase().includes(t))).slice(0, limit)
+  const parsed = tokenizeQuery(query)
+  if (parsed.terms.length === 0) return notes.slice(0, limit)
+  const scored: Array<{ note: TreeNode; score: SearchScore }> = []
+  for (const n of notes) {
+    const folder = n.path.includes('/') ? n.path.slice(0, n.path.lastIndexOf('/')) : ''
+    const score = scoreSearchCandidate({ title: n.name, fileStem: n.name, folder }, parsed)
+    if (score) scored.push({ note: n, score })
+  }
+  scored.sort((a, b) => compareSearchScores(a.score, b.score, a.note.name, b.note.name, a.note.path, b.note.path))
+  return scored.slice(0, limit).map((s) => s.note)
 }
 
 export interface SearchOptions {
@@ -60,8 +75,9 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title',
 
   const render = () => {
     results.innerHTML = ''
+    const q = input.value.trim()
     if (!hits.length) {
-      results.append(el('div', 'search-empty', input.value.trim() ? 'Nichts gefunden' : mode === 'title' ? 'Titel eingeben …' : 'Suchbegriff eingeben …'))
+      results.append(el('div', 'search-empty', q ? 'Nichts gefunden' : mode === 'title' ? 'Titel eingeben …' : 'Suchbegriff eingeben …'))
       return
     }
     hits.forEach((h, i) => {
@@ -69,10 +85,14 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title',
       const row = el('div', `search-hit ${i === focus ? 'focus' : ''}`)
       row.dataset.path = h.path
       const folder = h.path.includes('/') ? h.path.slice(0, h.path.lastIndexOf('/')) : ''
+      const titleText = h.title || 'Unbenannt'
+      const titleHtml = q ? highlightMatchesHtml(titleText, q, escapeHtml) : escapeHtml(titleText)
+      const folderHtml = q ? highlightMatchesHtml(folder, q, escapeHtml) : escapeHtml(folder)
+      const snippetHtml = h.snippet ? (q ? highlightMatchesHtml(h.snippet, q, escapeHtml) : escapeHtml(h.snippet)) : ''
       row.innerHTML =
-        `<div><span class="hit-title">${escapeHtml(h.title || 'Unbenannt')}</span>${starred.has(i) ? `<span class="hit-star">${icon('star', 12)}</span>` : ''}` +
-        `<span class="hit-path">${escapeHtml(folder)}</span></div>` +
-        (h.snippet ? `<div class="hit-snippet">${escapeHtml(h.snippet)}</div>` : '')
+        `<div><span class="hit-title">${titleHtml}</span>${starred.has(i) ? `<span class="hit-star">${icon('star', 12)}</span>` : ''}` +
+        `<span class="hit-path">${folderHtml}</span></div>` +
+        (snippetHtml ? `<div class="hit-snippet">${snippetHtml}</div>` : '')
       row.onclick = () => pick(i)
       results.append(row)
     })
@@ -87,7 +107,7 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title',
   }
 
   const run = () => {
-    const q = input.value.trim().toLowerCase()
+    const q = input.value.trim()
     focus = 0
     sections = []
     starred = new Set()
@@ -113,6 +133,11 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: Mode = 'title',
     } else {
       clearTimeout(timer)
       const my = ++seq
+      if (!q) {
+        hits = []
+        render()
+        return
+      }
       timer = window.setTimeout(async () => {
         const r = await api.search(q)
         if (my !== seq) return

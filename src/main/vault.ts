@@ -35,9 +35,17 @@ import {
 } from '../shared/api'
 import { appendEntry, dumpKindOf, entryText, type DumpKind } from '../shared/dump'
 import { mapPath, planRewrite, rewriteLinks, type LinkChange } from '../shared/link-rewrite'
+import {
+  compareSearchScores,
+  extractSnippet,
+  scoreSearchCandidate,
+  tokenizeQuery,
+  type SearchScore
+} from '../shared/search-match'
 import { atomicWrite, withRetry } from './atomic'
 import { sanitizeAssetName, sanitizeName, uniqueName } from './filenames'
 import {
+  extractTitleAndBodyFast,
   frontmatterBlock,
   getStr,
   localIso,
@@ -693,10 +701,9 @@ export class Vault {
   // ---------- Suche ----------
 
   search(query: string): SearchHit[] {
-    const q = query.trim().toLowerCase()
-    if (!q) return []
-    const titleHits: SearchHit[] = []
-    const bodyHits: SearchHit[] = []
+    const parsed = tokenizeQuery(query)
+    if (parsed.terms.length === 0) return []
+    const matched: Array<{ path: string; title: string; body: string; score: SearchScore }> = []
     for (const file of this.allNotes()) {
       let text: string
       try {
@@ -704,23 +711,20 @@ export class Vault {
       } catch {
         continue
       }
-      const { doc, body } = parseNote(text)
-      const title = getStr(doc, 'title') || basename(file, '.md')
-      const inTitle = title.toLowerCase().includes(q) || basename(file).toLowerCase().includes(q)
-      const idx = body.toLowerCase().indexOf(q)
-      if (!inTitle && idx < 0) continue
-      const snippet =
-        idx >= 0
-          ? (idx > 40 ? '…' : '') +
-            body
-              .slice(Math.max(0, idx - 40), idx + 80)
-              .replace(/[#*=>`_~]/g, '')
-              .replace(/\s+/g, ' ')
-              .trim()
-          : ''
-      ;(inTitle ? titleHits : bodyHits).push({ path: this.rel(file), title, snippet })
+      const rel = this.rel(file)
+      const fileStem = basename(file, '.md')
+      const folder = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ''
+      const { title, body } = extractTitleAndBodyFast(text, fileStem)
+      const score = scoreSearchCandidate({ title, fileStem, folder, body }, parsed)
+      if (!score) continue
+      matched.push({ path: rel, title, body, score })
     }
-    return [...titleHits, ...bodyHits].slice(0, 50)
+    matched.sort((a, b) => compareSearchScores(a.score, b.score, a.title, b.title, a.path, b.path))
+    return matched.slice(0, 50).map((m) => ({
+      path: m.path,
+      title: m.title,
+      snippet: extractSnippet(m.body, parsed)
+    }))
   }
 
   findById(id: string): string | null {

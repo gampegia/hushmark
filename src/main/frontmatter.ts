@@ -60,6 +60,42 @@ export function frontmatterBlock(text: string): string | null {
   return FM.exec(text.replace(/^﻿/, ''))?.[1] ?? null
 }
 
+const TITLE_LINE = /^title:[ \t]*(.*)$/m
+
+/**
+ * Fast frontmatter/body split for search: avoids full YAML AST parsing on plain unquoted titles.
+ * Falls back to `parseDocument` only when `title:` uses quotes, escapes, block scalars, or inline comments.
+ */
+export function extractTitleAndBodyFast(text: string, fallbackTitle: string): { title: string; body: string } {
+  const clean = text.startsWith('\uFEFF') ? text.slice(1) : text
+  const m = FM.exec(clean)
+  if (!m) return { title: fallbackTitle, body: clean }
+  const fm = m[1]
+  const body = clean.slice(m[0].length).replace(/^\r?\n/, '')
+  const tm = TITLE_LINE.exec(fm)
+  if (!tm) return { title: fallbackTitle, body }
+  const raw = tm[1].trim()
+  if (!raw) return { title: fallbackTitle, body }
+  if (
+    raw[0] === '"' ||
+    raw[0] === "'" ||
+    raw[0] === '|' ||
+    raw[0] === '>' ||
+    raw[0] === '[' ||
+    raw[0] === '{' ||
+    raw.includes('\\') ||
+    raw.includes(' #') ||
+    raw.includes('\t#')
+  ) {
+    const doc = parseDocument(fm)
+    if (doc.errors.length === 0 && (doc.contents === null || isMap(doc.contents))) {
+      return { title: getStr(doc, 'title') || fallbackTitle, body }
+    }
+    return { title: fallbackTitle, body: clean }
+  }
+  return { title: raw, body }
+}
+
 export function getStr(doc: Document, key: string): string {
   const v = doc.get(key)
   if (v === undefined || v === null) return ''

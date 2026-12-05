@@ -540,6 +540,7 @@ kbd {
 .search-hit .hit-title { font-weight: 500; }
 .search-hit .hit-path { color: var(--text-muted); font-size: 12px; margin-left: 6px; }
 .search-hit .hit-snippet { color: var(--text-muted); font-size: 12.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-hit mark { background: var(--highlight); color: var(--text); border-radius: 3px; padding: 0 1px; }
 .search-section { padding: 8px 10px 4px; font-size: 12px; color: var(--text-muted); cursor: default; }
 /* More room above a header than below it, so each header binds to its own rows */
 .search-hit + .search-section { margin-top: 6px; }
