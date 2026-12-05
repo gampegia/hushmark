@@ -44,6 +44,15 @@ export interface CaptureState {
 
 export type SubmitResult = { ok: true } | { ok: false; error: string }
 
+export type TranscribeResult = { ok: true; text: string } | { ok: false; error: string }
+
+export interface DictationConfig {
+  command?: string
+  modelPath?: string
+  language?: string
+  argsTemplate?: string[]
+}
+
 /** Bridge of the capture window (preload `capture.ts`, exposed as `window.capture`). */
 export interface CaptureApi {
   /** 'capture:show': the window is about to be shown */
@@ -52,6 +61,8 @@ export interface CaptureApi {
   saveDraft(text: string, list: string): void
   /** invoke 'capture:submit'; main closes the window on ok */
   submit(text: string, list: string): Promise<SubmitResult>
+  /** invoke 'capture:transcribe'; transcribes 16 kHz mono WAV bytes locally */
+  transcribe(wavBytes: Uint8Array): Promise<TranscribeResult>
   /** send 'capture:cancel': discard the draft and close */
   cancel(): void
   /** send 'capture:hide': close without touching the draft (Esc while a submit is pending) */

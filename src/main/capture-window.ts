@@ -2,8 +2,10 @@
 // focuses the main window. Closing hands focus back to the program the user came from.
 import { BrowserWindow, ipcMain, screen, type Rectangle } from 'electron'
 import { join } from 'node:path'
+import type { TranscribeResult } from '../shared/api'
 import type { ResolvedTheme } from '../shared/theme'
 import type { CaptureService } from './capture-service'
+import { MAX_AUDIO_BYTES } from './dictation'
 
 /** Content size of the capture page (Task 8 layout: 54 px input row + 42 px chooser row). */
 export const CAPTURE_SIZE = { width: 560, height: 96 }
@@ -30,6 +32,8 @@ export interface CaptureWindowOptions {
   backgroundColor?: () => string
   /** Returns the current resolved theme so the capture page stays in sync on open. */
   theme?: () => ResolvedTheme
+  /** Local speech-to-text handler for recorded 16 kHz mono WAV bytes. */
+  transcribe?: (wav: Uint8Array) => Promise<TranscribeResult>
 }
 
 type Service = Pick<CaptureService, 'state' | 'saveDraft' | 'discard' | 'submit'>
@@ -80,6 +84,10 @@ export function createCaptureWindow(
     // Same rules as the main window: no navigation, no new windows.
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     w.webContents.on('will-navigate', (e) => e.preventDefault())
+    // Grant microphone access strictly to the active capture window.
+    w.webContents.session?.setPermissionRequestHandler((webContents, permission, callback) => {
+      callback(!!win && !win.isDestroyed() && webContents === win.webContents && permission === 'media')
+    })
     // User clicked elsewhere: just hide. The renderer has saved the draft on its own blur.
     w.on('blur', () => {
       if (!w.isDestroyed() && w.isVisible()) w.hide()
@@ -163,6 +171,14 @@ export function createCaptureWindow(
     if (r.ok && opens === at) close()
     return r
   })
+  ipcMain.handle('capture:transcribe', async (e, wavBytes: unknown): Promise<TranscribeResult> => {
+    if (!fromCapture(e)) throw new Error('capture:transcribe from an unknown sender')
+    if (!(wavBytes instanceof Uint8Array)) throw new Error('capture:transcribe expects Uint8Array')
+    if (wavBytes.byteLength === 0) return { ok: false, error: 'Keine Aufnahme vorhanden.' }
+    if (wavBytes.byteLength > MAX_AUDIO_BYTES) return { ok: false, error: 'Aufnahme zu groß (max. 10 MB).' }
+    if (!opts.transcribe) return { ok: false, error: 'Diktat ist nicht eingerichtet.' }
+    return opts.transcribe(wavBytes)
+  })
 
   win = make()
 
@@ -196,6 +212,7 @@ export function createCaptureWindow(
       destroyed = true
       for (const ch of CHANNELS) ipcMain.removeAllListeners(ch)
       ipcMain.removeHandler('capture:submit')
+      ipcMain.removeHandler('capture:transcribe')
       if (win && !win.isDestroyed()) win.destroy()
       win = null
     }

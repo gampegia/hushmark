@@ -21,6 +21,12 @@ vi.mock('electron', async () => {
     send = vi.fn()
     setWindowOpenHandler = vi.fn()
     isLoading = () => this.loading
+    session = {
+      permissionHandler: null as ((wc: unknown, perm: string, cb: (allow: boolean) => void) => void) | null,
+      setPermissionRequestHandler(fn: (wc: unknown, perm: string, cb: (allow: boolean) => void) => void) {
+        this.permissionHandler = fn
+      }
+    }
   }
   class FakeBrowserWindow extends EventEmitter {
     opts: any
@@ -432,6 +438,51 @@ describe('createCaptureWindow', () => {
       w.calls.length = 0
       await invoke('capture:submit', w.webContents, 'Idee', '')
       expect(w.calls).toEqual(['hide'])
+    })
+  })
+
+  describe('dictation permission and IPC', () => {
+    it('grants media permission strictly to the capture webContents', () => {
+      const c = createCaptureWindow(fakeService(), { background: false })
+      const w = win()
+      const handler = w.webContents.session.permissionHandler
+      expect(handler).toBeTypeOf('function')
+
+      const cb = vi.fn()
+      handler!(w.webContents, 'media', cb)
+      expect(cb).toHaveBeenLastCalledWith(true)
+
+      handler!(w.webContents, 'notifications', cb)
+      expect(cb).toHaveBeenLastCalledWith(false)
+
+      handler!(new EventEmitter(), 'media', cb)
+      expect(cb).toHaveBeenLastCalledWith(false)
+
+      c.destroy()
+      handler!(w.webContents, 'media', cb)
+      expect(cb).toHaveBeenLastCalledWith(false)
+    })
+
+    it('gates capture:transcribe by sender and 10 MB cap and forwards valid WAV bytes', async () => {
+      const transcribe = vi.fn(async () => ({ ok: true as const, text: 'Diktierter Text' }))
+      createCaptureWindow(fakeService(), { background: false, transcribe })
+      const w = win()
+      const other = new EventEmitter()
+
+      await expect(invoke('capture:transcribe', other, new Uint8Array([1, 2]))).rejects.toThrow()
+      await expect(invoke('capture:transcribe', w.webContents, 'not-bytes')).rejects.toThrow()
+      expect(await invoke('capture:transcribe', w.webContents, new Uint8Array(0))).toEqual({
+        ok: false,
+        error: 'Keine Aufnahme vorhanden.'
+      })
+      expect(await invoke('capture:transcribe', w.webContents, new Uint8Array(10 * 1024 * 1024 + 1))).toEqual({
+        ok: false,
+        error: 'Aufnahme zu groß (max. 10 MB).'
+      })
+
+      const wav = new Uint8Array([82, 73, 70, 70])
+      expect(await invoke('capture:transcribe', w.webContents, wav)).toEqual({ ok: true, text: 'Diktierter Text' })
+      expect(transcribe).toHaveBeenCalledWith(wav)
     })
   })
 })

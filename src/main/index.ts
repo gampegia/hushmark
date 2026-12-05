@@ -26,6 +26,7 @@ import { BacklinkIndex } from './backlink-index'
 import { CaptureService } from './capture-service'
 import { createCaptureWindow, type CaptureWindow } from './capture-window'
 import { ConfigStore, uiForNewVault } from './config'
+import { transcribeAudio } from './dictation'
 import { DumpIndex } from './dump-lists'
 import { buildMergedFolderPdfHtml, exportFolderToHtmlTree, isInsideOrSamePath } from './export-folder'
 import { exportNoteToHtml } from './export-html'
@@ -545,7 +546,8 @@ function createCapture(): void {
     background: TEST_MODE,
     quitting: () => quitting,
     backgroundColor: currentWindowBg,
-    theme: resolvedTheme
+    theme: resolvedTheme,
+    transcribe: (wav) => transcribeAudio(wav, config.data.dictation)
   })
   if (TEST_MODE) (app as NodeJS.EventEmitter).on('hushmark-test-capture', () => capture?.open())
 }

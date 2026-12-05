@@ -11,16 +11,34 @@
   </head>
   <body class="capture-body">
     <main id="capture" class="capture">
-      <input
-        id="capture-input"
-        class="capture-input"
-        type="text"
-        autocomplete="off"
-        spellcheck="true"
-        placeholder="Gedanke …"
-        aria-label="Gedanke"
-        aria-describedby="capture-error"
-      />
+      <div class="capture-input-row">
+        <input
+          id="capture-input"
+          class="capture-input"
+          type="text"
+          autocomplete="off"
+          spellcheck="true"
+          placeholder="Gedanke …"
+          aria-label="Gedanke"
+          aria-describedby="capture-error"
+        />
+        <button
+          id="capture-mic"
+          class="capture-mic"
+          type="button"
+          tabindex="-1"
+          data-state="idle"
+          aria-label="Diktieren (Ctrl+M)"
+          aria-pressed="false"
+          title="Diktieren (Ctrl+M)"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" x2="12" y1="19" y2="22" />
+          </svg>
+        </button>
+      </div>
       <div class="capture-foot">
         <div class="capture-lists" role="listbox" aria-label="Liste"></div>
         <p id="capture-error" class="capture-error" role="alert"></p>

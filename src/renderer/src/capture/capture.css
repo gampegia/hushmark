@@ -8,16 +8,54 @@
   border: 1px solid var(--border-strong);
 }
 
-.capture-input {
+.capture-input-row {
   flex: 1; min-height: 0;
-  width: 100%;
-  padding: 0 20px; /* text line: chips sit at 10 px, their labels at 20 px */
+  display: flex; align-items: center; gap: 6px;
+  padding-right: 12px;
+}
+
+.capture-input {
+  flex: 1; min-width: 0; height: 100%;
+  padding: 0 8px 0 20px; /* text line: chips sit at 10 px, their labels at 20 px */
   border: none; outline: none; background: transparent;
   font-family: var(--font-display); font-size: 18px; color: var(--text);
   caret-color: var(--accent);
 }
 .capture-input::placeholder { color: var(--text-faint); }
 .capture-input::selection { background: var(--accent-soft); }
+
+.capture-mic {
+  flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0;
+  border: none; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@media (hover: hover) {
+  .capture-mic:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+}
+.capture-mic:active:not(:disabled) { transform: scale(0.95); }
+.capture-mic[data-state='recording'] { background: var(--danger-solid); color: var(--on-danger); }
+@media (hover: hover) {
+  .capture-mic[data-state='recording']:hover:not(:disabled) {
+    background: var(--danger-solid-hover);
+    color: var(--on-danger);
+  }
+}
+.capture-mic[data-state='transcribing'] {
+  background: var(--bg-active);
+  color: var(--accent-hover);
+  cursor: wait;
+}
+@media (prefers-reduced-motion: reduce) {
+  .capture-list,
+  .capture-mic { transition: none; }
+}
 
 .capture-foot {
   flex: none;
