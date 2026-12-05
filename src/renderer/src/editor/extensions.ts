@@ -9,7 +9,6 @@ import { TaskItem, TaskList } from '@tiptap/extension-list'
 import Highlight from '@tiptap/extension-highlight'
 import Image from '@tiptap/extension-image'
 import Link from '@tiptap/extension-link'
-import { TableKit } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
 import { Marked, type marked } from 'marked'
@@ -26,6 +25,7 @@ import { KeptEscape, MathBlock, MathInline, TexSource } from './nodes/math'
 import { HeadingListItem } from './nodes/list-item'
 import { NumericOrderedList } from './nodes/ordered-list'
 import { RawBlock, RawHtmlInline, TightDocument, linkDefinitionExtension } from './nodes/raw-html'
+import { SafeTable, SafeTableCell, SafeTableHeader, TableKeys, TableRow } from './nodes/table'
 import { slashCommands, type SlashHooks } from './slash'
 import { RESCAN_DELAY, createTypingTracker } from './typing'
 
@@ -215,7 +215,11 @@ export function createExtensions(opts: ExtensionOptions = {}): AnyExtension[] {
     TaskItem.configure({ nested: true }),
     Highlight,
     VaultImage,
-    TableKit.configure({ table: { resizable: false } }),
+    SafeTable.configure({ resizable: false }),
+    TableRow,
+    SafeTableCell,
+    SafeTableHeader,
+    TableKeys,
     Placeholder.configure({ placeholder: opts.placeholder ?? 'Schreib los …' }),
     RawBlock,
     RawHtmlInline,

@@ -8,14 +8,32 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 import type { Backlink, ExportFormat } from '../../shared/api'
 import type { ThemeMode } from '../../shared/theme'
 import type { Matchable } from './command-match'
+import {
+  canAddColumnAfter,
+  canAddColumnBefore,
+  canAddRowAfter,
+  canAddRowBefore,
+  canDeleteColumn,
+  canDeleteRow,
+  canDeleteTable,
+  guardedAddColumnAfter,
+  guardedAddColumnBefore,
+  guardedAddRowAfter,
+  guardedAddRowBefore,
+  guardedDeleteColumn,
+  guardedDeleteRow,
+  guardedDeleteTable,
+  isInsideTable,
+  setColumnAlignment
+} from './editor/nodes/table'
 import { dirOf, insertImageFiles, rangeReads } from './editor/note-editor'
 import { blockInsertAllowed } from './editor/slash'
 import type { IconName } from './icons'
 import type { Tab } from './tabs'
 import { el } from './ui'
 
-export type CommandGroup = 'Notiz' | 'Navigation' | 'Format' | 'Einfügen' | 'App'
-export const GROUP_ORDER: readonly CommandGroup[] = ['Notiz', 'Navigation', 'Format', 'Einfügen', 'App']
+export type CommandGroup = 'Notiz' | 'Navigation' | 'Format' | 'Einfügen' | 'Tabelle' | 'App'
+export const GROUP_ORDER: readonly CommandGroup[] = ['Notiz', 'Navigation', 'Format', 'Einfügen', 'Tabelle', 'App']
 
 /** Document range a command replaces, e.g. the typed `/query` of the slash menu. */
 export interface EditRange { from: number; to: number }
@@ -387,6 +405,68 @@ export const COMMANDS: readonly Command[] = [
         // caret in the body paragraph: callout start + 1, past the empty title (2), into the paragraph (+1)
         (tr, node, pos) => TextSelection.create(tr.doc, pos + 1 + node.child(0).nodeSize + 1)
       ).run()
+  }),
+
+  // Tabelle
+  editorCmd({
+    id: 'table.addRowBefore', title: 'Zeile darüber einfügen', group: 'Tabelle', icon: 'plus',
+    keywords: ['tabelle', 'table', 'zeile', 'row', 'darüber', 'oben', 'above', 'before', 'einfügen'],
+    available: (ctx) => canAddRowBefore(ctx.tab?.editor),
+    edit: (e, _h, _r, dry) => (dry ? canAddRowBefore(e) : guardedAddRowBefore(e))
+  }),
+  editorCmd({
+    id: 'table.addRowAfter', title: 'Zeile darunter einfügen', group: 'Tabelle', icon: 'plus',
+    keywords: ['tabelle', 'table', 'zeile', 'row', 'darunter', 'unten', 'below', 'after', 'einfügen'],
+    available: (ctx) => canAddRowAfter(ctx.tab?.editor),
+    edit: (e, _h, _r, dry) => (dry ? canAddRowAfter(e) : guardedAddRowAfter(e))
+  }),
+  editorCmd({
+    id: 'table.deleteRow', title: 'Zeile löschen', group: 'Tabelle', icon: 'x',
+    keywords: ['tabelle', 'table', 'zeile', 'row', 'löschen', 'entfernen', 'delete', 'remove'],
+    available: (ctx) => canDeleteRow(ctx.tab?.editor),
+    edit: (e, _h, _r, dry) => (dry ? canDeleteRow(e) : guardedDeleteRow(e))
+  }),
+  editorCmd({
+    id: 'table.addColumnBefore', title: 'Spalte links einfügen', group: 'Tabelle', icon: 'plus',
+    keywords: ['tabelle', 'table', 'spalte', 'column', 'links', 'left', 'before', 'einfügen'],
+    available: (ctx) => canAddColumnBefore(ctx.tab?.editor),
+    edit: (e, _h, _r, dry) => (dry ? canAddColumnBefore(e) : guardedAddColumnBefore(e))
+  }),
+  editorCmd({
+    id: 'table.addColumnAfter', title: 'Spalte rechts einfügen', group: 'Tabelle', icon: 'plus',
+    keywords: ['tabelle', 'table', 'spalte', 'column', 'rechts', 'right', 'after', 'einfügen'],
+    available: (ctx) => canAddColumnAfter(ctx.tab?.editor),
+    edit: (e, _h, _r, dry) => (dry ? canAddColumnAfter(e) : guardedAddColumnAfter(e))
+  }),
+  editorCmd({
+    id: 'table.deleteColumn', title: 'Spalte löschen', group: 'Tabelle', icon: 'x',
+    keywords: ['tabelle', 'table', 'spalte', 'column', 'löschen', 'entfernen', 'delete', 'remove'],
+    available: (ctx) => canDeleteColumn(ctx.tab?.editor),
+    edit: (e, _h, _r, dry) => (dry ? canDeleteColumn(e) : guardedDeleteColumn(e))
+  }),
+  editorCmd({
+    id: 'table.alignLeft', title: 'Spalte linksbündig', group: 'Tabelle', icon: 'table',
+    keywords: ['tabelle', 'table', 'spalte', 'column', 'ausrichtung', 'align', 'links', 'left'],
+    available: (ctx) => isInsideTable(ctx.tab?.editor),
+    edit: (e, _h, _r, dry) => setColumnAlignment(e, 'left', dry)
+  }),
+  editorCmd({
+    id: 'table.alignCenter', title: 'Spalte zentriert', group: 'Tabelle', icon: 'table',
+    keywords: ['tabelle', 'table', 'spalte', 'column', 'ausrichtung', 'align', 'zentriert', 'mitte', 'center'],
+    available: (ctx) => isInsideTable(ctx.tab?.editor),
+    edit: (e, _h, _r, dry) => setColumnAlignment(e, 'center', dry)
+  }),
+  editorCmd({
+    id: 'table.alignRight', title: 'Spalte rechtsbündig', group: 'Tabelle', icon: 'table',
+    keywords: ['tabelle', 'table', 'spalte', 'column', 'ausrichtung', 'align', 'rechts', 'right'],
+    available: (ctx) => isInsideTable(ctx.tab?.editor),
+    edit: (e, _h, _r, dry) => setColumnAlignment(e, 'right', dry)
+  }),
+  editorCmd({
+    id: 'table.delete', title: 'Tabelle löschen', group: 'Tabelle', icon: 'x',
+    keywords: ['tabelle', 'table', 'löschen', 'entfernen', 'delete', 'remove'],
+    available: (ctx) => canDeleteTable(ctx.tab?.editor),
+    edit: (e, _h, _r, dry) => (dry ? canDeleteTable(e) : guardedDeleteTable(e))
   }),
 
   // App

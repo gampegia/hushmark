@@ -16,7 +16,7 @@ Goal: help you keep focus and stay organized without getting chaotic.
 | Highlight | **`==text==`**, yellow only |
 | Taskbar | App icon **+ tray icon + global shortcut for quick capture** |
 | Storage | **One folder, freely chosen** (OneDrive allowed, no sync logic) |
-| Tables | **Display only**, no toolbar button |
+| Tables | **Editable** via right-click menu and command palette, no toolbar button |
 | Design | Light and dark mode (System / Light / Dark), modern, 1 accent color |
 | Tech | **Electron + TypeScript** (instead of Tauri: Rust/MSVC were missing), editor: TipTap 3 with `@tiptap/markdown` |
 
@@ -148,9 +148,10 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - **Formulas:** `$…$` inline, `$$…$$` as a block, drawn with KaTeX (bundled, no network). Click a formula to edit its source: `Enter` closes it (`Ctrl+Enter` in a block formula), arrow keys leave it at its edges. A changed source that would not load back as a formula (a `$` without `\` before it) keeps the field open, marked invalid; an unchanged source always closes. On window close such a source is kept as text right after the formula. A multi-line paste into an inline source is joined into one line, `%` comments dropped.
 - **Callouts:** `> [!NOTE]` and the other kinds show a box with an icon and a title. An empty title shows a German default title (display only). The title stays one line.
 - **Footnotes:** reference and definition show a number. The numbers are display only. `Enter` in a footnote definition inserts a line break.
+- **Tables:** GFM tables with one single-paragraph header row and body cells, no toolbar button. `Enter` moves to the same-column cell in the next row (`Shift+Enter` and `Ctrl+Enter` are ignored so cells never insert `<br>`). `Tab` moves across cells and adds a row after the last cell (preserving column alignment). Right-clicking inside a cell (links keep precedence) opens the context menu, and the command palette exposes the `Tabelle` group (rows, columns, left/center/right alignment, delete). Unavailable edits (such as deleting or inserting above row 0, or deleting the last column) are hidden.
 - **Raw HTML:** shown as text, block and inline, kept verbatim.
 - **Code colors:** 19 languages are colored with the design tokens. Unknown languages get no colors.
-- **Paste rules:** HTML wins when it has a TeX annotation or rich structure (headings, lists, tables, bold or italic, code, links). Otherwise the text is read as Markdown if it looks like Markdown (including `\( \)` and `\[ \]` formulas), otherwise it is pasted as plain text. Pasting into code (block or inline) stays verbatim; in inline code, line breaks become spaces. Pasting into a heading joins lines with spaces so the heading stays one line. Chat code-block headers and copy buttons are removed; a `<pre>` with several `<code>` elements keeps all of them. Prices like `$5` stay text. Pasted inline TeX that would not load back as a formula after a save stays as its TeX source in plain text; multi-line inline TeX is joined into one line with `%` comments dropped.
+- **Paste rules:** HTML wins when it has a TeX annotation or rich structure (headings, lists, tables, bold or italic, code, links). Otherwise the text is read as Markdown if it looks like Markdown (including `\( \)` and `\[ \]` formulas), otherwise it is pasted as plain text. Pasting into code (block or inline) stays verbatim; in inline code, line breaks become spaces. Pasting into a heading or into a table cell joins lines and breaks with spaces so headings and cells stay one line without `<br>`; pasting an HTML table across grid cells keeps the table structure. Chat code-block headers and copy buttons are removed; a `<pre>` with several `<code>` elements keeps all of them. Prices like `$5` stay text. Pasted inline TeX that would not load back as a formula after a save stays as its TeX source in plain text; multi-line inline TeX is joined into one line with `%` comments dropped.
 
 ### Links
 - URLs, `www.` addresses and e-mail addresses are detected automatically; plain addresses stay plain in the file
@@ -244,7 +245,7 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - `Ctrl+Shift+P` opens it from anywhere in the main window, editor focused or not. It does nothing while another overlay (search, link picker, dialog) is open. Pressing it again closes it
 - Keys: typing filters. `↑` / `↓` move the focus and wrap. `Enter` runs the focused command. `Esc` closes without running. A click on a row runs it. `Tab` does nothing. Other app shortcuts are ignored while it is open, but characters typed with `AltGr` (`@`, `{`, `[` and so on) still reach the input
 - Matching is case- and accent-insensitive (`loschen` finds "Löschen"). Every space-separated term must match the title or a keyword (English keywords included), as a substring or as the start letters of words (`nn` finds "Neue Notiz")
-- Order with an empty query: the 5 most recently used commands, then all commands in the groups Notiz, Navigation, Format, Einfügen, App. With a query: title starts with it, a title word starts with it, substring in the title, keyword match, word-start letters. Ties go to recent use, then to list order
+- Order with an empty query: the 5 most recently used commands, then all commands in the groups Notiz, Navigation, Format, Einfügen, Tabelle, App. With a query: title starts with it, a title word starts with it, substring in the title, keyword match, word-start letters. Ties go to recent use, then to list order
 - Each row shows icon, title, group and shortcut. Commands that cannot run now (for example formatting with no note open, or "Zurück" without history) are hidden, not greyed out
 - "Neue Notiz aus Vorlage …" turns the same box into a second step that lists the templates plus "Neue Vorlage …"
 - Recently used command ids are kept in the UI state (at most 20)

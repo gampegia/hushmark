@@ -428,7 +428,9 @@ const CASES: Record<string, string> = {
   nbspBetweenLists: '- a\n\n&nbsp;\n\n- b',
   nbspBetweenOrderedLists: '1. a\n\n&nbsp;\n\n1. b',
   nbspBetweenCheckboxLists: '- [x]\n\n&nbsp;\n\n- b',
-  nbspBetweenOpenCheckboxLists: '- [ ]\n\n&nbsp;\n\n- b'
+  nbspBetweenOpenCheckboxLists: '- [ ]\n\n&nbsp;\n\n- b',
+  // Tabellen-Ausrichtung (:---, :---:, ---:) überlebt Laden und Speichern unverändert.
+  tableAligned: '| A   | B   | C   |\n| :--- | :---: | ---: |\n| 1   | 2   | 3   |'
 }
 
 // Bracket layouts that must also stay exact over three saves.
@@ -1721,5 +1723,47 @@ describe('Befehle über die Befehlsliste', () => {
     commandById('format.bold').run(ctxWithTab(a))
     expect(a.getMarkdown()).toContain('Erster Absatz mit **Wort** drin')
     a.destroy()
+  })
+})
+
+describe('Tabellen bearbeiten: Round-Trip', () => {
+  const runCmd = (id: string, ed: ReturnType<typeof mountEditor>): void =>
+    commandById(id).run({ tab: { editor: ed } } as Parameters<ReturnType<typeof commandById>['run']>[0])
+
+  it('übernimmt Zeilen-, Spalten- und Ausrichtungsänderungen als sauberes GFM ohne <br>', () => {
+    const a = mountEditor('| Name | Wert |\n| :--- | ---: |\n| eins | 10   |')
+    // Cursor in Körperzeile 1, Spalte 0 ("eins")
+    let pos = -1
+    a.state.doc.descendants((n, p) => {
+      if (pos < 0 && n.isText && n.text === 'eins') pos = p + 1
+    })
+    a.commands.setTextSelection(pos)
+
+    runCmd('table.addRowAfter', a)
+    runCmd('table.addColumnAfter', a)
+    runCmd('table.alignCenter', a)
+
+    const saved = a.getMarkdown()
+    expect(saved).not.toContain('<br>')
+    expect(saved).toContain('| :----: | --- | ----: |')
+
+    // Spalten- und Zeilenoperationen im geladenen Dokument beibehalten
+    expect(roundTrip(saved)).toBe(saved)
+
+    const b = mountEditor(saved)
+    let headerB = -1
+    b.state.doc.descendants((n, p) => {
+      if (headerB < 0 && n.isText && n.text === 'Wert') headerB = p + 1
+    })
+    b.commands.setTextSelection(headerB)
+    runCmd('table.deleteColumn', b)
+
+    const afterDel = b.getMarkdown()
+    expect(afterDel).not.toContain('<br>')
+    expect(afterDel).not.toContain('Wert')
+    expect(roundTrip(afterDel)).toBe(afterDel)
+
+    a.destroy()
+    b.destroy()
   })
 })
