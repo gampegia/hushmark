@@ -1890,14 +1890,23 @@ check(
   readFileSync(mermaidFile, 'utf8') === mermaidBeforeTheme && statSync(mermaidFile).mtimeMs === mermaidMtime,
   'Mermaid im Dunkelmodus: Diagramm neu gerendert ohne Datei zu ändern'
 )
-await openPalette(win, 'Design: System')
+await openPalette(win, 'Design: Hell')
 await win.waitForSelector('.palette-row.focus')
 await win.keyboard.press('Enter')
 await win.waitForSelector('.overlay', { state: 'detached' })
 await win.waitForFunction(() => {
-  const dark = document.documentElement.dataset.theme === 'dark'
+  const notDark = document.documentElement.dataset.theme !== 'dark'
   const svg = document.querySelector('.note-view.active .tiptap .mermaid-block.mermaid-ready .mermaid-preview svg')
-  return !dark && !!svg && svg.getBoundingClientRect().width > 0
+  return notDark && !!svg && svg.getBoundingClientRect().width > 0
+})
+await openPalette(win, 'Design: System')
+await win.waitForSelector('.palette-row.focus')
+await win.keyboard.press('Enter')
+await win.waitForSelector('.overlay', { state: 'detached' })
+await waitFor(() => readConfig().ui?.theme === 'system')
+await win.waitForFunction(() => {
+  const svg = document.querySelector('.note-view.active .tiptap .mermaid-block.mermaid-ready .mermaid-preview svg')
+  return !!svg && svg.getBoundingClientRect().width > 0
 })
 
 // Export (HTML & PDF) mit vorab gerendertem SVG und Code-Fallback für Syntaxfehler
