@@ -240,7 +240,7 @@ export class CaptureView {
       this.revealSelected()
       this.input.focus()
     } finally {
-      this.startingRecording = false
+      if (seq === this.dictationSeq) this.startingRecording = false
     }
   }
 

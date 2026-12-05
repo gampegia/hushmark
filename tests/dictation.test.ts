@@ -257,4 +257,50 @@ describe('transcribeAudio', () => {
     ).toEqual({ ok: false, error: 'Keine Sprache erkannt.' })
     expect(readdirSync(tmp)).toEqual([])
   })
+
+  it('ignores .cmd and .bat shims on Windows PATH and falls back to resolveModelPath in argsTemplate', async () => {
+    const binDir = join(dir, 'bin')
+    mkdirSync(binDir, { recursive: true })
+    writeFileSync(join(binDir, 'whisper-cli.cmd'), '@echo off')
+    writeFileSync(join(binDir, 'whisper-cli.bat'), '@echo off')
+
+    const localAppData = join(dir, 'local')
+    const whisperDir = join(localAppData, 'whisper')
+    mkdirSync(whisperDir, { recursive: true })
+    const modelFile = join(whisperDir, 'ggml-base.bin')
+    writeFileSync(modelFile, 'model')
+
+    const tmp = join(dir, 'tmp')
+    mkdirSync(tmp, { recursive: true })
+
+    // Only .cmd and .bat exist on PATH -> ignored (returns setup hint instead of EINVAL)
+    const runner = vi.fn<ExecRunner>(async () => ({ stdout: 'Hallo', stderr: '' }))
+    expect(
+      await transcribeAudio(
+        sampleWav,
+        {
+          tempDir: tmp,
+          platform: 'win32',
+          homeDir: join(dir, 'empty-home'),
+          env: { PATH: binDir, PATHEXT: '.CMD;.BAT;.EXE', LOCALAPPDATA: localAppData }
+        },
+        runner
+      )
+    ).toEqual({ ok: false, error: SETUP_HINT_NO_COMMAND })
+    expect(runner).not.toHaveBeenCalled()
+
+    // argsTemplate {model} resolves via %LOCALAPPDATA%\whisper when modelPath/env are unset
+    const res = await transcribeAudio(
+      sampleWav,
+      {
+        tempDir: tmp,
+        command: 'custom-stt',
+        argsTemplate: ['-m', '{model}', '-f', '{file}'],
+        env: { LOCALAPPDATA: localAppData }
+      },
+      runner
+    )
+    expect(res).toEqual({ ok: true, text: 'Hallo' })
+    expect(runner.mock.calls[0][1].slice(0, 2)).toEqual(['-m', modelFile])
+  })
 })

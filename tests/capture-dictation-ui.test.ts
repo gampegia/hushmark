@@ -223,6 +223,35 @@ describe('CaptureView dictation UI', () => {
     await vi.waitFor(() => expect(alert.textContent).toBe('Kein lokaler Spracherkenner.'))
     expect(mic.dataset.state).toBe('idle')
   })
+
+  it('keeps startingRecording guarded across cancel-while-starting followed by immediate restart', async () => {
+    const start1 = deferred<ActiveRecording>()
+    const start2 = deferred<ActiveRecording>()
+    const rec1 = { stop: vi.fn<() => Promise<Uint8Array>>(), cancel: vi.fn<() => void>() }
+    const rec2 = { stop: vi.fn<() => Promise<Uint8Array>>(), cancel: vi.fn<() => void>() }
+    startMock.mockReturnValueOnce(start1.promise).mockReturnValueOnce(start2.promise)
+
+    // Start 1st recording, cancel via Esc before getUserMedia resolves, then immediately restart
+    key('m', { ctrlKey: true })
+    key('Escape')
+    key('m', { ctrlKey: true })
+    expect(startMock).toHaveBeenCalledTimes(2)
+
+    // Resolve stale 1st start: must cancel rec1 and NOT clear startingRecording for 2nd start
+    start1.resolve(rec1)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(rec1.cancel).toHaveBeenCalledTimes(1)
+    expect(mic.dataset.state).toBe('idle')
+
+    // A duplicate Ctrl+M while 2nd start is still pending must be ignored
+    key('m', { ctrlKey: true })
+    expect(startMock).toHaveBeenCalledTimes(2)
+
+    // Resolving 2nd start enters recording normally
+    start2.resolve(rec2)
+    await vi.waitFor(() => expect(mic.dataset.state).toBe('recording'))
+    expect(rec2.cancel).not.toHaveBeenCalled()
+  })
 })
 
 describe('createAudioRecorder', () => {
@@ -250,6 +279,7 @@ describe('createAudioRecorder', () => {
 
     vi.stubGlobal('AudioContext', FakeAudioContext)
     const getUserMedia = vi.fn(async () => stream)
+    const origMediaDevicesDesc = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices')
     Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true })
 
     try {
@@ -269,6 +299,11 @@ describe('createAudioRecorder', () => {
       expect(stopTrack).toHaveBeenCalledTimes(2)
       expect(closeCtx).toHaveBeenCalledTimes(2)
     } finally {
+      if (origMediaDevicesDesc) {
+        Object.defineProperty(navigator, 'mediaDevices', origMediaDevicesDesc)
+      } else {
+        delete (navigator as unknown as { mediaDevices?: unknown }).mediaDevices
+      }
       vi.unstubAllGlobals()
     }
   })

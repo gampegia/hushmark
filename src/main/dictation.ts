@@ -69,7 +69,12 @@ function defaultFindOnPath(
   const dirs = pathVar.split(delimiter).filter(Boolean)
   const exts =
     platform === 'win32'
-      ? ['', ...(env.PATHEXT ?? '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)]
+      ? [
+          '',
+          ...(env.PATHEXT ?? '.EXE;.COM')
+            .split(';')
+            .filter((e) => e && !/^\.(?:cmd|bat)$/i.test(e))
+        ]
       : ['']
 
   for (const dir of dirs) {
@@ -221,7 +226,7 @@ export async function transcribeAudio(
   if (resolved.kind === 'custom' && opts.argsTemplate?.length) {
     args = buildArgsFromTemplate(opts.argsTemplate, {
       file: wavPath,
-      model: opts.modelPath ?? env.HUSHMARK_WHISPER_MODEL ?? '',
+      model: opts.modelPath ?? env.HUSHMARK_WHISPER_MODEL ?? resolveModelPath(opts, env, home, exists) ?? '',
       language,
       outDir: tempDir
     })
