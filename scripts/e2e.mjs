@@ -2004,7 +2004,7 @@ await app.evaluate(({ app }) => app.emit('hushmark-test-save-dialog', null))
   await win.waitForSelector('.tree-row:has(.label:text-is("Dump"))')
   await win.click('.note-view.active ul[data-type="taskList"] > li:has-text("Von Claude") input[type="checkbox"]')
   await waitForFile(dumpFile, (t) => /## Erledigt[\s\S]*- \[x\] Von Claude/.test(t))
-  await sleep(600)
+  await win.waitForSelector('#ribbon .save-status.saved')
   const beforeTidyRaw = readFileSync(dumpFile, 'utf8')
   const erledigtIdx = beforeTidyRaw.indexOf('## Erledigt')
   const erledigtSlice = beforeTidyRaw.slice(erledigtIdx)
@@ -2017,15 +2017,16 @@ await app.evaluate(({ app }) => app.emit('hushmark-test-save-dialog', null))
   await win.click('.tree-row:has(.label:text-is("Dump"))', { button: 'right' })
   await win.waitForSelector('.menu .menu-item:has-text("Dump-Liste aufräumen …")')
   await win.click('.menu .menu-item:has-text("Dump-Liste aufräumen …")')
-  await win.waitForSelector('.toast.error')
-  const enoentToast = await win.locator('.toast.error').last().innerText()
-  check(enoentToast.includes('nicht gefunden'), `Dump-Aufräumen ENOENT-Hinweis: ${enoentToast}`)
+  const enoentToast = win.locator('.toast.error:has-text("nicht gefunden")')
+  await enoentToast.waitFor()
+  check((await enoentToast.count()) === 1, `Dump-Aufräumen ENOENT-Hinweis: ${await enoentToast.innerText()}`)
   await app.evaluate(() => {
     delete process.env.HUSHMARK_CLAUDE_BIN
   })
 
   // Fortschrittsdialog mit Esc abbrechen -> Datei bleibt unverändert
   await app.evaluate(({ app }) => {
+    globalThis.__e2eTidyAborted = false
     app.emit('hushmark-test-tidy-runner', (_bin, _args, _stdin, opts) => {
       return new Promise((resolve, reject) => {
         const t = setTimeout(() => resolve({ stdout: '- [ ] spät', stderr: '' }), 10000)
@@ -2033,6 +2034,7 @@ await app.evaluate(({ app }) => app.emit('hushmark-test-save-dialog', null))
           'abort',
           () => {
             clearTimeout(t)
+            globalThis.__e2eTidyAborted = true
             const err = new Error('aborted')
             err.name = 'AbortError'
             reject(err)
@@ -2048,7 +2050,7 @@ await app.evaluate(({ app }) => app.emit('hushmark-test-save-dialog', null))
   await win.waitForSelector('.dialog.tidy-progress')
   await win.keyboard.press('Escape')
   await win.waitForSelector('.overlay', { state: 'detached' })
-  await sleep(200)
+  await waitFor(() => app.evaluate(() => globalThis.__e2eTidyAborted === true))
   check(readFileSync(dumpFile, 'utf8') === beforeTidyRaw, 'Dump-Aufräumen: Esc im Fortschrittsdialog lässt Datei unverändert')
 
   // Offener Tab mit ungespeicherter Änderung -> Vorschau-Modal -> Übernehmen -> Frontmatter & Erledigt byte-gleich
@@ -2103,11 +2105,16 @@ await app.evaluate(({ app }) => app.emit('hushmark-test-save-dialog', null))
     'Dump-Aufräumen: offener Bereich aktualisiert, Frontmatter und „Erledigt“ byte-genau erhalten'
   )
   await waitForEditorText(win, 'Zweite Idee (aufgeräumt)')
+  // Wait past watchVault's 300 ms debounce so any false external-change toast would have fired.
+  await sleep(450)
   check(
     (await win.locator('.toast', { hasText: 'ausserhalb geändert' }).count()) === 0,
     'Dump-Aufräumen: offener Tab sauber neu geladen ohne Konflikthinweis'
   )
-  await app.evaluate(({ app }) => app.emit('hushmark-test-tidy-runner', null))
+  await app.evaluate(({ app }) => {
+    app.emit('hushmark-test-tidy-runner', null)
+    delete globalThis.__e2eTidyAborted
+  })
 }
 
 // ---------- 8. Löschen mit Bestätigung ----------

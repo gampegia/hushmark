@@ -29,18 +29,30 @@ function chunksOf(body: string): string[] {
 }
 const lineOf = (chunk: string): string => chunk.replace(/\r?\n$/, '')
 
+const FENCE_OPEN = /^\s*(`{3,}|~{3,})(.*)$/
+const FENCE_CLOSE = /^\s*(`{3,}|~{3,})[ \t]*$/
+
 /** Index of the last `## Erledigt` heading outside code fences, or -1. */
 function findHeading(lines: string[]): number {
-  let fence: string | null = null
+  let fence: { char: '`' | '~'; len: number } | null = null
   let found = -1
   lines.forEach((line, i) => {
-    const m = /^\s*(```|~~~)/.exec(line)
     if (fence) {
-      if (m && m[1] === fence) fence = null
+      const close = FENCE_CLOSE.exec(line)
+      if (close && close[1][0] === fence.char && close[1].length >= fence.len) fence = null
       return
     }
-    if (m) fence = m[1]
-    else if (HEADING.test(line)) found = i
+    const m = FENCE_OPEN.exec(line)
+    if (m) {
+      const char = m[1][0] as '`' | '~'
+      if (char === '`' && m[2].includes('`')) {
+        if (HEADING.test(line)) found = i
+        return
+      }
+      fence = { char, len: m[1].length }
+    } else if (HEADING.test(line)) {
+      found = i
+    }
   })
   return found
 }

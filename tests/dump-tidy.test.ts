@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,6 +8,7 @@ import {
   buildTidyPrompt,
   CLAUDE_ARGS,
   cleanTidyOutput,
+  defaultTidyRunner,
   resolveClaudeBin,
   TIDY_MAX_BUFFER,
   TIDY_TIMEOUT_MS,
@@ -57,6 +58,34 @@ describe('splitDumpBody and joinDumpBody', () => {
     expect(splitDumpBody(fencedOnly)).toEqual({ open: fencedOnly, done: '' })
   })
 
+  it('tracks 4+ char fence lengths and ignores backtick info strings with backticks', () => {
+    const fourBackticks = [
+      '````markdown',
+      '```',
+      '## Erledigt',
+      '```',
+      '````',
+      '',
+      '- [ ] offen',
+      '',
+      '## Erledigt',
+      '',
+      '- [x] echt',
+      ''
+    ].join('\n')
+    const s1 = splitDumpBody(fourBackticks)
+    expect(s1.done).toBe('## Erledigt\n\n- [x] echt\n')
+    expect(s1.open + s1.done).toBe(fourBackticks)
+
+    const fourTildes = '~~~~\n~~~\n## Erledigt\n~~~\n~~~~\n- [ ] offen\n'
+    expect(splitDumpBody(fourTildes)).toEqual({ open: fourTildes, done: '' })
+
+    const inlineBacktickLine = '```foo`bar\n- [ ] offen\n\n## Erledigt\n- [x] echt\n'
+    const s3 = splitDumpBody(inlineBacktickLine)
+    expect(s3.done).toBe('## Erledigt\n- [x] echt\n')
+    expect(s3.open + s3.done).toBe(inlineBacktickLine)
+  })
+
   it('handles empty open region before Erledigt', () => {
     const body = '\n\n## Erledigt\n\n- [x] erledigt\n'
     const split = splitDumpBody(body)
@@ -92,6 +121,12 @@ describe('cleanTidyOutput and tidyOpenDump', () => {
       ok: true,
       text: twoBlocks
     })
+
+    const tildeWrapped = '~~~~markdown\n## Fokus\n- [ ] Punkt\n~~~~'
+    expect(cleanTidyOutput(tildeWrapped, '- [ ] Punkt')).toEqual({
+      ok: true,
+      text: '## Fokus\n- [ ] Punkt'
+    })
   })
 
   it('preserves links, inline code, math, emoji shortcodes, and nested sub-items', () => {
@@ -112,6 +147,18 @@ describe('cleanTidyOutput and tidyOpenDump', () => {
 
     const withMovedDone = '- [ ] A\n\n## Erledigt\n- [x] B'
     expect(cleanTidyOutput(withMovedDone, '- [ ] A\n- [ ] B').ok).toBe(false)
+
+    const multiDoneWithTrailingEmpty = '- [ ] A\n\n## Erledigt\n- [x] B\n\n## Erledigt\n'
+    expect(cleanTidyOutput(multiDoneWithTrailingEmpty, '- [ ] A\n- [ ] B')).toEqual({
+      ok: false,
+      error: 'Claude hat unerlaubt einen „Erledigt“-Abschnitt hinzugefügt.'
+    })
+
+    const multiEmptyDone = '- [ ] A\n\n## Erledigt\n\n## Erledigt\n'
+    expect(cleanTidyOutput(multiEmptyDone, '- [ ] A')).toEqual({
+      ok: true,
+      text: '- [ ] A'
+    })
 
     expect(cleanTidyOutput('   \n  ', '- [ ] A').ok).toBe(false)
   })
@@ -198,6 +245,57 @@ describe('cleanTidyOutput and tidyOpenDump', () => {
       error: 'Claude CLI fehlgeschlagen: Not logged in to Claude'
     })
   })
+
+  it('runs real defaultTidyRunner with cwd in tmpdir, stdin/stdout, stderr, AbortSignal, and ENOENT', async () => {
+    const echoScript =
+      'const fs = require("node:fs"); const inp = fs.readFileSync(0, "utf8"); process.stdout.write(JSON.stringify({ cwd: fs.realpathSync(process.cwd()), inp }));'
+    const okRes = await defaultTidyRunner(process.execPath, ['-e', echoScript], 'hallo-stdin', {
+      timeout: 5000,
+      maxBuffer: TIDY_MAX_BUFFER,
+      windowsHide: true
+    })
+    const parsed = JSON.parse(okRes.stdout) as { cwd: string; inp: string }
+    expect(parsed.cwd.toLowerCase()).toBe(realpathSync(tmpdir()).toLowerCase())
+    expect(parsed.inp).toBe('hallo-stdin')
+
+    await expect(
+      defaultTidyRunner(process.execPath, ['-e', 'process.stderr.write("bad-stderr"); process.exit(2);'], '', {
+        timeout: 5000,
+        maxBuffer: TIDY_MAX_BUFFER,
+        windowsHide: true
+      })
+    ).rejects.toMatchObject({ stderr: 'bad-stderr' })
+
+    const ac = new AbortController()
+    setTimeout(() => ac.abort(), 30)
+    await expect(
+      defaultTidyRunner(process.execPath, ['-e', 'setTimeout(() => {}, 10000);'], '', {
+        timeout: 5000,
+        maxBuffer: TIDY_MAX_BUFFER,
+        windowsHide: true,
+        signal: ac.signal
+      })
+    ).rejects.toMatchObject({ name: 'AbortError' })
+
+    await expect(
+      defaultTidyRunner('hushmark-nonexistent-claude-test-bin', [], '', {
+        timeout: 5000,
+        maxBuffer: TIDY_MAX_BUFFER,
+        windowsHide: true
+      })
+    ).rejects.toMatchObject({ code: 'ENOENT' })
+
+    // Verify tidyOpenDump wires HUSHMARK_CLAUDE_BIN directly to defaultTidyRunner
+    const enoentRes = await tidyOpenDump('- [ ] A', {
+      env: { HUSHMARK_CLAUDE_BIN: 'hushmark-nonexistent-claude-test-bin' }
+    })
+    expect(enoentRes).toMatchObject({ ok: false, error: expect.stringContaining('nicht gefunden') })
+
+    const nodeStderrRes = await tidyOpenDump('- [ ] A', {
+      env: { HUSHMARK_CLAUDE_BIN: process.execPath }
+    })
+    expect(nodeStderrRes).toMatchObject({ ok: false, error: expect.stringContaining('Claude CLI fehlgeschlagen:') })
+  })
 })
 
 describe('Vault tidy helpers', () => {
@@ -260,5 +358,25 @@ describe('Vault tidy helpers', () => {
     const expectedHead = head.replace('2026-01-01T00:00:00+01:00', res.updated)
     expect(written).toBe(`${expectedHead}## Fokus\r\n- [ ] a\r\n- [ ] b\r\n- [ ] c\r\n\r\n${done}`)
     expect(vault.changedOutside('P/Dump.md')).toBe(false)
+  })
+
+  it('applyDumpTidy rejects empty tidiedOpen or tidiedOpen containing Erledigt', () => {
+    const src = '---\nid: D3\ndump: true\n---\n\n- [ ] eins\n'
+    writeFileSync(join(dir, 'P', 'Guard.md'), src)
+    const prep = vault.prepareDumpTidy('P/Guard.md')
+
+    expect(() =>
+      vault.applyDumpTidy({ path: 'P/Guard.md', tidiedOpen: '   \n', baseHash: prep.baseHash })
+    ).toThrow(/nicht leer/)
+
+    expect(() =>
+      vault.applyDumpTidy({
+        path: 'P/Guard.md',
+        tidiedOpen: '- [ ] eins\n\n## Erledigt\n- [x] zwei',
+        baseHash: prep.baseHash
+      })
+    ).toThrow(/Erledigt/)
+
+    expect(readFileSync(join(dir, 'P', 'Guard.md'), 'utf8')).toBe(src)
   })
 })

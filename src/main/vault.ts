@@ -34,7 +34,15 @@ import {
   type TidyApplyRequest,
   type TreeNode
 } from '../shared/api'
-import { appendEntry, dumpKindOf, entryText, joinDumpBody, splitDumpBody, type DumpKind } from '../shared/dump'
+import {
+  appendEntry,
+  dumpKindOf,
+  entryText,
+  joinDumpBody,
+  normalizeOpenText,
+  splitDumpBody,
+  type DumpKind
+} from '../shared/dump'
 import { mapPath, planRewrite, rewriteLinks, type LinkChange } from '../shared/link-rewrite'
 import {
   compareSearchScores,
@@ -561,6 +569,9 @@ export class Vault {
     const { open } = splitDumpBody(body)
     if (open.trim() !== '' && req.tidiedOpen.trim() === '') {
       throw new VaultError('Aufgeräumter Inhalt darf nicht leer sein.')
+    }
+    if (splitDumpBody(normalizeOpenText(req.tidiedOpen)).done !== '') {
+      throw new VaultError('Aufgeräumter Inhalt darf keinen „Erledigt“-Abschnitt enthalten.')
     }
     const id = getStr(doc, 'id')
     const normRel = this.rel(file)

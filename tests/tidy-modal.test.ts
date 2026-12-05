@@ -48,6 +48,15 @@ describe('computeLineDiff', () => {
     expect(diff.some((d) => d.kind === 'del' && d.text === '- [ ] alt')).toBe(true)
     expect(diff.some((d) => d.kind === 'same' && d.text === '- [ ] a')).toBe(true)
   })
+
+  it('falls back cleanly when changed region exceeds MAX_LCS_CELLS', () => {
+    const before = Array.from({ length: 410 }, (_, i) => `- [ ] alt ${i}`).join('\n')
+    const after = Array.from({ length: 410 }, (_, i) => `- [ ] neu ${i}`).join('\n')
+    const diff = computeLineDiff(before, after)
+    expect(diff).toHaveLength(820)
+    expect(diff.slice(0, 410).every((d) => d.kind === 'del')).toBe(true)
+    expect(diff.slice(410).every((d) => d.kind === 'add')).toBe(true)
+  })
 })
 
 describe('showTidyProgress', () => {
@@ -76,7 +85,18 @@ describe('showTidyProgress', () => {
     // Click Abbrechen
     const onCancel3 = vi.fn()
     showTidyProgress('Liste', onCancel3)
-    document.querySelector<HTMLButtonElement>('.tidy-progress .tidy-cancel')!.click()
+    const cancelBtn = document.querySelector<HTMLButtonElement>('.tidy-progress .tidy-cancel')!
+    const other = document.body.appendChild(document.createElement('button'))
+    other.focus()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    expect(document.activeElement).toBe(cancelBtn)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+    expect(document.activeElement).toBe(cancelBtn)
+    other.focus()
+    document.querySelector('.overlay')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    expect(document.activeElement).toBe(cancelBtn)
+
+    cancelBtn.click()
     expect(onCancel3).toHaveBeenCalledTimes(1)
     expect(document.querySelector('.overlay')).toBeNull()
     handle.close()
@@ -129,6 +149,35 @@ describe('openTidyPreviewModal', () => {
     const p4 = openTidyPreviewModal({ title: 'Dump', beforeOpen: 'a', afterOpen: 'b' })
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
     expect(await p4).toBe(true)
+  })
+
+  it('traps Tab and Shift+Tab focus within preview modal controls', async () => {
+    const p = openTidyPreviewModal({ title: 'Dump', beforeOpen: '- [ ] a', afterOpen: '- [ ] b' })
+    const diffEl = document.querySelector<HTMLElement>('.tidy-diff')!
+    const cancelBtn = document.querySelector<HTMLButtonElement>('.tidy-cancel')!
+    const applyBtn = document.querySelector<HTMLButtonElement>('.tidy-apply')!
+
+    expect(document.activeElement).toBe(applyBtn)
+
+    const tab = (shiftKey = false) =>
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }))
+
+    tab(false)
+    expect(document.activeElement).toBe(diffEl)
+    tab(false)
+    expect(document.activeElement).toBe(cancelBtn)
+    tab(false)
+    expect(document.activeElement).toBe(applyBtn)
+
+    tab(true)
+    expect(document.activeElement).toBe(cancelBtn)
+    tab(true)
+    expect(document.activeElement).toBe(diffEl)
+    tab(true)
+    expect(document.activeElement).toBe(applyBtn)
+
+    applyBtn.click()
+    expect(await p).toBe(true)
   })
 
   it('constrains tidy-modal max-width to 640px in styles.css', () => {

@@ -1,5 +1,6 @@
 // Local AI tidy-up for dump lists via the user's local `claude` CLI (no API key in app).
 import { execFile } from 'node:child_process'
+import { tmpdir } from 'node:os'
 import { normalizeOpenText, splitDumpBody } from '../shared/dump'
 import { parseNote, splitFrontmatter } from './frontmatter'
 
@@ -11,6 +12,7 @@ export interface TidyRunnerOptions {
   timeout: number
   maxBuffer: number
   windowsHide: boolean
+  cwd?: string
   signal?: AbortSignal
 }
 
@@ -28,6 +30,7 @@ export type TidyRunner = (
 
 export interface TidyOpenOptions {
   bin?: string
+  cwd?: string
   env?: NodeJS.ProcessEnv
   signal?: AbortSignal
   timeoutMs?: number
@@ -56,6 +59,7 @@ export const defaultTidyRunner: TidyRunner = (bin, args, stdin, options) =>
       bin,
       args,
       {
+        cwd: options.cwd ?? tmpdir(),
         windowsHide: options.windowsHide,
         timeout: options.timeout,
         maxBuffer: options.maxBuffer,
@@ -125,8 +129,9 @@ export function cleanTidyOutput(raw: string, beforeOpen: string): { ok: true; te
     cleaned = normalizeOpenText(splitFrontmatter(cleaned).body)
   }
 
-  const split = splitDumpBody(cleaned)
-  if (split.done !== '') {
+  while (true) {
+    const split = splitDumpBody(cleaned)
+    if (split.done === '') break
     const afterHeading = split.done.replace(/^##[ \t]+Erledigt[ \t]*#*[ \t]*(?:\r?\n|$)/, '').trim()
     if (afterHeading !== '') {
       return { ok: false, error: 'Claude hat unerlaubt einen „Erledigt“-Abschnitt hinzugefügt.' }
@@ -159,6 +164,7 @@ export async function tidyOpenDump(openMarkdown: string, opts: TidyOpenOptions =
 
   try {
     const { stdout } = await runner(bin, [...CLAUDE_ARGS], stdin, {
+      cwd: opts.cwd ?? tmpdir(),
       timeout,
       maxBuffer,
       windowsHide: true,

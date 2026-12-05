@@ -145,11 +145,21 @@ export function showTidyProgress(title: string, onCancel: () => void): TidyProgr
       e.preventDefault()
       e.stopPropagation()
       cancel()
+    } else if (e.key === 'Tab') {
+      e.preventDefault()
+      e.stopPropagation()
+      cancelBtn.focus()
     }
   }
 
   document.addEventListener('keydown', onKey, true)
   cancelBtn.onclick = cancel
+  overlay.onmousedown = (e) => {
+    if (e.target === overlay) {
+      e.preventDefault()
+      cancelBtn.focus()
+    }
+  }
   cancelBtn.focus()
 
   return { close }
@@ -211,11 +221,28 @@ export function openTidyPreviewModal(opts: TidyPreviewOptions): Promise<boolean>
       resolve(accepted)
     }
 
+    const focusables = (): HTMLElement[] =>
+      [diffEl, cancelBtn, applyBtn].filter((node) => node.isConnected && !(node as HTMLButtonElement).disabled)
+
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
         done(false)
+      } else if (e.key === 'Tab') {
+        e.preventDefault()
+        e.stopPropagation()
+        const list = focusables()
+        if (!list.length) return
+        const idx = list.indexOf(document.activeElement as HTMLElement)
+        const next = e.shiftKey
+          ? idx <= 0
+            ? list[list.length - 1]
+            : list[idx - 1]
+          : idx < 0 || idx === list.length - 1
+            ? list[0]
+            : list[idx + 1]
+        next.focus()
       } else if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault()
         e.stopPropagation()
