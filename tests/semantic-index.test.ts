@@ -8,6 +8,11 @@ import { Vault } from '../src/main/vault'
 
 let dir: string
 let vault: Vault
+const trackedIndexes: SemanticIndex[] = []
+const track = (idx: SemanticIndex): SemanticIndex => {
+  trackedIndexes.push(idx)
+  return idx
+}
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'hushmark-sem-'))
@@ -17,6 +22,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  for (const idx of trackedIndexes.splice(0)) idx.flushSync()
   rmSync(dir, { recursive: true, force: true })
 })
 
@@ -30,7 +36,7 @@ describe('SemanticIndex lazy init and incremental diff', () => {
       )
     }
     const cacheFile = join(dir, META_DIR, 'semantic-index.json')
-    const idx = new SemanticIndex(source, { cacheFile, persistDelayMs: 0 })
+    const idx = track(new SemanticIndex(source, { cacheFile, persistDelayMs: 0 }))
 
     expect(source.notePaths).not.toHaveBeenCalled()
     expect(source.statNote).not.toHaveBeenCalled()
@@ -68,7 +74,7 @@ describe('SemanticIndex lazy init and incremental diff', () => {
     const bPath = vault.setTitle(b.path, 'Urlaub').path
 
     // Warm up and persist cache
-    const first = new SemanticIndex(vault)
+    const first = track(new SemanticIndex(vault))
     expect(first.search('budget')[0].path).toBe(aPath)
     first.flushSync()
 
@@ -78,7 +84,7 @@ describe('SemanticIndex lazy init and incremental diff', () => {
     // Second instance over same vault should stat notes but read 0 unchanged files
     const readSpy = vi.spyOn(vault, 'readNoteRaw')
     const statSpy = vi.spyOn(vault, 'statNote')
-    const warm = new SemanticIndex(vault)
+    const warm = track(new SemanticIndex(vault))
     const warmHits = warm.search('finanzen')
     expect(warmHits[0].path).toBe(aPath)
     expect(statSpy).toHaveBeenCalledTimes(2)
@@ -95,11 +101,12 @@ describe('SemanticIndex lazy init and incremental diff', () => {
     expect(statSync(join(dir, bPath)).mtimeMs >= oldMtime).toBe(true)
 
     readSpy.mockClear()
-    const warm2 = new SemanticIndex(vault)
+    const warm2 = track(new SemanticIndex(vault))
     const hits2 = warm2.search('budget')
     expect(hits2.some((h) => h.path === bPath)).toBe(true)
     expect(readSpy).toHaveBeenCalledTimes(1)
     expect(readSpy).toHaveBeenCalledWith(bPath)
+    warm2.flushSync()
   })
 
   it('silently rebuilds when cache JSON is missing, corrupt, or incompatible and never edits .md files', () => {
@@ -114,12 +121,12 @@ describe('SemanticIndex lazy init and incremental diff', () => {
 
     const cacheFile = join(dir, META_DIR, 'semantic-index.json')
     writeFileSync(cacheFile, '{not valid json', 'utf8')
-    const idxCorrupt = new SemanticIndex(vault)
+    const idxCorrupt = track(new SemanticIndex(vault))
     expect(idxCorrupt.search('budget')[0].path).toBe(notePath)
     idxCorrupt.flushSync()
 
     writeFileSync(cacheFile, JSON.stringify({ version: 99, notes: { bad: {} } }), 'utf8')
-    const idxOldVer = new SemanticIndex(vault)
+    const idxOldVer = track(new SemanticIndex(vault))
     expect(idxOldVer.search('budget')[0].path).toBe(notePath)
     idxOldVer.flushSync()
 
@@ -131,7 +138,7 @@ describe('SemanticIndex lazy init and incremental diff', () => {
 
 describe('SemanticIndex full Vault mutations and Vault.statNote', () => {
   it('tracks create, save, setTitle, move, renameFolder, external edits, and trash', async () => {
-    const idx = new SemanticIndex(vault)
+    const idx = track(new SemanticIndex(vault))
 
     const created = vault.createNote('Inbox')
     const data = vault.readNote(created.path)

@@ -260,4 +260,35 @@ describe('SemanticIndexData, ranking, and highlighting', () => {
     expect(html).toContain('&amp;')
     expect(html).not.toContain('<script>')
   })
+
+  it('ignores Object.prototype keys like constructor/toString on JSON-parsed index data and validates tf entries', () => {
+    const raw = buildSampleVault()
+    raw.notes['tech/js.md'] = buildSemanticNoteRecord({
+      path: 'Tech/JS.md',
+      title: 'JavaScript',
+      folder: 'Tech',
+      body: 'Calling constructor inside a class.',
+      mtimeMs: 2000,
+      size: 60
+    })
+    // Round-trip via JSON.parse so titleTf, folderTf, headingTf, and p.tf inherit Object.prototype
+    const parsed = JSON.parse(JSON.stringify(raw))
+    expect(isValidSemanticIndexData(parsed)).toBe(true)
+
+    const derived = buildDerivedSemanticIndex(parsed)
+    const ctorHits = searchSemanticIndex(parsed, derived, 'constructor')
+    expect(ctorHits).toHaveLength(1)
+    expect(ctorHits[0].path).toBe('Tech/JS.md')
+    expect(Number.isFinite(ctorHits[0].score)).toBe(true)
+
+    expect(searchSemanticIndex(parsed, derived, 'toString valueOf hasOwnProperty')).toEqual([])
+
+    const badTf = JSON.parse(JSON.stringify(raw))
+    badTf.notes['finanzen/budget q4.md'].titleTf.budget = -1
+    expect(isValidSemanticIndexData(badTf)).toBe(false)
+
+    const badPassageTf = JSON.parse(JSON.stringify(raw))
+    badPassageTf.notes['finanzen/budget q4.md'].passages[0].tf.budget = 'nope'
+    expect(isValidSemanticIndexData(badPassageTf)).toBe(false)
+  })
 })

@@ -144,3 +144,54 @@ it('escapes HTML payloads in title, path, heading, and snippet', async () => {
   expect(hit.querySelector('.hit-heading mark')!.textContent).toBe('Kosten')
   expect(hit.querySelector('.hit-snippet.semantic mark')!.textContent).toBe('Kosten')
 })
+
+it('ignores out-of-order deferred semanticSearch results when seq advances or overlay closes', async () => {
+  let resolveOlder!: (hits: SemanticSearchHit[]) => void
+  let resolveNewer!: (hits: SemanticSearchHit[]) => void
+  semanticSearchMock
+    .mockImplementationOnce(() => new Promise((r) => { resolveOlder = r }))
+    .mockImplementationOnce(() => new Promise((r) => { resolveNewer = r }))
+
+  openSearch(explorer, mkTabs(), 'semantic')
+  type('budget')
+  await new Promise((r) => setTimeout(r, 180))
+  expect(semanticSearchMock).toHaveBeenCalledTimes(1)
+
+  type('kosten')
+  await new Promise((r) => setTimeout(r, 180))
+  expect(semanticSearchMock).toHaveBeenCalledTimes(2)
+
+  // Newer query resolves first
+  resolveNewer([
+    { path: 'Neu.md', title: 'Neu Kosten', score: 90, snippet: 'Kosten aktuell.', matchedTerms: ['kost'] }
+  ])
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(document.querySelector('.search-hit .hit-title')!.textContent).toBe('Neu Kosten')
+
+  // Older deferred promise resolves later -> must be ignored
+  resolveOlder([
+    { path: 'Alt.md', title: 'Alt Budget', score: 50, snippet: 'Budget alt.', matchedTerms: ['budget'] }
+  ])
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(document.querySelector('.search-hit .hit-title')!.textContent).toBe('Neu Kosten')
+
+  // In-flight promise resolving after Escape close() must not render onto detached overlay
+  let resolveAfterClose!: (hits: SemanticSearchHit[]) => void
+  semanticSearchMock.mockImplementationOnce(() => new Promise((r) => { resolveAfterClose = r }))
+  type('urlaub')
+  await new Promise((r) => setTimeout(r, 180))
+  expect(semanticSearchMock).toHaveBeenCalledTimes(3)
+
+  key('Escape')
+  expect(document.querySelector('.overlay')).toBeNull()
+
+  resolveAfterClose([
+    { path: 'Spät.md', title: 'Spät', score: 80, snippet: 'Spät', matchedTerms: ['urlaub'] }
+  ])
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(document.querySelector('.overlay')).toBeNull()
+  expect(document.querySelector('.search-hit')).toBeNull()
+})

@@ -78,6 +78,7 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: SearchMode = 't
   let seq = 0
 
   const close = () => {
+    seq++
     clearTimeout(timer)
     overlay.remove()
     if (tabs.active && !tabs.active.editor.isDestroyed) tabs.active.editor.view.focus()
@@ -133,6 +134,7 @@ export function openSearch(explorer: Explorer, tabs: Tabs, mode: SearchMode = 't
   const pick = (i: number) => {
     const h = hits[i]
     if (!h) return
+    seq++
     clearTimeout(timer)
     overlay.remove()
     void tabs.open(h.path)

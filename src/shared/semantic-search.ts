@@ -545,6 +545,10 @@ export function chunkMarkdownPassages(rawMarkdown: string): MarkdownPassage[] {
   return passages
 }
 
+function tfGet(tf: Record<string, number>, term: string): number {
+  return Object.hasOwn(tf, term) ? tf[term] : 0
+}
+
 function buildTfMap(tokens: readonly string[]): Record<string, number> {
   const tf: Record<string, number> = Object.create(null)
   for (const t of tokens) tf[t] = (tf[t] ?? 0) + 1
@@ -634,6 +638,14 @@ function isPlainRecord(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
 }
 
+function isValidTfMap(v: unknown): v is Record<string, number> {
+  if (!isPlainRecord(v)) return false
+  for (const val of Object.values(v)) {
+    if (typeof val !== 'number' || !Number.isFinite(val) || val < 0) return false
+  }
+  return true
+}
+
 /** Validates persisted `SemanticIndexData` (`version: 1`) before trusting JSON on disk. */
 export function isValidSemanticIndexData(raw: unknown): raw is SemanticIndexData {
   if (!isPlainRecord(raw)) return false
@@ -645,10 +657,14 @@ export function isValidSemanticIndexData(raw: unknown): raw is SemanticIndexData
       typeof rec.title !== 'string' ||
       typeof rec.folder !== 'string' ||
       typeof rec.mtimeMs !== 'number' ||
+      !Number.isFinite(rec.mtimeMs) ||
+      rec.mtimeMs < 0 ||
       typeof rec.size !== 'number' ||
-      !isPlainRecord(rec.titleTf) ||
-      !isPlainRecord(rec.folderTf) ||
-      !isPlainRecord(rec.headingTf) ||
+      !Number.isFinite(rec.size) ||
+      rec.size < 0 ||
+      !isValidTfMap(rec.titleTf) ||
+      !isValidTfMap(rec.folderTf) ||
+      !isValidTfMap(rec.headingTf) ||
       !Array.isArray(rec.passages)
     ) {
       return false
@@ -659,7 +675,9 @@ export function isValidSemanticIndexData(raw: unknown): raw is SemanticIndexData
         typeof p.heading !== 'string' ||
         typeof p.text !== 'string' ||
         typeof p.len !== 'number' ||
-        !isPlainRecord(p.tf)
+        !Number.isFinite(p.len) ||
+        p.len < 0 ||
+        !isValidTfMap(p.tf)
       ) {
         return false
       }
@@ -859,7 +877,7 @@ export function searchSemanticIndex(
   const scored: Array<{ hit: SemanticSearchHit; rawScore: number }> = []
 
   for (const key of candidates) {
-    const note = data.notes[key]
+    const note = Object.hasOwn(data.notes, key) ? data.notes[key] : undefined
     const info = derived.notes.get(key)
     if (!note || !info) continue
 
@@ -876,7 +894,7 @@ export function searchSemanticIndex(
     const dlNorm = 1 - BM25_B + BM25_B * (dl / Math.max(1, derived.avgDocLen))
 
     for (const [term, qWeight] of effectiveWeights) {
-      const tf = info.combinedTf[term] ?? 0
+      const tf = tfGet(info.combinedTf, term)
       if (tf <= 0) continue
 
       matchedTerms.push(term)
@@ -892,9 +910,9 @@ export function searchSemanticIndex(
         for (const idx of sources) {
           if (isOriginal) directConceptHit.add(idx)
           conceptStrength.set(idx, Math.max(conceptStrength.get(idx) ?? 0, qWeight >= 1.0 ? 1.0 : 0.6))
-          if ((note.titleTf[term] ?? 0) > 0) titleMatched.add(idx)
-          if ((note.headingTf[term] ?? 0) > 0) headingMatched.add(idx)
-          if ((note.folderTf[term] ?? 0) > 0) folderMatched.add(idx)
+          if (tfGet(note.titleTf, term) > 0) titleMatched.add(idx)
+          if (tfGet(note.headingTf, term) > 0) headingMatched.add(idx)
+          if (tfGet(note.folderTf, term) > 0) folderMatched.add(idx)
         }
       }
     }
@@ -923,7 +941,7 @@ export function searchSemanticIndex(
       const pLenNorm = 1 - BM25_B + BM25_B * (Math.max(1, p.len) / Math.max(1, derived.avgPassageLen))
 
       for (const [term, qWeight] of effectiveWeights) {
-        const ptf = (p.tf[term] ?? 0) + (pHeadingTokens.includes(term) ? 1 : 0)
+        const ptf = tfGet(p.tf, term) + (pHeadingTokens.includes(term) ? 1 : 0)
         if (ptf <= 0) continue
         const termIdf = derived.idf.get(term) ?? avgIdf * 0.5
         pBm25 += qWeight * termIdf * ((ptf * (BM25_K1 + 1)) / (ptf + BM25_K1 * pLenNorm))

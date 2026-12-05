@@ -24,7 +24,7 @@ Spec: `docs/superpowers/specs/2026-12-05-semantic-search-design.md` · Branch: `
    - Add token-only styles in `src/renderer/src/styles.css` and verify `tests/search-semantic-ui.test.ts`, `tests/search-quick.test.ts`, `tests/commands.test.ts`, and `tests/theme.test.ts` pass.
 
 5. **Add E2E step and update documentation.**
-   - Append E2E verification section `9l. Semantische Suche` in `scripts/e2e.mjs` (without running `e2e.mjs` directly).
+   - Append E2E verification section `9m. Semantische Suche` in `scripts/e2e.mjs` (without running `e2e.mjs` directly).
    - Update `SPEC.md` and `README.md` in plain English with zero em dashes.
 
 6. **Final verification and commit.**
