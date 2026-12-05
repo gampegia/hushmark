@@ -171,7 +171,11 @@ function sendToExisting(pipe: string, action: string | null | undefined, timeout
       }
       timer = setTimeout(() => {
         client.destroy()
-        finish({ acquired: false, close: async () => {} })
+        finish({
+          acquired: false,
+          ack: { ok: false, error: 'Timed out waiting for pipe acknowledgement' },
+          close: async () => {}
+        })
       }, timeoutMs)
       client.write(JSON.stringify({ type: 'action', action }) + '\n')
     })

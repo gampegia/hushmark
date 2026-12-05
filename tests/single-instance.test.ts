@@ -1,4 +1,4 @@
-import { connect } from 'node:net'
+import { connect, createServer, type Socket } from 'node:net'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -155,5 +155,34 @@ describe('acquireSingleInstance named pipe round-trip', () => {
 
     const badJson = await sendRaw(pipe, '{"type":\n')
     expect(JSON.parse(badJson.trim()).ok).toBe(false)
+  })
+
+  it('returns error ack when waiting for an action acknowledgement times out', async () => {
+    const pipe = freshPipe()
+    const sockets = new Set<Socket>()
+    const silentServer = createServer((sock) => {
+      // Intentionally accept the connection and never write an acknowledgement.
+      sockets.add(sock)
+      sock.on('close', () => sockets.delete(sock))
+    })
+    await new Promise<void>((resolve) => silentServer.listen(pipe, () => resolve()))
+    handles.push({
+      acquired: true,
+      close: () =>
+        new Promise<void>((resolve) => {
+          for (const sock of sockets) sock.destroy()
+          silentServer.close(() => resolve())
+        })
+    })
+
+    const res = await acquireSingleInstance({
+      pipe,
+      action: 'capture',
+      timeoutMs: 50,
+      onShow: vi.fn(),
+      onAction: vi.fn()
+    })
+    expect(res.acquired).toBe(false)
+    expect(res.ack).toEqual({ ok: false, error: 'Timed out waiting for pipe acknowledgement' })
   })
 })

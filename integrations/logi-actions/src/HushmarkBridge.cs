@@ -99,7 +99,7 @@ internal static class HushmarkBridge
         catch (JsonException ex)
         {
             error = ex.Message;
-            return connected;
+            return false;
         }
     }
 

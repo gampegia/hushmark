@@ -79,6 +79,7 @@ let flushedForQuit = false
 let flushWaiter: (() => void) | null = null
 let exporting = false
 let lastExportDir: string | null = null
+let pendingShowOnReady = false
 const pendingAppActions: AppActionEvent[] = []
 
 type SaveDialogHook = (
@@ -185,8 +186,16 @@ function createWindow(hideOnStart = process.argv.includes('--hidden')): void {
   }
 
   if (b.maximized && !TEST_MODE) win.maximize()
+  pendingShowOnReady = false
   // Autostart (--hidden) or capture action: start hidden in tray, show only on explicit show/non-capture action.
-  if (!hideOnStart) win.once('ready-to-show', () => (TEST_MODE ? showWindow() : win?.show()))
+  if (!hideOnStart) {
+    pendingShowOnReady = true
+    win.once('ready-to-show', () => {
+      pendingShowOnReady = false
+      if (TEST_MODE) showWindow()
+      else win?.show()
+    })
+  }
   win.webContents.on('did-finish-load', () => {
     while (pendingAppActions.length > 0 && win && !win.isDestroyed() && !win.webContents.isLoading()) {
       win.webContents.send('app-action', pendingAppActions.shift()!)
@@ -625,7 +634,7 @@ if (process.env.HUSHMARK_TEST_DIR) {
 }
 
 function sendAppAction(event: AppActionEvent): void {
-  if (!win || win.isDestroyed()) return
+  if (!win || win.isDestroyed()) throw new Error('Main window is not available')
   if (win.webContents.isLoading()) {
     pendingAppActions.push(event)
     return
@@ -635,11 +644,20 @@ function sendAppAction(event: AppActionEvent): void {
 
 function runAppAction(spec: string): PipeAck {
   return dispatchAction(spec, {
-    openCapture: (listQuery) => capture?.open(listQuery),
+    openCapture: (listQuery) => {
+      if (!capture) throw new Error('Quick capture is not available')
+      capture.open(listQuery)
+    },
     showMainWindow: () => {
-      if (!win || win.isDestroyed()) return
+      if (!win || win.isDestroyed()) throw new Error('Main window is not available')
       if (win.webContents.isLoading() && !win.isVisible()) {
-        win.once('ready-to-show', showWindow)
+        if (!pendingShowOnReady) {
+          pendingShowOnReady = true
+          win.once('ready-to-show', () => {
+            pendingShowOnReady = false
+            showWindow()
+          })
+        }
         return
       }
       showWindow()
