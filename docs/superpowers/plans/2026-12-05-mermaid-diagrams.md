@@ -28,7 +28,7 @@ Branch: `feature/mermaid-diagrams`
 5. **Tests and E2E**
    - Create `tests/editor-mermaid.test.ts` covering `collectMermaidBlocks` (nested blocks, fences inside raw HTML/math skipped, empty blocks skipped, case-insensitive tag, deduplication), `sanitizeMermaidSvg` (no scripts/handlers/unsafe URIs), editor click-to-edit / leave-to-preview / undo / empty & invalid hint `Diagramm-Syntaxfehler` / theme switch / `` ```Mermaid `` casing preservation, `exportNoteToHtml` and `exportFolderToHtmlTree` / `buildMergedFolderPdfHtml` with `mermaidSvgs` vs fallback, and `renderMermaidSvgs` locked-down `BrowserWindow` + zero-block skip + timeout cleanup.
    - Append Mermaid round-trip cases (`` ```mermaid ``, `` ```Mermaid ``, empty, invalid, inside callout/list) to `tests/editor-roundtrip.test.ts` without modifying existing `CASES`.
-   - Add section `9m. Mermaid-Diagramme` in `scripts/e2e.mjs` (never run `node scripts/e2e.mjs` in worker).
+   - Add section `9n. Mermaid-Diagramme` in `scripts/e2e.mjs` (never run `node scripts/e2e.mjs` in worker).
 
 6. **Documentation and verification**
    - Update `SPEC.md` and `README.md` (plain English, zero em dashes).

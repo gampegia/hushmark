@@ -16,7 +16,8 @@ const electronMock = vi.hoisted(() => {
     loadError: null as Error | null,
     onLoadFile: null as null | ((filePath: string) => void),
     execResult: [] as Array<string | null>,
-    execDelayMs: 0
+    execDelayMs: 0,
+    execRejectAfterDelay: false
   }
   return state
 })
@@ -28,6 +29,9 @@ vi.mock('electron', async () => {
     executeJavaScript = vi.fn(async () => {
       if (electronMock.execDelayMs > 0) {
         await new Promise((r) => setTimeout(r, electronMock.execDelayMs))
+      }
+      if (electronMock.execRejectAfterDelay) {
+        throw new Error('Object has been destroyed')
       }
       return electronMock.execResult
     })
@@ -119,6 +123,7 @@ beforeEach(() => {
   electronMock.onLoadFile = null
   electronMock.execResult = []
   electronMock.execDelayMs = 0
+  electronMock.execRejectAfterDelay = false
 })
 
 afterEach(() => {
@@ -129,10 +134,13 @@ afterEach(() => {
 })
 
 describe('isMermaidLanguage & sanitizeMermaidSvg', () => {
-  it('matches mermaid case-insensitively and rejects non-mermaid tags', () => {
+  it('matches mermaid case-insensitively on first token and rejects non-mermaid tags', () => {
     expect(isMermaidLanguage('mermaid')).toBe(true)
     expect(isMermaidLanguage('Mermaid')).toBe(true)
     expect(isMermaidLanguage('MERMAID')).toBe(true)
+    expect(isMermaidLanguage(' mermaid ')).toBe(true)
+    expect(isMermaidLanguage('mermaid title')).toBe(true)
+    expect(isMermaidLanguage('Mermaid {theme: dark}')).toBe(true)
     expect(isMermaidLanguage(null)).toBe(false)
     expect(isMermaidLanguage(undefined)).toBe(false)
     expect(isMermaidLanguage('')).toBe(false)
@@ -180,6 +188,37 @@ describe('isMermaidLanguage & sanitizeMermaidSvg', () => {
     expect(sanitizeMermaidSvg('')).toBeNull()
     expect(sanitizeMermaidSvg('<script>alert(1)</script>')).toBeNull()
     expect(sanitizeMermaidSvg('<div>not svg</div>')).toBeNull()
+  })
+
+  it('strips foreignObject, img/media tags, non-anchor https URLs, malformed attr names, and trailing SVGs', () => {
+    // Simulates %%{init: {"htmlLabels": true}}%% emitting foreignObject + img outbound leak
+    const htmlLabelsLeak =
+      '<svg xmlns="http://www.w3.org/2000/svg"><g><foreignObject width="100" height="40"><div xmlns="http://www.w3.org/1999/xhtml"><img src="https://evil.example/leak.png"/>Label</div></foreignObject><video src="https://evil.example/v.mp4"><source src="https://evil.example/s.mp4"/><track src="https://evil.example/t.vtt"/></video><audio src="https://evil.example/a.mp3"></audio></g><rect/></svg>'
+    const cleanLeak = sanitizeMermaidSvg(htmlLabelsLeak)
+    expect(cleanLeak).toBe('<svg xmlns="http://www.w3.org/2000/svg"><g></g><rect/></svg>')
+
+    // Only <a href> allows https/mailto; all other elements stay #fragment-only
+    const urls =
+      '<svg><a href="https://example.com"><text>Ok</text></a><use href="#local-1"/><use xlink:href="https://evil.example/x.svg#a"/><feImage href="https://evil.example/img.png"/></svg>'
+    const cleanUrls = sanitizeMermaidSvg(urls)
+    expect(cleanUrls).toContain('<a href="https://example.com">')
+    expect(cleanUrls).toContain('<use href="#local-1"/>')
+    expect(cleanUrls).not.toContain('evil.example')
+
+    // Two-SVG injection: keeps only the first root <svg>...</svg>
+    const twoSvgs = '<svg><rect id="first"/></svg><img src="https://evil.example/mid.png"/><svg><circle id="second"/></svg>'
+    expect(sanitizeMermaidSvg(twoSvgs)).toBe('<svg><rect id="first"/></svg>')
+
+    // Nested <svg> inside outer root <svg> preserves the full outer root
+    const nested = '<svg id="outer"><svg id="inner"><rect/></svg></svg>'
+    expect(sanitizeMermaidSvg(nested)).toBe('<svg id="outer"><svg id="inner"><rect/></svg></svg>')
+
+    // Malformed attribute names dropped safely while keeping valid attributes; unclosed quotes fail closed
+    const malformedAttrs = '<svg><rect width="10" bad<attr="x" a/b="y" "onload"=alert(1) foo\'bar="z" " a=">" onload="alert(1)" /></svg>'
+    const cleanAttrs = sanitizeMermaidSvg(malformedAttrs)
+    expect(cleanAttrs).toBe('<svg><rect width="10" a=">"/></svg>')
+    expect(sanitizeMermaidSvg('<svg><rect "onload="alert(1)" /></svg>')).toBe('<svg><rect/></svg>')
+    expect(sanitizeMermaidSvg('<svg><rect title="unclosed></svg>')).toBeNull()
   })
 })
 
@@ -406,10 +445,51 @@ describe('Mermaid editor NodeView', () => {
     expect(render).toHaveBeenLastCalledWith('graph TD; A-->B', 'light')
   })
 
-  it('validates real bundled mermaid.parse syntax offline', async () => {
+  it('does not flash Diagramm-Syntaxfehler if async render rejects after user enters edit mode', async () => {
+    let rejectRender!: (err: Error) => void
+    let call = 0
+    const render = vi.fn((src: string) => {
+      call++
+      if (call === 1) {
+        return new Promise<string>((_resolve, reject) => {
+          rejectRender = reject
+        })
+      }
+      return Promise.resolve(fakeSvg(src))
+    })
+
+    const { editor, host } = mountMermaidEditor('```mermaid\ngraph TD; A-->B\n```\n\nAbsatz', render)
+    const block = host.querySelector('.mermaid-block') as HTMLElement
+    const hint = block.querySelector('.mermaid-hint') as HTMLElement
+
+    // User clicks into code while initial async render is still pending
+    editor.commands.setTextSelection(3)
+    expect(block.classList.contains('mermaid-editing')).toBe(true)
+
+    rejectRender(new Error('late rejection'))
+    await tick(10)
+    expect(block.classList.contains('mermaid-error')).toBe(false)
+    expect(hint.hidden).toBe(true)
+
+    // Leaving the block triggers a clean re-render
+    editor.commands.setTextSelection(editor.state.doc.content.size - 2)
+    await tick(10)
+    expect(block.classList.contains('mermaid-ready')).toBe(true)
+    expect(block.querySelector('.mermaid-preview svg')?.textContent).toBe('graph TD; A-->B')
+  })
+
+  it('validates real bundled mermaid.parse syntax and keeps htmlLabels locked via secure config', async () => {
     const { default: mermaid } = await import('mermaid')
-    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, suppressErrorRendering: true })
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      htmlLabels: false,
+      suppressErrorRendering: true,
+      secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'suppressErrorRendering', 'maxEdges', 'htmlLabels'],
+      flowchart: { htmlLabels: false }
+    })
     await expect(mermaid.parse('graph TD\n  A --> B')).resolves.toBeTruthy()
+    await expect(mermaid.parse('%%{init: {"htmlLabels": true}}%%\ngraph TD\n  A["<img src=https://evil.com>"] --> B')).resolves.toBeTruthy()
     await expect(mermaid.parse('not a valid diagram %%%')).rejects.toThrow()
   }, 30_000)
 })
@@ -525,17 +605,38 @@ describe('Export with Mermaid SVGs', () => {
     expect(res.has('broken')).toBe(false)
   })
 
-  it('renderMermaidSvgs enforces timeout guard and destroys BrowserWindow in finally', async () => {
+  it('renderMermaidSvgs enforces timeout guard without unhandled rejection and uses unique per-run IDs', async () => {
     const scriptDir = mkdtempSync(join(tmpdir(), 'hushmark-mermaid-timeout-'))
     tempDirs.push(scriptDir)
     const fakeScript = join(scriptDir, 'mermaid.min.js')
     writeFileSync(fakeScript, 'globalThis.mermaid = {};', 'utf8')
-    electronMock.execDelayMs = 200
 
-    await expect(renderMermaidSvgs(['graph TD; A-->B'], { scriptPath: fakeScript, timeoutMs: 30 })).rejects.toThrow()
-    expect(electronMock.windows).toHaveLength(1)
-    expect(electronMock.windows[0].destroyed).toBe(true)
-    expect(electronMock.onBeforeRequestHandler).toBeNull()
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => unhandled.push(reason)
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      electronMock.execDelayMs = 80
+      electronMock.execRejectAfterDelay = true
+      await expect(renderMermaidSvgs(['graph TD; A-->B'], { scriptPath: fakeScript, timeoutMs: 20 })).rejects.toThrow()
+      await tick(100)
+      expect(electronMock.windows).toHaveLength(1)
+      expect(electronMock.windows[0].destroyed).toBe(true)
+      expect(electronMock.onBeforeRequestHandler).toBeNull()
+      expect(unhandled).toHaveLength(0)
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
+
+    electronMock.execDelayMs = 0
+    electronMock.execRejectAfterDelay = false
+    electronMock.execResult = ['<svg><rect/></svg>']
+    await renderMermaidSvgs(['graph TD; A-->B'], { scriptPath: fakeScript })
+    await renderMermaidSvgs(['graph TD; A-->B'], { scriptPath: fakeScript })
+    const script1 = String(electronMock.windows[1].webContents.executeJavaScript.mock.calls[0][0])
+    const script2 = String(electronMock.windows[2].webContents.executeJavaScript.mock.calls[0][0])
+    expect(script1).toContain("'mermaid-exp-' + runId + '-' + i")
+    expect(script1).toContain('htmlLabels: false')
+    expect(script1).not.toBe(script2)
   })
 
   it('resolveMermaidScriptPath locates the bundled mermaid.min.js script', () => {

@@ -19,6 +19,7 @@ const BASE_TIMEOUT_MS = 15_000
 const FONT_FAMILY = "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif"
 
 let renderQueue: Promise<unknown> = Promise.resolve()
+let renderRunCounter = 0
 
 function isSameFileUrl(url: string, targetPath: string): boolean {
   if (!url.startsWith('file:')) return false
@@ -91,8 +92,8 @@ export function collectMermaidBlocksFromNotes(notes: readonly NoteData[]): strin
   return out
 }
 
-function buildRenderScript(sources: readonly string[]): string {
-  return `(async (items, fontFamily) => {
+function buildRenderScript(sources: readonly string[], runId: number): string {
+  return `(async (items, fontFamily, runId) => {
   if (!globalThis.mermaid || typeof globalThis.mermaid.render !== 'function') {
     throw new Error('Mermaid runtime unavailable');
   }
@@ -101,20 +102,22 @@ function buildRenderScript(sources: readonly string[]): string {
     securityLevel: 'strict',
     htmlLabels: false,
     suppressErrorRendering: true,
+    secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'suppressErrorRendering', 'maxEdges', 'htmlLabels'],
+    flowchart: { htmlLabels: false },
     theme: 'default',
     fontFamily
   });
   const out = [];
   for (let i = 0; i < items.length; i++) {
     try {
-      const res = await globalThis.mermaid.render('mermaid-exp-' + i, items[i]);
+      const res = await globalThis.mermaid.render('mermaid-exp-' + runId + '-' + i, items[i]);
       out.push(res && typeof res.svg === 'string' ? res.svg : null);
     } catch {
       out.push(null);
     }
   }
   return out;
-})(${JSON.stringify(sources)}, ${JSON.stringify(FONT_FAMILY)})`
+})(${JSON.stringify(sources)}, ${JSON.stringify(FONT_FAMILY)}, ${runId})`
 }
 
 async function runRenderWindow(uniqueSources: readonly string[], opts: RenderMermaidOptions): Promise<Map<string, string>> {
@@ -171,13 +174,16 @@ async function runRenderWindow(uniqueSources: readonly string[], opts: RenderMer
       if (!isSameFileUrl(url, tmpHtml)) e.preventDefault()
     })
 
+    const runId = ++renderRunCounter
     const renderWork = async (): Promise<unknown> => {
       await w!.loadFile(tmpHtml)
-      return await w!.webContents.executeJavaScript(buildRenderScript(uniqueSources), false)
+      return await w!.webContents.executeJavaScript(buildRenderScript(uniqueSources, runId), false)
     }
 
+    const work = renderWork()
+    work.catch(() => undefined)
     const rawResults = await Promise.race([
-      renderWork(),
+      work,
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => reject(new Error('Zeitüberschreitung beim Rendern von Mermaid-Diagrammen')), timeoutMs)
       })

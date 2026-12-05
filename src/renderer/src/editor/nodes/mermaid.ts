@@ -70,6 +70,8 @@ export function renderBundledMermaid(source: string, theme: MermaidTheme): Promi
       securityLevel: 'strict',
       htmlLabels: false,
       suppressErrorRendering: true,
+      secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'suppressErrorRendering', 'maxEdges', 'htmlLabels'],
+      flowchart: { htmlLabels: false },
       theme: theme === 'dark' ? 'dark' : 'default',
       fontFamily: FONT_FAMILY
     })
@@ -254,6 +256,13 @@ function createMermaidView(
     try {
       const rawSvg = await renderMermaid(source, theme)
       if (destroyed || seq !== renderSeq) return
+      if (editing) {
+        status = 'pending'
+        renderedSource = null
+        renderedTheme = null
+        syncVisibility()
+        return
+      }
       const cleanSvg = sanitizeMermaidSvg(rawSvg)
       if (!cleanSvg) {
         status = 'error'
@@ -266,6 +275,13 @@ function createMermaidView(
       renderedTheme = theme
     } catch {
       if (destroyed || seq !== renderSeq) return
+      if (editing) {
+        status = 'pending'
+        renderedSource = null
+        renderedTheme = null
+        syncVisibility()
+        return
+      }
       status = 'error'
       renderedSource = source
       renderedTheme = theme

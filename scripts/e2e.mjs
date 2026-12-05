@@ -1878,7 +1878,7 @@ await win.waitForFunction(() => {
   const svg = document.querySelector('.note-view.active .tiptap .mermaid-block.mermaid-ready .mermaid-preview svg')
   return !!svg && svg.getBoundingClientRect().width > 0
 })
-await sleep(700)
+await sleep(900)
 check(
   readFileSync(mermaidFile, 'utf8') === mermaidBeforeTheme && statSync(mermaidFile).mtimeMs === mermaidMtime,
   'Mermaid im Dunkelmodus: Diagramm neu gerendert ohne Datei zu ändern'
@@ -1887,6 +1887,11 @@ await openPalette(win, 'Design: System')
 await win.waitForSelector('.palette-row.focus')
 await win.keyboard.press('Enter')
 await win.waitForSelector('.overlay', { state: 'detached' })
+await win.waitForFunction(() => {
+  const dark = document.documentElement.dataset.theme === 'dark'
+  const svg = document.querySelector('.note-view.active .tiptap .mermaid-block.mermaid-ready .mermaid-preview svg')
+  return !dark && !!svg && svg.getBoundingClientRect().width > 0
+})
 
 // Export (HTML & PDF) mit vorab gerendertem SVG und Code-Fallback für Syntaxfehler
 const mermaidHtmlOut = join(testDir, 'Mermaid Test.html')

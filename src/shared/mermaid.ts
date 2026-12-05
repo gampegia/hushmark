@@ -14,6 +14,12 @@ const DANGEROUS_TAGS = new Set([
   'frameset',
   'template',
   'noscript',
+  'foreignobject',
+  'img',
+  'video',
+  'audio',
+  'source',
+  'track',
   'animate',
   'animatemotion',
   'animatetransform',
@@ -21,10 +27,12 @@ const DANGEROUS_TAGS = new Set([
 ])
 
 const URL_ATTRS = new Set(['href', 'xlink:href', 'src', 'action', 'formaction', 'poster', 'data'])
-const LOCAL_ONLY_URL_TAGS = new Set(['use', 'image', 'feimage'])
+const VALID_ATTR_NAME_RE = /^[a-zA-Z_:][a-zA-Z0-9_.:-]*$/
 
 export function isMermaidLanguage(language: unknown): boolean {
-  return typeof language === 'string' && language.toLowerCase() === 'mermaid'
+  if (typeof language !== 'string') return false
+  const tag = language.trim().match(/^\S+/)?.[0] ?? ''
+  return tag.toLowerCase() === 'mermaid'
 }
 
 function decodeHtmlEntities(input: string): string {
@@ -55,13 +63,19 @@ function decodeHtmlEntities(input: string): string {
 function isSafeAttrUrl(tagName: string, rawVal: string): boolean {
   const decoded = decodeHtmlEntities(rawVal).replace(/[\u0000-\u0020]+/g, '')
   if (!decoded || decoded.startsWith('#')) return true
-  if (/^(?:javascript|vbscript|data|file):/i.test(decoded)) return false
-  if (LOCAL_ONLY_URL_TAGS.has(tagName)) return false
-  if (decoded.startsWith('//')) return false
-  if (/^[a-z][a-z0-9+.-]*:/i.test(decoded)) {
-    return /^(?:https?|mailto):/i.test(decoded)
-  }
-  return false
+  if (tagName !== 'a') return false
+  if (/^(?:javascript|vbscript|data|file):/i.test(decoded) || decoded.startsWith('//')) return false
+  return /^(?:https?|mailto):/i.test(decoded)
+}
+
+function sanitizeAttrUrlRefs(val: string): string {
+  return val.replace(/url\s*\(([^)]*)\)/gi, (full, inner: string) => {
+    const cleaned = decodeHtmlEntities(inner)
+      .trim()
+      .replace(/^['"]|['"]$/g, '')
+      .replace(/[\u0000-\u0020]+/g, '')
+    return cleaned.startsWith('#') ? full : 'none'
+  })
 }
 
 function sanitizeCssText(css: string): string {
@@ -93,16 +107,6 @@ function escapeAttrValue(val: string): string {
     .replace(/"/g, '&quot;')
 }
 
-function sanitizeAttrUrlRefs(val: string): string {
-  return val.replace(/url\s*\(([^)]*)\)/gi, (full, inner: string) => {
-    const cleaned = decodeHtmlEntities(inner)
-      .trim()
-      .replace(/^['"]|['"]$/g, '')
-      .replace(/[\u0000-\u0020]+/g, '')
-    return cleaned.startsWith('#') ? full : 'none'
-  })
-}
-
 function sanitizeTagAttributes(tagName: string, rawAttrs: string): string {
   const parts: string[] = []
   let i = 0
@@ -112,7 +116,7 @@ function sanitizeTagAttributes(tagName: string, rawAttrs: string): string {
     while (i < n && /\s/.test(rawAttrs[i])) i++
     if (i >= n) break
     const nameStart = i
-    while (i < n && !/[\s=/>]/.test(rawAttrs[i])) i++
+    while (i < n && !/[\s=>]/.test(rawAttrs[i])) i++
     const attrName = rawAttrs.slice(nameStart, i)
     if (!attrName) {
       i++
@@ -140,6 +144,7 @@ function sanitizeTagAttributes(tagName: string, rawAttrs: string): string {
       }
     }
 
+    if (!VALID_ATTR_NAME_RE.test(attrName)) continue
     if (/^on[a-z0-9_-]*$/i.test(lowerName)) continue
     if (URL_ATTRS.has(lowerName) && !isSafeAttrUrl(tagName, value)) continue
     if (lowerName === 'style') {
@@ -156,17 +161,87 @@ function sanitizeTagAttributes(tagName: string, rawAttrs: string): string {
 
 function findTagEnd(s: string, start: number): number {
   let quote: '"' | "'" | null = null
+  let expectValueQuote = false
+  let inUnquotedValue = false
   for (let i = start + 1; i < s.length; i++) {
     const ch = s[i]
     if (quote) {
       if (ch === quote) quote = null
-    } else if (ch === '"' || ch === "'") {
-      quote = ch
-    } else if (ch === '>') {
-      return i
+      continue
     }
+    if (ch === '>') return i
+    if (expectValueQuote) {
+      if (/\s/.test(ch)) continue
+      expectValueQuote = false
+      if (ch === '"' || ch === "'") {
+        quote = ch
+        continue
+      }
+      inUnquotedValue = true
+      continue
+    }
+    if (inUnquotedValue) {
+      if (/\s/.test(ch)) inUnquotedValue = false
+      continue
+    }
+    if (ch === '=') expectValueQuote = true
   }
   return -1
+}
+
+function extractFirstRootSvg(raw: string): string | null {
+  const startMatch = /<svg(?=[\s/>])/i.exec(raw)
+  if (!startMatch) return null
+  const start = startMatch.index
+  let depth = 0
+  let i = start
+
+  while (i < raw.length) {
+    const lt = raw.indexOf('<', i)
+    if (lt < 0) break
+
+    if (raw.startsWith('<!--', lt)) {
+      const commentEnd = raw.indexOf('-->', lt + 4)
+      if (commentEnd < 0) return null
+      i = commentEnd + 3
+      continue
+    }
+
+    const gt = findTagEnd(raw, lt)
+    if (gt < 0) return null
+
+    const tagSlice = raw.slice(lt, gt + 1)
+    if (/^<\/svg\s*>$/i.test(tagSlice)) {
+      depth--
+      if (depth === 0) return raw.slice(start, gt + 1)
+      if (depth < 0) return null
+      i = gt + 1
+      continue
+    }
+
+    const selfClosing = tagSlice.slice(1, -1).trimEnd().endsWith('/')
+    if (/^<svg(?=[\s/>])/i.test(tagSlice)) {
+      if (!selfClosing) depth++
+      else if (depth === 0) return tagSlice
+      i = gt + 1
+      continue
+    }
+
+    if (!selfClosing) {
+      const rawTagMatch = /^<(script|style)(?=[\s/>])/i.exec(tagSlice)
+      if (rawTagMatch) {
+        const closeRe = new RegExp(`<\\/${rawTagMatch[1]}\\s*>`, 'i')
+        const closeMatch = closeRe.exec(raw.slice(gt + 1))
+        if (!closeMatch) return null
+        i = gt + 1 + closeMatch.index + closeMatch[0].length
+        continue
+      }
+    }
+
+    i = gt + 1
+  }
+
+  return null
 }
 
 function sanitizeTags(svg: string): string {
@@ -245,24 +320,18 @@ function sanitizeTags(svg: string): string {
 
 /**
  * Defense-in-depth sanitizer for rendered Mermaid SVGs.
- * Extracts the root `<svg>...</svg>`, drops scripts/active tags/event handlers/unsafe URIs,
- * and returns `null` if no valid `<svg>` root exists.
+ * Extracts the single first root `<svg>...</svg>`, drops scripts/foreignObject/media/active tags,
+ * event handlers, malformed attributes, and unsafe URIs, and returns `null` if no valid `<svg>` root exists.
  */
 export function sanitizeMermaidSvg(raw: string): string | null {
   if (typeof raw !== 'string') return null
-  const start = raw.search(/<svg\b/i)
-  if (start < 0) return null
-  const slice = raw.slice(start)
-  const endMatch = /<\/svg\s*>/gi
-  let lastEnd = -1
-  for (let m = endMatch.exec(slice); m; m = endMatch.exec(slice)) {
-    lastEnd = m.index + m[0].length
-  }
-  if (lastEnd < 0) return null
+  const rootSvg = extractFirstRootSvg(raw)
+  if (!rootSvg) return null
 
-  const rootSvg = slice.slice(0, lastEnd)
   const stripped = stripDangerousTagBlocks(rootSvg)
   const sanitized = sanitizeTags(stripped).trim()
-  if (!/^<svg\b/i.test(sanitized) || !/<\/svg>$/i.test(sanitized)) return null
+  if (!/^<svg(?=[\s/>])/i.test(sanitized) || (!/<\/svg>$/i.test(sanitized) && !/^<svg\b[^>]*\/>$/i.test(sanitized))) {
+    return null
+  }
   return sanitized
 }
