@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Hushmark Web Clipper",
+  "version": "0.1.0",
+  "description": "Webseiten, Links und optionale Claude-Zusammenfassungen direkt in Hushmark-Dump-Listen erfassen.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "nativeMessaging",
+    "contextMenus",
+    "storage"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "In Hushmark erfassen"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+H"
+      },
+      "description": "Hushmark Web Clipper öffnen"
+    }
+  }
+}

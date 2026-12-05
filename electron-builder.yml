@@ -9,11 +9,14 @@ files:
   - package.json
   - '!out/e2e/**'
   - '!out/mcp/**'
+  - '!out/clipper/**'
 extraResources:
   - from: resources/icon.png
     to: icon.png
   - from: out/mcp/hushmark-mcp.mjs
     to: mcp/hushmark-mcp.mjs
+  - from: out/clipper/hushmark-clipper-host.mjs
+    to: clipper/hushmark-clipper-host.mjs
   - from: node_modules/katex/dist/katex.min.css
     to: katex/katex.min.css
   - from: node_modules/katex/dist/fonts

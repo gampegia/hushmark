@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Hushmark Web Clipper</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body class="clipper-body">
+    <main id="clipper-root" class="clipper">
+      <div class="clipper-head">
+        <input
+          id="clip-title"
+          class="clip-title"
+          type="text"
+          autocomplete="off"
+          placeholder="Seitentitel …"
+          aria-label="Seitentitel"
+        />
+        <p id="clip-url" class="clip-url"></p>
+      </div>
+
+      <div class="clipper-note-row">
+        <input
+          id="clip-note"
+          class="clip-note"
+          type="text"
+          autocomplete="off"
+          spellcheck="true"
+          placeholder="Notiz hinzufügen …"
+          aria-label="Notiz"
+          aria-describedby="clip-error"
+        />
+      </div>
+
+      <div class="clipper-options">
+        <label class="clip-toggle" for="clip-summarize">
+          <input id="clip-summarize" type="checkbox" />
+          <span>Mit Claude zusammenfassen</span>
+        </label>
+        <span id="clip-queue" class="clip-queue" hidden></span>
+      </div>
+
+      <div class="clipper-foot">
+        <div id="clip-lists" class="clipper-lists" role="listbox" aria-label="Liste"></div>
+        <button id="clip-save" class="clip-save" type="button">Speichern</button>
+      </div>
+
+      <p id="clip-error" class="clip-error" role="alert"></p>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

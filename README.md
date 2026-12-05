@@ -66,6 +66,7 @@ Links are standard relative Markdown links (`[Todo](../Work/Todo.md)`). They are
 - Templates: arrow next to "New note" → pick or edit a template.
   Placeholders: `{{date}}` `{{time}}` `{{title}}` `{{cursor}}`.
 - Claude: a local MCP server and a Claude Code skill let Claude (Claude Code and Claude Desktop, subscription, no API key) search and read notes, append to dump lists and create notes. Setup: [docs/claude-integration.md](docs/claude-integration.md).
+- Web clipper: a Chrome/Edge Manifest V3 extension and local Native Messaging host clip web links, notes, and optional local Claude summaries into dump lists, with an offline retry queue. Setup: [docs/web-clipper.md](docs/web-clipper.md).
 - Version history (last 20 states, at least 5 min apart): `<notes folder>\.notes\history\<id>\`.
 
 ## Development
@@ -78,7 +79,7 @@ node node_modules/electron/install.js   # once: download the Electron binary
 npm run dev                             # run with live reload
 npm test                                # unit tests (file system, Markdown round-trip, config)
 npm run build && node scripts/e2e.mjs   # UI test against the real app
-                                        # (build also creates out/mcp/hushmark-mcp.mjs, the Claude MCP server)
+                                        # (build also creates out/mcp/hushmark-mcp.mjs and out/clipper/hushmark-clipper-host.mjs)
 npm run dist                            # build the installer into dist\
 ```
 
@@ -96,6 +97,8 @@ npm run dist                            # build the installer into dist\
 | `src/main/dictation.ts` | Local speech-to-text runner (`whisper-cli` / `whisper`) for Quick Capture |
 | `src/renderer/src/capture/` | Capture window UI, WAV encoder, and microphone recorder |
 | `src/mcp/` | Local MCP server for Claude (stdio, six tools), bundled to `out/mcp/hushmark-mcp.mjs` |
+| `src/clipper/` | Chrome Native Messaging host (4-byte stdio framing, link formatting, optional `claude -p` summary), bundled to `out/clipper/hushmark-clipper-host.mjs` |
+| `integrations/chrome-clipper/` | Manifest V3 Chrome/Edge extension, offline retry queue, and Windows HKCU installer |
 | `integrations/claude/` | Claude Code skill with the vault conventions |
 | `src/main/index.ts` | Window, tray, shortcuts, shutdown handling, IPC |
 | `src/shared/links.ts`, `src/shared/link-rewrite.ts` | Link resolving and rewriting, no Electron, fully tested |

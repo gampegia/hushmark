@@ -229,6 +229,14 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - Writes use the same atomic write and history snapshot as the app. An append changes only the entry line and `updated:`.
 - Caveat: if the target note is open in a tab with unsaved edits, the user's version wins and Claude's version stays in history (toast in the app). A clean tab reloads.
 
+### Web clipper
+- A Chrome/Edge Manifest V3 extension (`integrations/chrome-clipper`) connects to a local stdio Native Messaging host (`out/clipper/hushmark-clipper-host.mjs`, shipped as `resources/clipper/hushmark-clipper-host.mjs`) registered per user under `HKCU` via `integrations/chrome-clipper/install-windows.ps1` (`ch.glm.hushmark.clipper`).
+- Framing: 4-byte `UInt32LE` length-prefixed UTF-8 JSON over stdio (max 4 MB incoming, max 1 MB outgoing, zero `console.log` to stdout). Supports `ping`, `list_lists`, and `clip`.
+- URLs and formatting: accepts only `http:` and `https:` schemes, escapes `[` / `]` in titles and `(` / `)` / spaces in URLs, and formats dump entries as `[Title](url)` or `[Title](url) · note`.
+- Popup (`popup.html`, `popup.css`, `popup.js`): styled with light and dark CSS tokens, matches Quick Capture chooser keys (`Tab`/`Shift+Tab`/`ArrowUp`/`ArrowDown` to switch dump lists, `Enter` to hand off to `background.js`, `Esc` to close), and includes an optional Claude summary toggle.
+- Service worker (`background.js`): persists submitted clips and context-menu captures ("Seite in Hushmark merken", "Link in Hushmark merken", "Auswahl in Hushmark merken") in a `chrome.storage.local` offline retry queue before sending to the native host, retrying on startup and popup open.
+- Optional Claude summary (`src/clipper/summarize.ts`): invokes local `claude -p` over `stdin` (`cwd: os.tmpdir()`, `windowsHide: true`, 45 s timeout, zero API keys), creates a Markdown summary note in the target dump list's folder, and links it from the dump list via `noteHref`. If summarization fails, the plain link entry is saved with a warning so no clip is lost. Setup: `docs/web-clipper.md`.
+
 ### Search
 - `Ctrl+P`: open note by title or folder path. With an empty query it shows recent notes and favorites
 - `Ctrl+Shift+F`: full-text search across note titles, folder paths, and bodies
