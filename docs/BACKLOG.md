@@ -43,6 +43,10 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 | L6 | Web clipper (Chrome/Edge MV3 extension, Native Messaging host, `Clips/` Claude summary, offline retry queue) | [#38](https://github.com/gampegia/hushmark/pull/38) |
 | L7 | Logitech MX Master 4 (Logi Options+ guide, named-pipe `--action` bridge, C# .NET 10 Logi Actions SDK scaffold) | [#39](https://github.com/gampegia/hushmark/pull/39) |
 | DT | Local AI dump tidy-up (fence-safe `## Erledigt` preservation, local `claude -p`, SHA-256 `baseHash` + snapshot, 640px diff modal) | [#40](https://github.com/gampegia/hushmark/pull/40) |
+| RD | README showcase redesign (adaptive Light/Dark hero, 2 animated workflow GIFs, setup guides for all integrations) | [#42](https://github.com/gampegia/hushmark/pull/42) |
+| FX | Startup FOUC fix (direct HTML `<link rel="stylesheet">` and `MutationObserver` pre-paint theme sync) | [#43](https://github.com/gampegia/hushmark/pull/43) |
+| ST | Sidebar settings button (`#settings-btn`, `Ctrl+,`) and 720px Settings modal (Allgemein, searchable Tastenkürzel, Diktat & KI, Integrationen) | [#44](https://github.com/gampegia/hushmark/pull/44) |
+| BK | Opt-in Backup & Safe Restore (Folder/SMB/Google Drive, HTTPS Synology WebDAV, AES-256-GCM `.hmbackup`, SHA-256 verify, 640px modal + Settings link) | [#45](https://github.com/gampegia/hushmark/pull/45) |
 
 ## Later (agreed ideas)
 
