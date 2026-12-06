@@ -42,6 +42,7 @@ export interface SettingsModalOptions {
   onSetFocusTypewriter(enabled: boolean): void
   onSetAutostart(enabled: boolean): Promise<void>
   onSaveDictation(config: DictationConfig): Promise<DictationConfig>
+  onOpenBackup?: () => void
 }
 
 export interface SettingsModalHandle {
@@ -368,6 +369,22 @@ export function openSettingsModal(opts: SettingsModalOptions): SettingsModalHand
   )
 
   generalPanel.append(vaultSection, themeSection, focusSection, systemSection)
+
+  if (opts.onOpenBackup) {
+    const backupSection = el('div', 'settings-section')
+    backupSection.append(el('h4', 'settings-heading', 'Backup'))
+    const backupRow = el('div', 'settings-toggle-row')
+    const backupLabel = el('span', 'settings-toggle-label', 'Optionale Sicherung (Ordner, NAS, WebDAV)')
+    const backupBtn = el('button', 'btn settings-open-backup', 'Backup einrichten …')
+    backupBtn.type = 'button'
+    backupBtn.onclick = () => {
+      close()
+      opts.onOpenBackup?.()
+    }
+    backupRow.append(backupLabel, backupBtn)
+    backupSection.append(backupRow)
+    generalPanel.append(backupSection)
+  }
 
   // ---------- 2. Tastenkürzel ----------
   const shortcutsPanel = panels.get('shortcuts')!

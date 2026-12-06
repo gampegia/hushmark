@@ -22,7 +22,10 @@ function fakeCtx(over: Partial<Ctx> = {}): Ctx {
     toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), toggleFocusTypewriter: vi.fn(), setTheme: vi.fn(), openSettings: vi.fn(),
     backlinks: vi.fn(async () => []), openBacklink: vi.fn(), exportNote: vi.fn(),
     folders: vi.fn(() => [{ path: 'Work', name: 'Work' }, { path: 'Work/Sub', name: 'Sub' }]),
-    exportFolder: vi.fn()
+    exportFolder: vi.fn(),
+    openBackupSetup: vi.fn(),
+    runBackupNow: vi.fn(),
+    openBackupRestore: vi.fn()
   }
   return {
     tab: null, activeNote: null, tabCount: 0, canBack: false, canForward: false,
@@ -42,7 +45,7 @@ describe('command registry', () => {
     const g = COMMANDS.map((c) => GROUP_ORDER.indexOf(c.group))
     expect(g).toEqual([...g].sort((a, b) => a - b))
     expect(g).not.toContain(-1)
-    expect(COMMANDS).toHaveLength(65)
+    expect(COMMANDS).toHaveLength(68)
   })
 
   it('titles and shortcuts as in the spec', () => {

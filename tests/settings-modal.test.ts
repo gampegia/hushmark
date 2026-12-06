@@ -27,6 +27,7 @@ function makeOpts(over: Partial<Parameters<typeof openSettingsModal>[0]> = {}) {
     onSetFocusTypewriter: vi.fn(),
     onSetAutostart: vi.fn(async () => {}),
     onSaveDictation: vi.fn(async (cfg) => cfg),
+    onOpenBackup: vi.fn(),
     ...over
   }
 }
@@ -222,6 +223,17 @@ describe('openSettingsModal', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     expect(document.querySelector('.overlay')).toBeNull()
     expect(document.activeElement).toBe(trigger)
+  })
+
+  it('closes settings and calls onOpenBackup when Backup einrichten is clicked', () => {
+    const opts = makeOpts()
+    openSettingsModal(opts)
+    const btn = document.querySelector<HTMLButtonElement>('.settings-open-backup')!
+    expect(btn).not.toBeNull()
+    expect(btn.textContent).toBe('Backup einrichten …')
+    btn.click()
+    expect(document.querySelector('.overlay')).toBeNull()
+    expect(opts.onOpenBackup).toHaveBeenCalledTimes(1)
   })
 
   it('constrains settings-modal max-width to 720px in styles.css', () => {

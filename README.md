@@ -252,6 +252,24 @@ Clean and group open dump list entries with a live diff preview before saving.
 
 </details>
 
+### 6. Opt-in Backup (Synology NAS, Google Drive & local folders)
+
+Back up your notes as verified `.zip` snapshots (or optional AES-256-GCM encrypted `.hmbackup` files) with zero cloud lock-in. Disabled by default until you turn it on.
+
+<details>
+<summary><strong>Step-by-step setup (Google Drive, Synology SMB &amp; Synology WebDAV)</strong></summary>
+
+1. Open the Backup dialog via `Ctrl+Shift+P` -> `Backup einrichten …` or the sidebar folder menu at the bottom left.
+2. Turn on **Automatische Sicherung** and choose a target:
+   - **Google Drive for Desktop / OneDrive / Synology Drive / local folder:** pick a folder or click one of the detected sync-root chips (such as `Google Drive` or `Synology Drive`).
+   - **Synology NAS over SMB (LAN):** enter a UNC path such as `\\NAS\Backups\Hushmark` (or select a mapped drive).
+   - **Synology NAS over WebDAV (HTTPS):** switch to **Synology WebDAV (HTTPS)**, enter your HTTPS endpoint (for example `https://nas.example.com:5006/Hushmark`), username, and password (stored encrypted via Windows DPAPI).
+3. Choose a schedule (**Manuell**, **Beim Beenden**, or **Täglich**), retention count (default 14), optional encryption passphrase, and whether to include `.notes/history`.
+4. Click **Verbindung testen** and then **Jetzt sichern**.
+5. To restore safely, open **Wiederherstellen …** (or `Ctrl+Shift+P` -> `Backup wiederherstellen …`), pick a snapshot, and choose a **new or empty folder**. Every file's SHA-256 hash is verified before extraction; your active notes folder is never overwritten.
+
+</details>
+
 ---
 
 ## Install
@@ -327,6 +345,7 @@ See [SPEC.md](SPEC.md) for the full specification and roadmap.
 | `src/main/vault.ts` | All file operations (no Electron, fully tested) |
 | `src/main/atomic.ts` | Safe writes (temp -> fsync -> rename) |
 | `src/main/config.ts` | App settings in `%APPDATA%\Hushmark\config.json` |
+| `src/main/backup/` | Pure Electron-free backup core: UTF-8 ZIP, AES-256-GCM `.hmbackup`, snapshots, Folder/SMB & WebDAV targets, sync-root detector, scheduler |
 | `src/shared/dump.ts` | Dump list markers, entry text, Erledigt splitting, and append/join helpers, no Electron, fully tested |
 | `src/main/dump-lists.ts` | Finds dump lists in the notes folder |
 | `src/main/dump-tidy.ts` | Local `claude` CLI runner for tidying open dump list entries |
