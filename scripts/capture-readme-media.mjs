@@ -281,6 +281,11 @@ async function openPalette(page, query = '') {
 }
 
 async function setTheme(win, mode) {
+  const already = await win.evaluate((expected) => {
+    const attr = document.documentElement.getAttribute('data-theme')
+    return expected === 'dark' ? attr === 'dark' : attr !== 'dark'
+  }, mode)
+  if (already) return
   const label = mode === 'dark' ? 'Design: Dunkel' : 'Design: Hell'
   await openPalette(win, label)
   await win.waitForSelector(`.palette-row.focus .palette-title:text-is("${label}")`)
@@ -297,7 +302,7 @@ async function setTheme(win, mode) {
 }
 
 async function waitForMermaid(win) {
-  await win.waitForSelector('.note-view.active .mermaid-svg svg', { timeout: 10000 })
+  await win.waitForSelector('.note-view.active .mermaid-block.mermaid-ready .mermaid-preview svg', { timeout: 10000 })
   await sleep(350)
 }
 
@@ -341,6 +346,20 @@ try {
   await win.setViewportSize({ width: 1280, height: 800 }).catch(() => {})
   await win.waitForSelector('#tree')
   await sleep(600)
+
+  // Clean showcase polish: anonymize temp vault path in footer & disable OS spellcheck squiggles
+  await win.evaluate(() => {
+    const vaultBtn = document.querySelector('#vault-btn')
+    if (vaultBtn) {
+      const span = vaultBtn.querySelector('span:last-child')
+      if (span) span.textContent = 'Documents\\Hushmark'
+      else vaultBtn.textContent = 'Documents\\Hushmark'
+    }
+    document.body.spellcheck = false
+    for (const el of document.querySelectorAll('[contenteditable], input, textarea')) {
+      el.setAttribute('spellcheck', 'false')
+    }
+  })
 
   // Explicit Light Mode
   await setTheme(win, 'light')
