@@ -5,17 +5,30 @@ import type { ResolvedTheme } from '../shared/theme'
 
 // Apply resolved theme before first paint and keep it synced on live nativeTheme updates.
 let currentResolved: ResolvedTheme = 'light'
+let observer: MutationObserver | null = null
 let domListenerAdded = false
+const syncHtmlTheme = (): boolean => {
+  if (!document.documentElement) return false
+  document.documentElement.dataset.theme = currentResolved
+  observer?.disconnect()
+  observer = null
+  return true
+}
 const applyTheme = (resolved: ResolvedTheme): void => {
   currentResolved = resolved
-  if (document.documentElement) {
-    document.documentElement.dataset.theme = resolved
-  } else if (!domListenerAdded) {
+  if (syncHtmlTheme()) return
+  if (!observer && typeof MutationObserver === 'function' && typeof document !== 'undefined') {
+    observer = new MutationObserver(() => {
+      syncHtmlTheme()
+    })
+    observer.observe(document, { childList: true })
+  }
+  if (!domListenerAdded) {
     domListenerAdded = true
     window.addEventListener(
       'DOMContentLoaded',
       () => {
-        document.documentElement.dataset.theme = currentResolved
+        syncHtmlTheme()
       },
       { once: true }
     )
