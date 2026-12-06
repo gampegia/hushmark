@@ -2,8 +2,16 @@ type: plugin4
 name: Hushmark
 displayName: Hushmark
 description: Quick capture, daily note, focus mode, and inbox triage actions for Hushmark.
-version: 0.1.0
-author: glm8707
-
 pluginFileName: HushmarkPlugin.dll
-pluginFolderWin: .
+version: 0.1
+author: glm87
+
+pluginFolderWin: bin
+
+supportedDevices:
+    - LoupedeckCtFamily
+
+minimumLoupedeckVersion: 6.4
+
+license: MIT
+licenseUrl: https://opensource.org/licenses/MIT

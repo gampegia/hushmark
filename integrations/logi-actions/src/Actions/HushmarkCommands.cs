@@ -7,7 +7,7 @@ public sealed class HushmarkCommands : PluginDynamicCommand
     private const string ActionGroup = "Hushmark";
 
     public HushmarkCommands()
-        : base(DeviceType.All)
+        : base()
     {
         this.AddParameter("capture", "Quick Capture", ActionGroup);
         this.AddParameter("capture:Allgemein", "Quick Capture: Allgemein", ActionGroup);

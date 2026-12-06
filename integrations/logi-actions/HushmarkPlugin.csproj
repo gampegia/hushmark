@@ -5,21 +5,28 @@
     <RootNamespace>Loupedeck.HushmarkPlugin</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <EnableDynamicLoading>true</EnableDynamicLoading>
-    <LogiPluginApiPath Condition="'$(LogiPluginApiPath)' == ''">C:\Program Files\Logi\LogiPluginService\PluginApi.dll</LogiPluginApiPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+
+    <BaseOutputPath>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)bin\'))</BaseOutputPath>
+    <OutputPath>$(BaseOutputPath)$(Configuration)\bin\</OutputPath>
   </PropertyGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(LogiPluginApiPath)' == ''">
+    <PackageReference Include="LogiPluginApi" Version="6.*" ExcludeAssets="runtime;native" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(LogiPluginApiPath)' != ''">
     <Reference Include="PluginApi">
       <HintPath>$(LogiPluginApiPath)</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>
 
-  <ItemGroup>
-    <None Include="src\package\metadata\LoupedeckPackage.yaml">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <Link>metadata\LoupedeckPackage.yaml</Link>
-    </None>
-  </ItemGroup>
+  <Target Name="CopyPackage" AfterTargets="PostBuildEvent">
+    <ItemGroup>
+      <PackageFiles Include="src\package\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PackageFiles)" DestinationFolder="$(OutputPath)..\%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>
