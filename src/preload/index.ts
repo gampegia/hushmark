@@ -1,6 +1,6 @@
 // Brücke zwischen Oberfläche und Main-Prozess. Die Oberfläche hat KEINEN direkten Dateizugriff.
 import { contextBridge, ipcRenderer } from 'electron'
-import type { NotesApi, TabAppendResult } from '../shared/api'
+import type { AppActionEvent, NotesApi, TabAppendResult } from '../shared/api'
 import type { ResolvedTheme } from '../shared/theme'
 
 // Apply resolved theme before first paint and keep it synced on live nativeTheme updates.
@@ -68,6 +68,7 @@ const api: NotesApi = {
   onExternalChange: (cb) => void ipcRenderer.on('external-change', (_e, p: string) => cb(p)),
   onFlushRequest: (cb) => void ipcRenderer.on('flush', () => cb()),
   onOpenNote: (cb) => void ipcRenderer.on('open-note', (_e, n) => cb(n)),
+  onAppAction: (cb) => void ipcRenderer.on('app-action', (_e, action: AppActionEvent) => cb(action)),
   onDumpAppend: (cb) =>
     void ipcRenderer.on('dump-append', (_e, id: number, path: string, text: string) => {
       // A throwing callback may already have put the entry into a tab: never answer not-open then

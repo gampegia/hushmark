@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>HushmarkPlugin</AssemblyName>
+    <RootNamespace>Loupedeck.HushmarkPlugin</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <LogiPluginApiPath Condition="'$(LogiPluginApiPath)' == ''">C:\Program Files\Logi\LogiPluginService\PluginApi.dll</LogiPluginApiPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="PluginApi">
+      <HintPath>$(LogiPluginApiPath)</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="src\package\metadata\LoupedeckPackage.yaml">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>metadata\LoupedeckPackage.yaml</Link>
+    </None>
+  </ItemGroup>
+</Project>

@@ -14,13 +14,20 @@ import {
   shell,
   Tray
 } from 'electron'
-import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { connect, createServer } from 'node:net'
 import { basename, dirname, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { INBOX_DIR, type ExportResult, type FolderExportResult, type NoteRef, type SaveRequest, type UiState } from '../shared/api'
+import {
+  INBOX_DIR,
+  type AppActionEvent,
+  type ExportResult,
+  type FolderExportResult,
+  type NoteRef,
+  type SaveRequest,
+  type UiState
+} from '../shared/api'
 import { normalizeTheme, windowBackground, type ResolvedTheme } from '../shared/theme'
+import { dispatchAction } from './action-dispatcher'
 import { atomicWrite } from './atomic'
 import { BacklinkIndex } from './backlink-index'
 import { CaptureService } from './capture-service'
@@ -34,6 +41,14 @@ import { collectMermaidBlocks, collectMermaidBlocksFromNotes, renderMermaidSvgs 
 import { exportHtmlToPdf } from './export-pdf'
 import { sanitizeName } from './filenames'
 import { SemanticIndex } from './semantic-index'
+import {
+  acquireSingleInstance,
+  isCaptureAction,
+  parseActionArg,
+  pipeNameForUserData,
+  type PipeAck,
+  type SingleInstanceHandle
+} from './single-instance'
 import { TabAppendBridge } from './tab-append'
 import { Vault } from './vault'
 import { watchVault } from './watcher'
@@ -57,12 +72,15 @@ let dumpIndex: DumpIndex
 let backlinkIndex: BacklinkIndex
 let semanticIndex: SemanticIndex | undefined
 let capture: CaptureWindow | null = null
+let singleInstance: SingleInstanceHandle | null = null
 let stopWatch: (() => void) | null = null
 let quitting = false
 let flushedForQuit = false
 let flushWaiter: (() => void) | null = null
 let exporting = false
 let lastExportDir: string | null = null
+let pendingShowOnReady = false
+const pendingAppActions: AppActionEvent[] = []
 
 type SaveDialogHook = (
   opts: Electron.SaveDialogOptions
@@ -138,7 +156,7 @@ function syncTheme(): void {
   capture?.setTheme(resolved)
 }
 
-function createWindow(): void {
+function createWindow(hideOnStart = process.argv.includes('--hidden')): void {
   const b = config.data.bounds
   win = new BrowserWindow({
     x: b.x,
@@ -168,8 +186,21 @@ function createWindow(): void {
   }
 
   if (b.maximized && !TEST_MODE) win.maximize()
-  // Autostart (--hidden): nur im Tray starten, Fenster erst bei Klick/Kürzel zeigen
-  if (!process.argv.includes('--hidden')) win.once('ready-to-show', () => (TEST_MODE ? showWindow() : win?.show()))
+  pendingShowOnReady = false
+  // Autostart (--hidden) or capture action: start hidden in tray, show only on explicit show/non-capture action.
+  if (!hideOnStart) {
+    pendingShowOnReady = true
+    win.once('ready-to-show', () => {
+      pendingShowOnReady = false
+      if (TEST_MODE) showWindow()
+      else win?.show()
+    })
+  }
+  win.webContents.on('did-finish-load', () => {
+    while (pendingAppActions.length > 0 && win && !win.isDestroyed() && !win.webContents.isLoading()) {
+      win.webContents.send('app-action', pendingAppActions.shift()!)
+    }
+  })
 
   // Links nie im App-Fenster öffnen, sondern im Standard-Browser
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -602,29 +633,48 @@ if (process.env.HUSHMARK_TEST_DIR) {
   app.setPath('userData', join(process.env.HUSHMARK_TEST_DIR, 'userdata'))
 }
 
-/**
- * Nur eine Instanz: über eine Named Pipe statt Electrons eingebauter Sperre.
- * Grund: Nach einem harten Absturz bleiben unter Windows teils Electron-Kindprozesse liegen,
- * die Electrons Sperre festhalten – die App liesse sich dann nicht mehr starten.
- * Die Pipe gehört nur dem Hauptprozess und verschwindet garantiert mit ihm.
- */
-function acquireSingleInstance(): Promise<boolean> {
-  const id = createHash('sha1').update(app.getPath('userData').toLowerCase()).digest('hex').slice(0, 16)
-  const pipe = `\\\\.\\pipe\\hushmark-${id}`
-  return new Promise((resolve) => {
-    const client = connect(pipe)
-    client.once('connect', () => {
-      client.end('show') // laufende Instanz nach vorne holen
-      resolve(false)
-    })
-    client.once('error', () => {
-      const server = createServer((sock) => {
-        sock.on('data', () => showWindow())
-        sock.on('error', () => {})
-      })
-      server.once('error', () => resolve(false))
-      server.listen(pipe, () => resolve(true))
-    })
+function sendAppAction(event: AppActionEvent): void {
+  if (!win || win.isDestroyed()) throw new Error('Main window is not available')
+  if (win.webContents.isLoading()) {
+    pendingAppActions.push(event)
+    return
+  }
+  win.webContents.send('app-action', event)
+}
+
+function runAppAction(spec: string): PipeAck {
+  return dispatchAction(spec, {
+    openCapture: (listQuery) => {
+      if (!capture) throw new Error('Quick capture is not available')
+      capture.open(listQuery)
+    },
+    showMainWindow: () => {
+      if (!win || win.isDestroyed()) throw new Error('Main window is not available')
+      if (win.webContents.isLoading() && !win.isVisible()) {
+        if (!pendingShowOnReady) {
+          pendingShowOnReady = true
+          win.once('ready-to-show', () => {
+            pendingShowOnReady = false
+            showWindow()
+          })
+        }
+        return
+      }
+      showWindow()
+    },
+    sendToRenderer: sendAppAction,
+    findOrCreateToday: () => vault.findOrCreateToday(),
+    findOrCreateInbox: () => {
+      const existing = dumpIndex.global()?.path
+      if (existing) return { path: existing, created: false }
+      const path = vault.createGlobalDumpList()
+      dumpIndex.update([path])
+      return { path, created: true }
+    },
+    onNoteCreated: (path) => {
+      backlinkIndex.update([path])
+      semanticIndex?.update([path])
+    }
   })
 }
 
@@ -632,8 +682,20 @@ function acquireSingleInstance(): Promise<boolean> {
   app.setAppUserModelId('ch.glm.hushmark')
 
   app.whenReady().then(async () => {
-    if (!(await acquireSingleInstance())) {
-      app.exit(0)
+    const startupAction = parseActionArg(process.argv)
+    singleInstance = await acquireSingleInstance({
+      pipe: pipeNameForUserData(app.getPath('userData')),
+      action: startupAction,
+      onShow: showWindow,
+      onAction: runAppAction
+    })
+    if (!singleInstance.acquired) {
+      if (singleInstance.ack && !singleInstance.ack.ok) {
+        console.error(singleInstance.ack.error)
+        app.exit(1)
+      } else {
+        app.exit(0)
+      }
       return
     }
     const testDir = process.env.HUSHMARK_TEST_DIR
@@ -653,8 +715,12 @@ function acquireSingleInstance(): Promise<boolean> {
     registerProtocol()
     createTray()
     initAutostart()
-    createWindow()
+    createWindow(process.argv.includes('--hidden') || isCaptureAction(startupAction))
     createCapture()
+    if (startupAction) {
+      const res = runAppAction(startupAction)
+      if (!res.ok) console.error(res.error)
+    }
     if (!globalShortcut.register(CAPTURE_SHORTCUT, () => capture?.open())) {
       console.warn(`Kürzel ${CAPTURE_SHORTCUT} ist bereits belegt`)
     }
@@ -684,6 +750,7 @@ function acquireSingleInstance(): Promise<boolean> {
     if (!config) return
     globalShortcut.unregisterAll()
     capture?.destroy()
+    void singleInstance?.close()
     stopWatch?.()
     semanticIndex?.flushSync()
   })

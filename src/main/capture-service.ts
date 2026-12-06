@@ -1,7 +1,7 @@
 // Quick capture without Electron: draft and recently used lists in the app config, the append
 // itself (open tab first, else the file). Never shows or focuses the main window.
-import type { CaptureState, SubmitResult, TabAppendResult } from '../shared/api'
-import { GLOBAL_KEY, entryText } from '../shared/dump'
+import type { CaptureState, DumpListOption, SubmitResult, TabAppendResult } from '../shared/api'
+import { GLOBAL_KEY, GLOBAL_LABEL, entryText } from '../shared/dump'
 import type { Config } from './config'
 import { buildChooser, type DumpIndex } from './dump-lists'
 import type { Vault } from './vault'
@@ -25,6 +25,24 @@ const TAB_SAVE_FAILED = 'Steht in der offenen Liste, Speichern wird wiederholt. 
 // Same rule as the DumpIndex keys: Windows paths are case-insensitive.
 const sameKey = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
 
+function matchListIndex(lists: readonly DumpListOption[], query: string): number {
+  const q = query.trim().toLowerCase()
+  if (!q) return -1
+  if (q === GLOBAL_LABEL.toLowerCase()) {
+    const idx = lists.findIndex((l) => l.key === GLOBAL_KEY)
+    if (idx >= 0) return idx
+  }
+  const exactKey = lists.findIndex((l) => l.key.toLowerCase() === q)
+  if (exactKey >= 0) return exactKey
+  const exactLabel = lists.findIndex((l) => l.label.toLowerCase() === q)
+  if (exactLabel >= 0) return exactLabel
+  const prefixLabel = lists.findIndex((l) => l.label.toLowerCase().startsWith(q))
+  if (prefixLabel >= 0) return prefixLabel
+  const subLabel = lists.findIndex((l) => l.label.toLowerCase().includes(q))
+  if (subLabel >= 0) return subLabel
+  return lists.findIndex((l) => l.key.toLowerCase().includes(q))
+}
+
 export class CaptureService {
   constructor(private deps: CaptureDeps) {}
 
@@ -32,12 +50,18 @@ export class CaptureService {
     return this.deps.config.data.capture
   }
 
-  state(): CaptureState {
+  state(listQuery?: string): CaptureState {
     const lists = buildChooser(this.deps.index().lists(), this.capture.recent)
     const draft = this.capture.draft
-    const i = draft ? lists.findIndex((l) => sameKey(l.key, draft.list)) : -1
-    const state: CaptureState = { lists, selected: Math.max(i, 0), text: draft?.text ?? '' }
-    if (draft && i < 0) state.notice = LIST_GONE_NOTICE
+    const matched = listQuery !== undefined ? matchListIndex(lists, listQuery) : -1
+    const draftIndex = draft ? lists.findIndex((l) => sameKey(l.key, draft.list)) : -1
+    const selected = matched >= 0 ? matched : Math.max(draftIndex, 0)
+    const state: CaptureState = { lists, selected, text: draft?.text ?? '' }
+    if (listQuery !== undefined && listQuery.trim() !== '' && matched < 0) {
+      state.notice = `Liste „${listQuery.trim()}“ nicht gefunden, ${lists[selected]?.label ?? GLOBAL_LABEL} gewählt.`
+    } else if (draft && draftIndex < 0 && matched < 0) {
+      state.notice = LIST_GONE_NOTICE
+    }
     return state
   }
 

@@ -1,7 +1,7 @@
 // Einstiegspunkt der Oberfläche: verbindet Explorer, Tabs, Ribbon, Links, Suche und Speicher-Ereignisse.
 import './styles.css'
 import 'katex/dist/katex.min.css'
-import type { ExportFormat } from '../../shared/api'
+import type { AppActionEvent, ExportFormat } from '../../shared/api'
 import { DEFAULT_THEME, normalizeTheme, type ThemeMode } from '../../shared/theme'
 import { COMMANDS, type CommandContext, type EditorHost } from './commands'
 import { flushEditorDOM } from './editor/note-editor'
@@ -173,12 +173,47 @@ ribbon.onBack = () => void tabs.back()
 ribbon.onForward = () => void tabs.forward()
 ribbon.onFocusMode = () => focus.toggleMode()
 
+let appStarted = false
+const pendingAppActions: AppActionEvent[] = []
+
+async function handleAppAction(action: AppActionEvent): Promise<void> {
+  if (action.type === 'focus-mode') {
+    focus.toggleMode()
+    return
+  }
+  if (action.type === 'open-note') {
+    await explorer.refresh()
+    await tabs.open(action.path, { cursor: action.hasCursor, focusTitle: action.focusTitle })
+    return
+  }
+  if (action.type === 'where-was-i') {
+    if (tabs.active) {
+      if (!tabs.active.editor.isDestroyed) tabs.active.editor.view.focus()
+      return
+    }
+    const available = treePaths()
+    const hit = memory.recent.find((r) => !memory.isMissing(r.id) && available.has(r.path))
+    if (hit) {
+      await tabs.open(hit.path)
+      return
+    }
+    search('title')
+  }
+}
+
 api.onTreeChanged(refreshTreeSoon)
 api.onExternalChange((p) => void tabs.reloadIfOpen(p))
 api.onDumpAppend((p, t) => tabs.appendToOpen(p, t))
 api.onOpenNote(async (n) => {
   await explorer.refresh()
   await tabs.openCreated(n)
+})
+api.onAppAction((action) => {
+  if (!appStarted) {
+    pendingAppActions.push(action)
+    return
+  }
+  void handleAppAction(action)
 })
 // Main-Prozess bittet ums Speichern (Fenster zu, Beenden, Herunterfahren, Standby)
 api.onFlushRequest(() => {
@@ -481,6 +516,10 @@ async function start(): Promise<void> {
   }
   const active = (state.active && tabs.find(state.active)) || tabs.tabs[tabs.tabs.length - 1] || null
   tabs.activate(active)
+  appStarted = true
+  while (pendingAppActions.length > 0) {
+    await handleAppAction(pendingAppActions.shift()!)
+  }
 }
 
 void start()

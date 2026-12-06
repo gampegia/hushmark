@@ -3,3 +3,5 @@ out/
 dist/
 *.log
 .superpowers/
+integrations/logi-actions/bin/
+integrations/logi-actions/obj/
