@@ -8,7 +8,6 @@ public class HushmarkPlugin : Plugin
 
     public HushmarkPlugin()
     {
-        this.SupportedDevices = DeviceType.All;
     }
 
     public override void Load()

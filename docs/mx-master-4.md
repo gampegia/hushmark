@@ -72,11 +72,15 @@ On cold start, `--action capture` and `--action capture:<list>` suppress the mai
 
 ### C# .NET 10 Logi Actions SDK plugin scaffold
 
-The plugin project lives in [integrations/logi-actions/](../integrations/logi-actions/README.md). It builds against `.NET 10` and `PluginApi.dll` from Logi Plugin Service (`C:\Program Files\Logi\LogiPluginService\PluginApi.dll`):
+The plugin project lives in [integrations/logi-actions/](../integrations/logi-actions/README.md). It builds against `.NET 10` and `LogiPluginApi` (`6.*`) from NuGet (or `-p:LogiPluginApiPath=...` for offline builds):
 
 ```powershell
 dotnet build integrations\logi-actions\HushmarkPlugin.csproj -c Release
+logiplugintool pack integrations\logi-actions\bin\Release\ $env:TEMP\Hushmark.lplug4
+logiplugintool verify $env:TEMP\Hushmark.lplug4
 ```
+
+Install the verified `.lplug4` package with `logiplugintool install $env:TEMP\Hushmark.lplug4`, or point `%LOCALAPPDATA%\Logi\LogiPluginService\Plugins\HushmarkPlugin.link` at `integrations\logi-actions\bin\Release\` for local development.
 
 `HushmarkBridge.cs` writes directly to Hushmark's named pipe and falls back to starting `Hushmark.exe --action <spec>` if Hushmark is not yet running.
 
