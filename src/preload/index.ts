@@ -80,6 +80,8 @@ const api: NotesApi = {
   loadState: invoke('loadState') as NotesApi['loadState'],
   saveState: invoke('saveState') as NotesApi['saveState'],
   setTheme: invoke('setTheme') as NotesApi['setTheme'],
+  getSettings: invoke('getSettings') as NotesApi['getSettings'],
+  setDictationConfig: invoke('setDictationConfig') as NotesApi['setDictationConfig'],
   flushDone: () => ipcRenderer.send('flushDone'),
   onTreeChanged: (cb) => void ipcRenderer.on('tree-changed', () => cb()),
   onExternalChange: (cb) => void ipcRenderer.on('external-change', (_e, p: string) => cb(p)),

@@ -263,7 +263,7 @@ Clean and group open dump list entries with a live diff preview before saving.
 
 **Desktop behavior:**
 - **System tray & autostart:** closing the window keeps Hushmark in the system tray so `Ctrl+Alt+N` always works. Tray menu: `Öffnen`, `Schnell erfassen (Ctrl+Alt+N)`, `Neue Notiz in Inbox`, `Notizordner im Explorer öffnen`, `Mit Windows starten`, `Beenden`. Quit completely via right-click on the tray icon -> `Beenden`.
-- **Theme:** switch between System (default), Light, and Dark in the command palette (`Design: Dunkel` / `Design: Hell` / `Design: System`) or from the folder menu at the bottom of the sidebar (`Darstellung`). Both the main window and Quick Capture follow immediately.
+- **Theme & settings:** press `Ctrl+,` or click the gear icon in the sidebar footer to open Settings (vault folder, System/Light/Dark theme, focus mode options, Windows autostart, searchable keyboard shortcuts, local Whisper dictation, and local integrations). Theme can also be switched in the command palette (`Design: Dunkel` / `Design: Hell` / `Design: System`) or from the folder menu (`Darstellung`). Both the main window and Quick Capture follow immediately.
 - **Templates:** click the arrow next to `Neue Notiz` to pick or edit a template. Placeholders: `{{date}}`, `{{time}}`, `{{title}}`, `{{cursor}}`.
 - **Version history:** last 20 states per note (at least 5 min apart) are stored in `<notes folder>\.notes\history\<id>\`.
 
@@ -282,6 +282,7 @@ Clean and group open dump list entries with a live diff preview before saving.
 | `Ctrl+P` | Open note by title (multi-term, accent/`ß`-insensitive, ranked; empty query shows recent notes and favorites) |
 | `Ctrl+Shift+F` | Full-text search (multi-term, accent/`ß`-insensitive, ranked snippets with match highlights); switch to `Semantisch` via chip, `Tab`, or `Ctrl+Shift+P` (`Semantische Suche …`) for local DE/EN concept and passage search |
 | `Ctrl+Shift+P` | Command palette: search and run any action |
+| `Ctrl+,` | Open Settings (general, keyboard shortcuts, dictation, integrations) |
 | `Ctrl+Shift+D` | Toggle focus mode (hide sidebar/tabs/toolbar, dim inactive paragraphs, optional typewriter scrolling via palette) |
 | `Ctrl+Tab` / `Ctrl+W` | Switch / close tab |
 | `Ctrl+1/2/3` | Heading 1 to 3 |
@@ -353,6 +354,7 @@ See [SPEC.md](SPEC.md) for the full specification and roadmap.
 | `src/renderer/src/favorites-panel.ts` | Sidebar favorites block |
 | `src/renderer/src/tabs.ts` | Tabs + autosave queue |
 | `src/renderer/src/tidy-modal.ts` | Progress dialog and diff preview modal for tidying dump lists |
+| `src/renderer/src/settings-modal.ts` | Settings modal (general, searchable keyboard shortcuts, dictation/AI, local integrations) |
 | `src/renderer/src/editor/extensions.ts` | Editor features (one list, also used by tests) |
 | `src/renderer/src/commands.ts` | Command registry: titles, shortcuts, actions. Toolbar tooltips read it |
 | `src/renderer/src/command-match.ts` | Palette matching, no DOM, fully tested |

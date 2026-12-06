@@ -131,4 +131,29 @@ describe('ConfigStore', () => {
     expect(bad.focusDim).toBe(true)
     expect(bad.focusTypewriter).toBe(false)
   })
+
+  it('setDictation normalizes, persists, preserves argsTemplate, and deletes empty config', () => {
+    const storeDir = join(dir, 'dict')
+    const store = new ConfigStore(storeDir, 'D:/v')
+    expect(store.data.dictation).toBeUndefined()
+
+    const saved = store.setDictation({ command: '  whisper-cli ', modelPath: ' C:/m.bin ', language: ' de ' })
+    expect(saved).toEqual({ command: 'whisper-cli', modelPath: 'C:/m.bin', language: 'de' })
+    expect(new ConfigStore(storeDir, 'D:/v').data.dictation).toEqual(saved)
+
+    // Preserves hand-edited argsTemplate when UI saves command/modelPath/language
+    writeConfig('dict-args', { dictation: { argsTemplate: ['-m', '{model}', '-f', '{input}'] } })
+    const withArgs = new ConfigStore(join(dir, 'dict-args'), 'D:/v')
+    const updated = withArgs.setDictation({ command: 'whisper', modelPath: '', language: 'en' })
+    expect(updated).toEqual({
+      command: 'whisper',
+      language: 'en',
+      argsTemplate: ['-m', '{model}', '-f', '{input}']
+    })
+
+    // Clearing all fields removes dictation block when no argsTemplate is present
+    expect(store.setDictation({ command: '  ', modelPath: '', language: '' })).toBeUndefined()
+    expect(store.data.dictation).toBeUndefined()
+    expect(new ConfigStore(storeDir, 'D:/v').data.dictation).toBeUndefined()
+  })
 })
