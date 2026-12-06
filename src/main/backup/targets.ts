@@ -107,22 +107,32 @@ export class FolderBackupTarget implements BackupTarget {
     const probePath = join(this.targetDir, probeName)
 
     const probe = async (): Promise<void> => {
-      await mkdir(this.targetDir, { recursive: true })
-      const fh = await open(probePath, 'wx')
+      let probeCreated = false
       try {
-        await fh.writeFile('ok', 'utf8')
-        await fh.sync()
+        await mkdir(this.targetDir, { recursive: true })
+        const fh = await open(probePath, 'wx')
+        probeCreated = true
+        try {
+          await fh.writeFile('ok', 'utf8')
+          await fh.sync()
+        } finally {
+          await fh.close()
+        }
       } finally {
-        await fh.close()
+        if (probeCreated) {
+          await unlink(probePath).catch(() => {})
+        }
       }
-      await unlink(probePath)
     }
 
+    const probePromise = probe()
+    probePromise.catch(() => {})
+
     try {
-      await withTimeout(probe(), this.probeTimeoutMs, 'Backup-Ordner nicht erreichbar')
+      await withTimeout(probePromise, this.probeTimeoutMs, 'Backup-Ordner nicht erreichbar')
       return { ok: true, message: 'Ordner erreichbar und beschreibbar.' }
     } catch (err) {
-      // Best-effort cleanup of probe file if it was created before error
+      // Best-effort cleanup of probe file if it was created before timeout
       await unlink(probePath).catch(() => {})
       if (err instanceof BackupTargetError) {
         return { ok: false, offline: err.offline, error: err.message }
@@ -247,7 +257,17 @@ export function validateWebDavUrl(rawUrl: string, allowInsecureHttp = false): st
   } catch {
     throw new BackupTargetError('Ungültige WebDAV-URL.', false)
   }
-  const isLocal = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '::1'
+  if (parsed.username || parsed.password) {
+    throw new BackupTargetError('WebDAV-URL darf keine Zugangsdaten enthalten.', false)
+  }
+  if (parsed.search || parsed.hash) {
+    throw new BackupTargetError('WebDAV-URL darf keine Query-Parameter oder Fragmente enthalten.', false)
+  }
+  const isLocal =
+    parsed.hostname === '127.0.0.1' ||
+    parsed.hostname === 'localhost' ||
+    parsed.hostname === '::1' ||
+    parsed.hostname === '[::1]'
   if (parsed.protocol !== 'https:') {
     if (parsed.protocol === 'http:' && (isLocal || allowInsecureHttp)) {
       // Allowed for local testing
@@ -340,6 +360,7 @@ export class WebDavBackupTarget implements BackupTarget {
     try {
       return await this.fetchImpl(url, {
         ...init,
+        redirect: 'error',
         signal: AbortSignal.timeout(this.timeoutMs)
       })
     } catch (err) {

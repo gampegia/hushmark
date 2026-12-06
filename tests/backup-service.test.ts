@@ -7,6 +7,7 @@ import { detectBackupRoots } from '../src/main/backup/detect'
 import { BackupService } from '../src/main/backup/service'
 import { createSnapshot, restoreSnapshotToFolder, verifySnapshotBuffer } from '../src/main/backup/snapshot'
 import { validateWebDavUrl, type SecretStore } from '../src/main/backup/targets'
+import { readZip, writeZip } from '../src/main/backup/zip'
 import type { PersistedBackupConfig } from '../src/main/config'
 
 const tempDirs: string[] = []
@@ -242,21 +243,37 @@ describe('backup service & snapshot', () => {
     service.dispose()
   })
 
-  it('detects tampered snapshot file SHA-256 during verify/restore', () => {
+  it('detects tampered snapshot file SHA-256 during verify and restore without leaving files', () => {
     const vault = makeTempDir('hm-vault-')
     seedVault(vault)
     const snap = createSnapshot(vault)
     expect(verifySnapshotBuffer(snap.buffer).manifest.fileCount).toBe(4)
 
-    const dest = join(makeTempDir('hm-restore-'), 'out')
-    const restored = restoreSnapshotToFolder(snap.buffer, dest)
-    expect(restored.fileCount).toBe(4)
+    // Re-zip with valid ZIP CRC32, but mutate Willkommen.md bytes (same length, different SHA-256)
+    const entries = readZip(snap.buffer).map((e) => {
+      if (e.path === 'Willkommen.md') {
+        const tampered = Buffer.from(e.data)
+        tampered[0] = tampered[0] === 0x23 ? 0x21 : 0x23
+        return { ...e, data: tampered }
+      }
+      return e
+    })
+    const tamperedZip = writeZip(entries)
+
+    expect(() => verifySnapshotBuffer(tamperedZip)).toThrow(/SHA-256/i)
+    const dest = join(makeTempDir('hm-restore-tampered-'), 'out')
+    expect(() => restoreSnapshotToFolder(tamperedZip, dest)).toThrow(/SHA-256/i)
+    expect(existsSync(dest)).toBe(false)
   })
 
-  it('rejects non-HTTPS WebDAV URLs except localhost / 127.0.0.1', () => {
+  it('rejects non-HTTPS, credentialed, or query/hash WebDAV URLs and allows localhost / IPv6 loopback', () => {
     expect(() => validateWebDavUrl('http://nas.example.com:5005/Hushmark')).toThrow(/HTTPS/i)
+    expect(() => validateWebDavUrl('https://user:pass@nas.example.com:5006/Hushmark')).toThrow(/Zugangsdaten/i)
+    expect(() => validateWebDavUrl('https://nas.example.com:5006/Hushmark?foo=1')).toThrow(/Query/i)
+    expect(() => validateWebDavUrl('https://nas.example.com:5006/Hushmark#frag')).toThrow(/Fragmente/i)
     expect(validateWebDavUrl('https://nas.example.com:5006/Hushmark')).toBe('https://nas.example.com:5006/Hushmark/')
     expect(validateWebDavUrl('http://127.0.0.1:8080/Hushmark')).toBe('http://127.0.0.1:8080/Hushmark/')
+    expect(validateWebDavUrl('http://[::1]:8080/Hushmark')).toBe('http://[::1]:8080/Hushmark/')
   })
 
   it('works end-to-end against a local HTTP mock WebDAV server', async () => {

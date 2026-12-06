@@ -86,10 +86,11 @@ export function writeZip(entries: readonly ZipEntry[]): Buffer {
 
   for (const entry of entries) {
     const cleanPath = validateZipPath(entry.path)
-    if (seen.has(cleanPath)) {
+    const lowerKey = cleanPath.toLowerCase()
+    if (seen.has(lowerKey)) {
       throw new Error(`Duplicate ZIP entry path: "${cleanPath}"`)
     }
-    seen.add(cleanPath)
+    seen.add(lowerKey)
 
     const nameBuf = Buffer.from(cleanPath, 'utf8')
     const raw = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(entry.data)
@@ -230,10 +231,11 @@ export function readZip(buf: Buffer, opts: ReadZipOptions = {}): ZipEntry[] {
     }
 
     const cleanPath = validateZipPath(rawName)
-    if (seen.has(cleanPath)) {
+    const lowerKey = cleanPath.toLowerCase()
+    if (seen.has(lowerKey)) {
       throw new Error(`Invalid ZIP archive: duplicate entry "${cleanPath}"`)
     }
-    seen.add(cleanPath)
+    seen.add(lowerKey)
 
     if (totalUncompressed + uncompSize > maxTotalBytes) {
       throw new Error(`ZIP archive exceeds maximum uncompressed size (${maxTotalBytes} bytes)`)
@@ -257,6 +259,9 @@ export function readZip(buf: Buffer, opts: ReadZipOptions = {}): ZipEntry[] {
     const compressed = buf.subarray(dataStart, dataEnd)
     let data: Buffer
     if (method === METHOD_STORE) {
+      if (compSize !== uncompSize) {
+        throw new Error(`ZIP entry size mismatch for "${cleanPath}": stored size ${compSize} !== uncompressed size ${uncompSize}`)
+      }
       data = Buffer.from(compressed)
     } else if (method === METHOD_DEFLATE) {
       const remaining = maxTotalBytes - totalUncompressed

@@ -64,4 +64,13 @@ describe('backup zip', () => {
     const archive = writeZip([{ path: 'big.md', data: Buffer.alloc(10_000, 0x41) }])
     expect(() => readZip(archive, { maxTotalBytes: 1024 })).toThrow(/maximum uncompressed size/i)
   })
+
+  it('rejects case-insensitive duplicate entry paths', () => {
+    expect(() =>
+      writeZip([
+        { path: 'Note.md', data: Buffer.from('A') },
+        { path: 'note.md', data: Buffer.from('B') }
+      ])
+    ).toThrow(/Duplicate ZIP entry path/i)
+  })
 })

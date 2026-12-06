@@ -295,7 +295,8 @@ async function openSettings(): Promise<void> {
         await api.setAutostart(enabled)
         autostart = enabled
       },
-      onSaveDictation: (dictation) => api.setDictationConfig(dictation)
+      onSaveDictation: (dictation) => api.setDictationConfig(dictation),
+      onOpenBackup: () => void openBackupSetup()
     })
   } finally {
     openingSettings = false

@@ -1,7 +1,7 @@
 // Vault snapshot builder, deterministic fingerprint, integrity verification, and safe restore.
 // Pure Electron-free module using Node 22 built-ins.
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { decryptBackup, encryptBackup, isEncryptedBackup } from './crypto'
 import { readZip, validateZipPath, writeZip, type ZipEntry } from './zip'
@@ -65,11 +65,32 @@ export interface RestoredSnapshot {
   manifest: BackupManifest
 }
 
-/** Case-insensitive path containment check for Windows (also safe on POSIX). */
+function canonicalizePath(targetPath: string): string {
+  const abs = resolve(targetPath)
+  const missingSegments: string[] = []
+  let current = abs
+  while (!existsSync(current)) {
+    const parent = dirname(current)
+    if (parent === current) break
+    missingSegments.unshift(basename(current))
+    current = parent
+  }
+  let base = current
+  if (existsSync(current)) {
+    try {
+      base = realpathSync(current)
+    } catch {
+      base = current
+    }
+  }
+  return missingSegments.length > 0 ? join(base, ...missingSegments) : base
+}
+
+/** Case-insensitive path containment check with symlink/junction canonicalization. */
 export function isInsideOrSamePath(candidate: string, base: string): boolean {
   const norm = (p: string): string => {
-    const resolved = resolve(p).replace(/[\\/]+$/, '')
-    return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+    const canonical = canonicalizePath(p).replace(/[\\/]+$/, '')
+    return process.platform === 'win32' ? canonical.toLowerCase() : canonical
   }
   const c = norm(candidate)
   const b = norm(base)
@@ -304,6 +325,9 @@ export function verifySnapshotBuffer(data: Buffer, passphrase?: string): Verifie
     const cleanPath = validateZipPath(mf.path)
     if (cleanPath === MANIFEST_PATH) {
       throw new Error('Ungültiges Backup: manifest.json darf nicht in der Dateiliste stehen.')
+    }
+    if (expectedPaths.has(cleanPath)) {
+      throw new Error(`Ungültiges Backup: doppelter Eintrag im Manifest (${cleanPath}).`)
     }
     const entry = byPath.get(cleanPath)
     if (!entry) {

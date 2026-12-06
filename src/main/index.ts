@@ -21,12 +21,9 @@ import { pathToFileURL } from 'node:url'
 import {
   INBOX_DIR,
   type AppActionEvent,
-<<<<<<< HEAD
   type AppSettings,
-=======
   type BackupRestoreRequest,
   type BackupSaveConfigRequest,
->>>>>>> 6f83ee6 (Add opt-in backup, WebDAV, encryption, and safe restore)
   type ExportResult,
   type FolderExportResult,
   type NoteRef,
@@ -90,7 +87,9 @@ let capture: CaptureWindow | null = null
 let singleInstance: SingleInstanceHandle | null = null
 let stopWatch: (() => void) | null = null
 let quitting = false
+let sessionEnding = false
 let flushedForQuit = false
+let quitFlushInProgress = false
 const flushWaiters: Array<() => void> = []
 let exporting = false
 let lastExportDir: string | null = null
@@ -283,10 +282,12 @@ function createWindow(hideOnStart = process.argv.includes('--hidden')): void {
   // Windows fährt herunter / meldet ab: sofort alles speichern
   win.on('query-session-end', () => {
     quitting = true
+    sessionEnding = true
     win?.webContents.send('flush')
   })
   win.on('session-end', () => {
     quitting = true
+    sessionEnding = true
   })
 
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -890,12 +891,14 @@ function runAppAction(spec: string): PipeAck {
     quitting = true
     if (flushedForQuit) return
     e.preventDefault()
+    if (quitFlushInProgress) return
+    quitFlushInProgress = true
     void (async () => {
       try {
         await flushRenderer(2000)
-        if (backupService?.isEnabled()) {
+        if (!sessionEnding && backupService?.isEnabled()) {
           await Promise.race([
-            backupService.runOnQuitIfNeeded(),
+            backupService.runOnQuitIfNeeded({ skipFlush: true }),
             new Promise((resolve) => setTimeout(resolve, 5000))
           ])
         }
@@ -903,6 +906,7 @@ function runAppAction(spec: string): PipeAck {
         // Calm shutdown: never block app exit on backup failure
       } finally {
         flushedForQuit = true
+        quitFlushInProgress = false
         app.quit()
       }
     })()

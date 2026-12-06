@@ -193,13 +193,13 @@ export class BackupService {
     return this.buildTarget(this.cfg).testConnection()
   }
 
-  async runBackupNow(options: { scheduled?: boolean; force?: boolean } = {}): Promise<BackupRunResult> {
+  async runBackupNow(options: { scheduled?: boolean; force?: boolean; skipFlush?: boolean } = {}): Promise<BackupRunResult> {
     if (this.running) {
       return { ok: false, error: 'Eine Sicherung läuft bereits.' }
     }
     this.running = true
     try {
-      if (this.opts.onBeforeBackup) {
+      if (this.opts.onBeforeBackup && !options.skipFlush) {
         await this.opts.onBeforeBackup()
       }
 
@@ -345,9 +345,9 @@ export class BackupService {
   }
 
   /** Runs a quiet scheduled backup on app quit if `on-quit` is configured. Never throws. */
-  async runOnQuitIfNeeded(): Promise<BackupRunResult | null> {
+  async runOnQuitIfNeeded(options: { skipFlush?: boolean } = {}): Promise<BackupRunResult | null> {
     if (!this.cfg.enabled || this.cfg.schedule !== 'on-quit' || this.running) return null
-    return this.runBackupNow({ scheduled: true })
+    return this.runBackupNow({ scheduled: true, skipFlush: options.skipFlush })
   }
 
   private syncScheduler(): void {
