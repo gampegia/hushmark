@@ -40,6 +40,9 @@ Status: `idea` → `brainstorming` → `spec` → `plan` → `building` → `rev
 | DQ | Quick Capture dictation (16 kHz mono WAV, local whisper CLI, scoped media permission) | [#34](https://github.com/gampegia/hushmark/pull/34) |
 | SS | Semantic search (offline DE/EN stemming, synonym clusters, BM25 + cosine, `.notes/semantic-index.json`) | [#35](https://github.com/gampegia/hushmark/pull/35) |
 | MM | Mermaid diagrams (offline Mermaid 12.4.1 NodeView, SVG sanitizer, async Chromium HTML/PDF export) | [#36](https://github.com/gampegia/hushmark/pull/36) |
+| L6 | Web clipper (Chrome/Edge MV3 extension, Native Messaging host, `Clips/` Claude summary, offline retry queue) | [#38](https://github.com/gampegia/hushmark/pull/38) |
+| L7 | Logitech MX Master 4 (Logi Options+ guide, named-pipe `--action` bridge, C# .NET 10 Logi Actions SDK scaffold) | [#39](https://github.com/gampegia/hushmark/pull/39) |
+| DT | Local AI dump tidy-up (fence-safe `## Erledigt` preservation, local `claude -p`, SHA-256 `baseHash` + snapshot, 640px diff modal) | [#40](https://github.com/gampegia/hushmark/pull/40) |
 
 ## Later (agreed ideas)
 
@@ -82,11 +85,14 @@ Left on purpose (no character lost):
 ## Ideas (not yet agreed)
 
 - Markdown rendering left out of F3: definition lists (high round-trip/false-positive risk on leading `: `), rendered sub-/superscript (`~x~` conflicts with `SPEC.md` and existing round-trip tests)
-- Local AI tidy-up of dump lists
-- L6 Web clipper (Chrome extension): save the current page or a text selection into a dump list as `- [ ] [Title](url) · note`, using the same chooser as quick capture. Optional Claude summary note in `Clips/` via the local `claude -p` (subscription, no API key), linked from the entry. Talks to the tray app via Chrome native messaging and queues clips while Hushmark is not running.
-- L7 Logitech MX Master 4: stage 1, no code (assign `Ctrl+Alt+N` etc. per app in Logi Options+). Stage 2, a Logi Actions SDK plugin exposing Hushmark actions for the Actions Ring (capture, capture into a specific list, open today, focus mode, "where was I?", inbox triage). Stage 3, haptic pulse as confirmation (capture saved / error) and for a focus-session timer; check first whether plugins may trigger haptics.
 
 ## Follow-ups from Wave 1 (not blocking)
 
 - Dictation: user check with a real microphone and local `whisper-cli` / `whisper` model in Quick Capture (`Ctrl+M`).
 - Mermaid: user check with the packaged installer (`npm run dist`) verifying `extraResources/mermaid/mermaid.min.js` export.
+
+## Follow-ups from Wave 2 (not blocking)
+
+- Web clipper (L6): user check loading `integrations/chrome-clipper` unpacked in Chrome/Edge, running `install-windows.ps1`, and clipping one page with and without Claude summary.
+- Logitech MX Master 4 (L7): user check with Logi Options+ mappings, Logi Actions SDK plugin build/install, and Stage 3 hardware verification for Actions Ring haptics (`docs/mx-master-4.md`).
+- Local AI dump tidy-up: user check running "Dump-Liste aufräumen …" on a real dump list with local `claude` CLI installed.
