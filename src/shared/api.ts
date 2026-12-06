@@ -83,6 +83,26 @@ export interface CreatedDumpList {
   created: boolean
 }
 
+export interface TidyPreviewResult {
+  ok: boolean
+  empty?: boolean
+  changed?: boolean
+  canceled?: boolean
+  beforeOpen?: string
+  afterOpen?: string
+  baseHash?: string
+  title?: string
+  error?: string
+}
+
+export interface TidyApplyRequest {
+  path: string
+  tidiedOpen: string
+  baseHash: string
+}
+
+export type TidyApplyResult = ({ ok: true } & SaveResult) | { ok: false; error: string }
+
 export interface SaveRequest {
   path: string
   id: string
@@ -188,6 +208,14 @@ export interface NotesApi {
   createFolder(parent: string, name: string): Promise<string>
   /** Existing dump list of the folder, or a new note "Dump" with `dump: true` */
   createDumpList(folder: string): Promise<CreatedDumpList>
+  /** Fast prefix check whether a visible note is a dump list */
+  isDumpList(path: string): Promise<boolean>
+  /** Runs local Claude CLI to preview a tidied open section of a dump list */
+  previewTidyDump(path: string): Promise<TidyPreviewResult>
+  /** Aborts any in-flight previewTidyDump subprocess */
+  cancelTidyDump(): Promise<void>
+  /** Applies a previewed tidy result after verifying baseHash and taking a history snapshot */
+  applyTidyDump(req: TidyApplyRequest): Promise<TidyApplyResult>
   renameFolder(path: string, name: string): Promise<LinkUpdateResult>
   move(path: string, targetFolder: string): Promise<LinkUpdateResult>
   trash(path: string): Promise<void>

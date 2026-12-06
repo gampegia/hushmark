@@ -51,6 +51,7 @@ export interface AppActions extends EditorHost {
   deleteNote(): void
   reveal(path: string): void
   createDumpList(folder: string): void
+  tidyDumpList(path: string): void
   saveAll(): void
   openSearch(mode: SearchMode): void
   back(): void
@@ -322,6 +323,12 @@ export const COMMANDS: readonly Command[] = [
     // main refuses the vault root, the folder menu hides it there too
     available: (ctx) => ctx.activeNote !== null && dirOf(ctx.activeNote) !== '',
     run: (ctx) => ctx.activeNote !== null && ctx.app.createDumpList(dirOf(ctx.activeNote))
+  }),
+  cmd({
+    id: 'dump.tidy', title: 'Dump-Liste aufräumen …', group: 'Notiz', icon: 'sparkles',
+    keywords: ['dump', 'tidy', 'aufräumen', 'aufraeumen', 'ai', 'ki', 'claude', 'ordnen', 'sortieren', 'liste'],
+    available: (ctx) => ctx.activeNote !== null && ctx.tab?.dump != null,
+    run: (ctx) => ctx.activeNote !== null && ctx.app.tidyDumpList(ctx.activeNote)
   }),
   cmd({ id: 'note.saveAll', title: 'Alles speichern', group: 'Notiz', shortcut: 'Ctrl+S', keywords: ['save', 'speichern'], run: (ctx) => ctx.app.saveAll() }),
 

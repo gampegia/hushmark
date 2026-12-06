@@ -27,7 +27,7 @@ type Ctx = import('../src/renderer/src/commands').CommandContext
 function fakeCtx(over: Partial<Ctx> = {}): Ctx {
   const app = {
     newNote: vi.fn(), newFolder: vi.fn(), templates: vi.fn(async () => ['Meeting', 'Projekt']), newNoteFromTemplate: vi.fn(),
-    newTemplate: vi.fn(), renameNote: vi.fn(), deleteNote: vi.fn(), reveal: vi.fn(), createDumpList: vi.fn(), saveAll: vi.fn(),
+    newTemplate: vi.fn(), renameNote: vi.fn(), deleteNote: vi.fn(), reveal: vi.fn(), createDumpList: vi.fn(), tidyDumpList: vi.fn(), saveAll: vi.fn(),
     openSearch: vi.fn(), back: vi.fn(), forward: vi.fn(), cycleTab: vi.fn(), closeTab: vi.fn(), openCapture: vi.fn(),
     chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn(), toggleFavorite: vi.fn(), openRecent: vi.fn(),
     toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), toggleFocusTypewriter: vi.fn(), setTheme: vi.fn(),

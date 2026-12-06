@@ -29,18 +29,30 @@ function chunksOf(body: string): string[] {
 }
 const lineOf = (chunk: string): string => chunk.replace(/\r?\n$/, '')
 
+const FENCE_OPEN = /^\s*(`{3,}|~{3,})(.*)$/
+const FENCE_CLOSE = /^\s*(`{3,}|~{3,})[ \t]*$/
+
 /** Index of the last `## Erledigt` heading outside code fences, or -1. */
 function findHeading(lines: string[]): number {
-  let fence: string | null = null
+  let fence: { char: '`' | '~'; len: number } | null = null
   let found = -1
   lines.forEach((line, i) => {
-    const m = /^\s*(```|~~~)/.exec(line)
     if (fence) {
-      if (m && m[1] === fence) fence = null
+      const close = FENCE_CLOSE.exec(line)
+      if (close && close[1][0] === fence.char && close[1].length >= fence.len) fence = null
       return
     }
-    if (m) fence = m[1]
-    else if (HEADING.test(line)) found = i
+    const m = FENCE_OPEN.exec(line)
+    if (m) {
+      const char = m[1][0] as '`' | '~'
+      if (char === '`' && m[2].includes('`')) {
+        if (HEADING.test(line)) found = i
+        return
+      }
+      fence = { char, len: m[1].length }
+    } else if (HEADING.test(line)) {
+      found = i
+    }
   })
   return found
 }
@@ -73,4 +85,47 @@ export function appendEntry(body: string, text: string): string {
   const joined = LIST_LINE.test(lines[k]) || CONTINUATION.test(lines[k])
   const kChunk = chunks[k].endsWith('\n') ? chunks[k] : chunks[k] + eol
   return [...chunks.slice(0, k), kChunk, joined ? '' : eol, entry, ...chunks.slice(k + 1)].join('')
+}
+
+export interface SplitDumpBody {
+  open: string
+  done: string
+}
+
+/**
+ * Splits a dump list body at the last `## Erledigt` heading outside code fences.
+ * Always satisfies `open + done === body` so the done section stays preserved byte-for-byte.
+ */
+export function splitDumpBody(body: string): SplitDumpBody {
+  const chunks = chunksOf(body)
+  const heading = findHeading(chunks.map(lineOf))
+  if (heading < 0) return { open: body, done: '' }
+  return {
+    open: chunks.slice(0, heading).join(''),
+    done: chunks.slice(heading).join('')
+  }
+}
+
+/** Normalizes line endings to LF and strips leading blank lines and trailing whitespace. */
+export function normalizeOpenText(open: string): string {
+  return open.replace(/\r\n/g, '\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd()
+}
+
+/**
+ * Reconstructs a dump list body from `tidiedOpen` while preserving `## Erledigt` byte-for-byte
+ * and matching the original body's dominant line ending style.
+ */
+export function joinDumpBody(originalBody: string, tidiedOpen: string): string {
+  const { open, done } = splitDumpBody(originalBody)
+  const eol = originalBody.includes('\r\n') ? '\r\n' : '\n'
+  const normalized = normalizeOpenText(tidiedOpen)
+  const withEol = normalized.replace(/\n/g, eol)
+  if (!done) {
+    if (!withEol) return ''
+    return withEol + (/(\r?\n)$/.test(open) ? eol : '')
+  }
+  if (!withEol) return done
+  const trailing = /(\r?\n)+$/.exec(open)?.[0]
+  const sep = trailing && (trailing.match(/\n/g)?.length ?? 0) >= 2 ? trailing : eol + eol
+  return withEol + sep + done
 }

@@ -1,7 +1,7 @@
 // Einstiegspunkt der Oberfläche: verbindet Explorer, Tabs, Ribbon, Links, Suche und Speicher-Ereignisse.
 import './styles.css'
 import 'katex/dist/katex.min.css'
-import type { AppActionEvent, ExportFormat } from '../../shared/api'
+import type { AppActionEvent, ExportFormat, TidyPreviewResult } from '../../shared/api'
 import { DEFAULT_THEME, normalizeTheme, type ThemeMode } from '../../shared/theme'
 import { COMMANDS, type CommandContext, type EditorHost } from './commands'
 import { flushEditorDOM } from './editor/note-editor'
@@ -17,6 +17,7 @@ import { Ribbon } from './ribbon'
 import { openSearch, type SearchMode } from './search'
 import { SlashMenu } from './slash-menu'
 import { isTemplatePath, Tabs } from './tabs'
+import { openTidyPreviewModal, showTidyProgress } from './tidy-modal'
 import { api, closeMenu, errorText, showMenu, toast } from './ui'
 
 const $ = (id: string) => document.getElementById(id)!
@@ -143,6 +144,7 @@ explorer.favoriteEntry = async (node) => {
     action: () => memory.toggleFavorite({ id, path: node.path })
   }
 }
+explorer.onTidyDumpList = (p) => void tidyDumpList(p)
 explorer.onExport = (p, format) => void exportNote(p, format)
 explorer.onExportFolder = (p, format) => void exportFolder(p, format)
 /** Link picker for editor commands: ribbon, palette and slash menu (with the `/query` range) */
@@ -309,6 +311,74 @@ async function exportFolder(folderPath: string, format: ExportFormat): Promise<v
   }
 }
 
+let tidyingDump = false
+async function tidyDumpList(path: string): Promise<void> {
+  if (tidyingDump || document.querySelector('.overlay')) return
+  tidyingDump = true
+  try {
+    const targetPath = await tabs.flushTab(path)
+    if (!targetPath || isTemplatePath(targetPath)) return
+    const openTab = tabs.find(targetPath)
+    if (openTab?.dirty) return
+
+    let canceledByUser = false
+    const titleHint = openTab?.titleInput.value.trim() || explorer.findNode(targetPath)?.name || ''
+    const progress = showTidyProgress(titleHint, () => {
+      canceledByUser = true
+      void api.cancelTidyDump()
+    })
+
+    let preview: TidyPreviewResult
+    try {
+      preview = await api.previewTidyDump(targetPath)
+    } finally {
+      progress.close()
+    }
+
+    if (canceledByUser || preview.canceled) return
+    if (!preview.ok) {
+      toast(preview.error ?? 'Aufräumen fehlgeschlagen.', 'error')
+      return
+    }
+    if (preview.empty) {
+      toast('Keine offenen Einträge zum Aufräumen.')
+      return
+    }
+    if (!preview.changed || preview.afterOpen === undefined || preview.baseHash === undefined) {
+      toast('Die offenen Einträge sind bereits aufgeräumt.')
+      return
+    }
+
+    const confirmed = await openTidyPreviewModal({
+      title: preview.title ?? titleHint,
+      beforeOpen: preview.beforeOpen ?? '',
+      afterOpen: preview.afterOpen
+    })
+    if (!confirmed) return
+
+    const applied = await api.applyTidyDump({
+      path: targetPath,
+      tidiedOpen: preview.afterOpen,
+      baseHash: preview.baseHash
+    })
+    if (!applied.ok) {
+      toast(applied.error, 'error')
+      return
+    }
+
+    await tabs.reloadIfOpen(targetPath)
+    tabs.refreshActiveBacklinks()
+    if (tabs.active && tabs.active.path === targetPath && !tabs.active.editor.isDestroyed) {
+      tabs.active.editor.view.focus()
+    }
+    toast('Dump-Liste aufgeräumt')
+  } catch (err) {
+    toast(`Aufräumen fehlgeschlagen: ${errorText(err)}`, 'error')
+  } finally {
+    tidyingDump = false
+  }
+}
+
 let themeSeq = 0
 function setTheme(mode: ThemeMode): void {
   currentTheme = mode
@@ -375,6 +445,7 @@ function paletteContext(): CommandContext {
       deleteNote: () => void explorer.deleteActiveNote(),
       reveal: (p) => void api.reveal(p),
       createDumpList: (f) => void explorer.createDumpList(f),
+      tidyDumpList: (p) => void tidyDumpList(p),
       saveAll,
       openSearch: (mode) => search(mode),
       back: () => {

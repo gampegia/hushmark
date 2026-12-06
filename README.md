@@ -56,7 +56,7 @@ Markdown rendering:
 
 Links are standard relative Markdown links (`[Todo](../Work/Todo.md)`). They are updated automatically when notes or folders are renamed or moved. Broken links are shown dashed. Notes with incoming links show a quiet collapsible "Verlinkt von …" footer below the text (hidden when empty and in focus mode); `Ctrl+Shift+P` → "Rückverweise …" also lists them from anywhere.
 
-- Dump lists: a note with `dump: true` in its frontmatter is a dump list. One note with `dump: global` is the general list, shown as `Allgemein`. `Ctrl+Alt+N` opens a small capture window: type a thought, press `Enter`, and it is added as `- [ ] <text>` to the chosen list. `Ctrl+M` or the microphone button toggles local dictation (requires a local `whisper-cli` or `whisper` binary and model on `PATH` or configured under `dictation` in `%APPDATA%\Hushmark\config.json`, or `HUSHMARK_WHISPER_MODEL`, with no API key and no `ffmpeg`). `Tab` / `Shift+Tab` (or the down / up arrow) switch the list, `Esc` closes without saving (or cancels an active recording without closing). The main window does not open. If no general list exists, the first capture creates `Inbox/Allgemein.md`. To make a project list, right-click a folder → "Dump-Liste hier anlegen". Checking an entry in a dump list moves it to the `## Erledigt` section at the bottom (one undo step); unchecking it there moves it back. If you click away from the capture window, your text and list choice are kept as a draft.
+- Dump lists: a note with `dump: true` in its frontmatter is a dump list. One note with `dump: global` is the general list, shown as `Allgemein`. `Ctrl+Alt+N` opens a small capture window: type a thought, press `Enter`, and it is added as `- [ ] <text>` to the chosen list. `Ctrl+M` or the microphone button toggles local dictation (requires a local `whisper-cli` or `whisper` binary and model on `PATH` or configured under `dictation` in `%APPDATA%\Hushmark\config.json`, or `HUSHMARK_WHISPER_MODEL`, with no API key and no `ffmpeg`). `Tab` / `Shift+Tab` (or the down / up arrow) switch the list, `Esc` closes without saving (or cancels an active recording without closing). The main window does not open. If no general list exists, the first capture creates `Inbox/Allgemein.md`. To make a project list, right-click a folder → "Dump-Liste hier anlegen". Checking an entry in a dump list moves it to the `## Erledigt` section at the bottom (one undo step); unchecking it there moves it back. To tidy open items with your local `claude` CLI (`HUSHMARK_CLAUDE_BIN` optional), use `Ctrl+Shift+P` → "Dump-Liste aufräumen …" or right-click a dump list in the explorer: a diff modal previews the changes while keeping frontmatter and `## Erledigt` untouched. If you click away from the capture window, your text and list choice are kept as a draft.
 - Tray menu: Öffnen, Schnell erfassen (Ctrl+Alt+N), Neue Notiz in Inbox, Notizordner im Explorer öffnen, Mit Windows starten, Beenden.
 - Closing the window keeps Hushmark running in the system tray. Quit via right-click on the tray icon → Quit.
 - Autostart: Hushmark starts hidden in the tray at login so `Ctrl+Alt+N` always works.
@@ -91,8 +91,9 @@ npm run dist                            # build the installer into dist\
 | `src/main/vault.ts` | All file operations (no Electron, fully tested) |
 | `src/main/atomic.ts` | Safe writes (temp → fsync → rename) |
 | `src/main/config.ts` | App settings in `%APPDATA%\Hushmark\config.json` |
-| `src/shared/dump.ts` | Dump list markers, entry text and Erledigt handling, no Electron, fully tested |
+| `src/shared/dump.ts` | Dump list markers, entry text, Erledigt splitting, and append/join helpers, no Electron, fully tested |
 | `src/main/dump-lists.ts` | Finds dump lists in the notes folder |
+| `src/main/dump-tidy.ts` | Local `claude` CLI runner for tidying open dump list entries |
 | `src/main/capture-service.ts` | Capture logic: list order, draft, appending entries |
 | `src/main/capture-window.ts` | The capture window (created hidden at startup) |
 | `src/main/dictation.ts` | Local speech-to-text runner (`whisper-cli` / `whisper`) for Quick Capture |
@@ -116,6 +117,7 @@ npm run dist                            # build the installer into dist\
 | `src/renderer/src/note-memory.ts` | Recent notes and favorites: lists, recording, id resolving. No DOM |
 | `src/renderer/src/favorites-panel.ts` | Sidebar favorites block |
 | `src/renderer/src/tabs.ts` | Tabs + autosave queue |
+| `src/renderer/src/tidy-modal.ts` | Progress dialog and diff preview modal for tidying dump lists |
 | `src/renderer/src/editor/extensions.ts` | Editor features (one list, also used by tests) |
 | `src/renderer/src/commands.ts` | Command registry: titles, shortcuts, actions. Toolbar tooltips read it |
 | `src/renderer/src/command-match.ts` | Palette matching, no DOM, fully tested |
