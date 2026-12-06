@@ -67,6 +67,7 @@ export interface AppActions extends EditorHost {
   toggleFocusDim(): void
   toggleFocusTypewriter(): void
   setTheme(mode: ThemeMode): void
+  openSettings(): void
   backlinks(path: string): Promise<Backlink[]>
   openBacklink(path: string, newTab: boolean): void
   exportNote(format: ExportFormat): void
@@ -531,7 +532,16 @@ export const COMMANDS: readonly Command[] = [
     id: 'app.autostart', title: (ctx) => `Mit Windows starten: ${ctx.autostart ? 'an' : 'aus'}`, group: 'App', keywords: ['autostart', 'windows', 'start', 'login'],
     available: (ctx) => ctx.autostart !== null, run: (ctx) => ctx.app.toggleAutostart()
   }),
-  cmd({ id: 'app.newTemplate', title: 'Neue Vorlage …', group: 'App', icon: 'template', keywords: ['template', 'vorlage', 'new'], run: (ctx) => ctx.app.newTemplate() })
+  cmd({ id: 'app.newTemplate', title: 'Neue Vorlage …', group: 'App', icon: 'template', keywords: ['template', 'vorlage', 'new'], run: (ctx) => ctx.app.newTemplate() }),
+  cmd({
+    id: 'app.settings',
+    title: 'Einstellungen …',
+    group: 'App',
+    shortcut: 'Ctrl+,',
+    icon: 'settings',
+    keywords: ['settings', 'einstellungen', 'preferences', 'config', 'konfiguration', 'shortcuts', 'tastenkürzel', 'diktat', 'whisper', 'integrationen'],
+    run: (ctx) => ctx.app.openSettings()
+  })
 ]
 
 /** Slash menu entries for an empty query, in this order. */

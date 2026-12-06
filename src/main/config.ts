@@ -165,6 +165,20 @@ export class ConfigStore {
     if (!dictation) delete this.data.dictation
   }
 
+  /** Updates and persists dictation config, keeping any custom argsTemplate if omitted. */
+  setDictation(raw: unknown): DictationConfig | undefined {
+    const existingArgs = this.data.dictation?.argsTemplate
+    const merged =
+      raw && typeof raw === 'object' && !Array.isArray(raw)
+        ? { ...(existingArgs ? { argsTemplate: existingArgs } : {}), ...(raw as Record<string, unknown>) }
+        : raw
+    const next = normalizeDictation(merged)
+    if (next) this.data.dictation = next
+    else delete this.data.dictation
+    this.save()
+    return next
+  }
+
   save(): void {
     try {
       atomicWrite(this.file, JSON.stringify(this.data, null, 2))

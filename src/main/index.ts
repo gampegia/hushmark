@@ -20,6 +20,7 @@ import { pathToFileURL } from 'node:url'
 import {
   INBOX_DIR,
   type AppActionEvent,
+  type AppSettings,
   type ExportResult,
   type FolderExportResult,
   type NoteRef,
@@ -648,6 +649,18 @@ function registerIpc(): void {
     nativeTheme.themeSource = next
     syncTheme()
     return next
+  })
+  h('getSettings', (): AppSettings => ({
+    vaultPath: vault.root,
+    theme: normalizeTheme(config.data.ui.theme),
+    focusDim: config.data.ui.focusDim !== false,
+    focusTypewriter: config.data.ui.focusTypewriter === true,
+    autostart: getAutostart(),
+    dictation: config.data.dictation ? { ...config.data.dictation } : {}
+  }))
+  h('setDictationConfig', (raw: unknown) => {
+    const next = config.setDictation(raw)
+    return next ? { ...next } : {}
   })
   ipcMain.on('getResolvedTheme', (e) => {
     e.returnValue = resolvedTheme()

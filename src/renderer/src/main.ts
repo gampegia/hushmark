@@ -15,6 +15,7 @@ import { pushRecent, sanitizeRecent } from './recent-commands'
 import { Ribbon } from './ribbon'
 import { openSearch, type SearchMode } from './search'
 import { SlashMenu } from './slash-menu'
+import { openSettingsModal } from './settings-modal'
 import { isTemplatePath, Tabs } from './tabs'
 import { openTidyPreviewModal, showTidyProgress } from './tidy-modal'
 import { api, closeMenu, errorText, showMenu, toast } from './ui'
@@ -240,6 +241,9 @@ $('new-note-menu').onclick = (e) => {
 }
 $('new-folder').innerHTML = icon('folderPlus', 17)
 $('new-folder').onclick = () => void explorer.newFolder()
+const settingsBtn = $('settings-btn') as HTMLButtonElement
+settingsBtn.innerHTML = icon('settings', 15)
+settingsBtn.onclick = () => void openSettings()
 focusExit.innerHTML = `${icon('focusExit', 14)}<span>Fokus beenden</span>`
 focusExit.addEventListener('mousedown', (e) => e.preventDefault())
 focusExit.onclick = () => focus.toggleMode()
@@ -250,13 +254,50 @@ function saveAll(): void {
   void tabs.flushAll().then(() => toast('Alles gespeichert', 'info', 1500))
 }
 
-async function chooseVault(): Promise<void> {
+async function chooseVault(): Promise<string | null> {
   await tabs.flushAll()
   await flushState()
   const p = await api.chooseVault()
   if (p) {
     switchingVault = true
     location.reload()
+  }
+  return p
+}
+
+let openingSettings = false
+async function openSettings(): Promise<void> {
+  if (openingSettings || document.querySelector('.overlay')) return
+  openingSettings = true
+  closeMenu()
+  try {
+    const settings = await api.getSettings()
+    autostart = settings.autostart
+    if (document.querySelector('.overlay')) return
+    openSettingsModal({
+      vaultPath: settings.vaultPath,
+      theme: currentTheme,
+      focusDim: focus.dim,
+      focusTypewriter: focus.typewriter,
+      autostart: settings.autostart,
+      dictation: settings.dictation,
+      onChooseVault: chooseVault,
+      onRevealVault: () => void api.reveal(''),
+      onSetTheme: setTheme,
+      onSetFocusDim: (enabled) => {
+        if (focus.dim !== enabled) focus.toggleDim()
+      },
+      onSetFocusTypewriter: (enabled) => {
+        if (focus.typewriter !== enabled) focus.toggleTypewriter()
+      },
+      onSetAutostart: async (enabled) => {
+        await api.setAutostart(enabled)
+        autostart = enabled
+      },
+      onSaveDictation: (dictation) => api.setDictationConfig(dictation)
+    })
+  } finally {
+    openingSettings = false
   }
 }
 
@@ -469,6 +510,7 @@ function paletteContext(): CommandContext {
       toggleFocusDim: () => focus.toggleDim(),
       toggleFocusTypewriter: () => focus.toggleTypewriter(),
       setTheme,
+      openSettings: () => void openSettings(),
       backlinks: (p) => api.backlinks(p),
       openBacklink: (p, newTab) => {
         if (newTab || !tabs.active) void tabs.open(p)
@@ -547,6 +589,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'w') tabs.active && void tabs.close(tabs.active)
   else if (k === 'tab' || k === 'pagedown' || k === 'pageup') tabs.cycle(e.shiftKey || k === 'pageup' ? -1 : 1)
   else if (k === 's') saveAll()
+  else if (e.key === ',' && !e.shiftKey && !e.altKey) void openSettings()
   else handled = ribbon.handleKey(e)
   if (handled) {
     e.preventDefault()

@@ -19,7 +19,7 @@ function fakeCtx(over: Partial<Ctx> = {}): Ctx {
     newTemplate: vi.fn(), renameNote: vi.fn(), deleteNote: vi.fn(), reveal: vi.fn(), createDumpList: vi.fn(), tidyDumpList: vi.fn(), saveAll: vi.fn(),
     openSearch: vi.fn(), back: vi.fn(), forward: vi.fn(), cycleTab: vi.fn(), closeTab: vi.fn(), openCapture: vi.fn(),
     chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn(), toggleFavorite: vi.fn(), openRecent: vi.fn(),
-    toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), toggleFocusTypewriter: vi.fn(), setTheme: vi.fn(),
+    toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), toggleFocusTypewriter: vi.fn(), setTheme: vi.fn(), openSettings: vi.fn(),
     backlinks: vi.fn(async () => []), openBacklink: vi.fn(), exportNote: vi.fn(),
     folders: vi.fn(() => [{ path: 'Work', name: 'Work' }, { path: 'Work/Sub', name: 'Sub' }]),
     exportFolder: vi.fn()
@@ -42,7 +42,7 @@ describe('command registry', () => {
     const g = COMMANDS.map((c) => GROUP_ORDER.indexOf(c.group))
     expect(g).toEqual([...g].sort((a, b) => a - b))
     expect(g).not.toContain(-1)
-    expect(COMMANDS).toHaveLength(64)
+    expect(COMMANDS).toHaveLength(65)
   })
 
   it('titles and shortcuts as in the spec', () => {
@@ -52,6 +52,16 @@ describe('command registry', () => {
     expect(s('nav.back')).toEqual(['Zurück', 'Alt+←'])
     expect(s('nav.forward')).toEqual(['Vorwärts', 'Alt+→'])
     expect(s('app.capture')).toEqual(['Schnell erfassen', 'Ctrl+Alt+N'])
+    expect(s('app.settings')).toEqual(['Einstellungen …', 'Ctrl+,'])
+  })
+
+  it('app.settings opens settings from anywhere', () => {
+    const c = commandById('app.settings')
+    const ctx = fakeCtx()
+    expect([c.group, c.icon]).toEqual(['App', 'settings'])
+    expect(c.available(ctx)).toBe(true)
+    c.run(ctx)
+    expect(ctx.app.openSettings).toHaveBeenCalledOnce()
   })
 
   it('commandById throws on an unknown id', () => {

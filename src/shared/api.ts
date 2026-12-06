@@ -53,6 +53,15 @@ export interface DictationConfig {
   argsTemplate?: string[]
 }
 
+export interface AppSettings {
+  vaultPath: string
+  theme: ThemeMode
+  focusDim: boolean
+  focusTypewriter: boolean
+  autostart: boolean | null
+  dictation: DictationConfig
+}
+
 /** Bridge of the capture window (preload `capture.ts`, exposed as `window.capture`). */
 export interface CaptureApi {
   /** 'capture:show': the window is about to be shown */
@@ -244,6 +253,8 @@ export interface NotesApi {
   saveState(state: UiState): Promise<void>
   /** Immediately persists and applies nativeTheme.themeSource; returns the normalized mode */
   setTheme(mode: ThemeMode): Promise<ThemeMode>
+  getSettings(): Promise<AppSettings>
+  setDictationConfig(dictation: DictationConfig): Promise<DictationConfig>
   flushDone(): void
   onTreeChanged(cb: () => void): void
   onExternalChange(cb: (path: string) => void): void

@@ -2117,6 +2117,49 @@ await app.evaluate(({ app }) => app.emit('hushmark-test-save-dialog', null))
   })
 }
 
+// ---------- 9p. Einstellungen-Modal ----------
+{
+  await win.waitForSelector('#ribbon .save-status.saved')
+  const beforeSettingsRaw = readFileSync(dumpFile, 'utf8')
+
+  await win.click('#settings-btn')
+  await win.waitForSelector('.dialog.settings-modal')
+  const generalOk = await win.evaluate(() => {
+    const tab = document.querySelector('#settings-tab-general')
+    const path = document.querySelector('.settings-path')?.textContent ?? ''
+    return tab?.getAttribute('aria-selected') === 'true' && path.length > 0
+  })
+  check(generalOk, 'Einstellungen-Modal öffnet auf Reiter Allgemein mit Notizordner-Pfad')
+
+  await win.click('#settings-tab-shortcuts')
+  await win.waitForSelector('#settings-panel-shortcuts:not([hidden]) .settings-kbd-row')
+  const totalShortcuts = await win.locator('.settings-kbd-row').count()
+  await win.fill('.settings-shortcut-filter', 'Schnell erfassen')
+  const filteredTitles = await win.locator('.settings-kbd-title').allInnerTexts()
+  check(
+    totalShortcuts > 15 &&
+      filteredTitles.length < totalShortcuts &&
+      filteredTitles.includes('Schnell erfassen') &&
+      filteredTitles.includes('Diktieren in Schnell erfassen'),
+    `Tastenkürzel-Filter zeigt passende Einträge (${filteredTitles.length}/${totalShortcuts})`
+  )
+  await win.screenshot({ path: join(shots, '14-settings.png') })
+
+  await win.keyboard.press('Escape')
+  await win.waitForSelector('.overlay', { state: 'detached' })
+
+  // Ctrl+, öffnet Einstellungen ebenfalls; Esc schliesst ohne Änderung an der offenen Notiz
+  await win.keyboard.press('Control+,')
+  await win.waitForSelector('.dialog.settings-modal')
+  await win.keyboard.press('Escape')
+  await win.waitForSelector('.overlay', { state: 'detached' })
+  await win.waitForSelector('#ribbon .save-status.saved')
+  check(
+    readFileSync(dumpFile, 'utf8') === beforeSettingsRaw,
+    'Einstellungen öffnen und schliessen verändert die aktive Notiz nicht'
+  )
+}
+
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
 await win.click('.menu-item:has-text("Löschen")')

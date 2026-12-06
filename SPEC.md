@@ -299,6 +299,14 @@ Markdown shortcuts while typing: `# ` → H1, `- ` → list, `[] ` → checkbox,
 - Cold-start non-capture actions defer `app-action` IPC onto `did-finish-load` and queue in the renderer until startup tab restoration finishes
 - Setup guide for Logi Options+ and Stage 3 haptics hardware verification: `docs/mx-master-4.md`; C# .NET 10 Logi Actions SDK plugin scaffold: `integrations/logi-actions/`
 
+### Settings
+- Opened from the gear button (`#settings-btn`) in `.sidebar-foot` next to `#vault-btn`, via `Ctrl+,`, or via the command palette (`app.settings` "Einstellungen …", group `App`)
+- Accessible modal (`role="dialog"`, `aria-modal="true"`, `max-width: 720px`, `Tab`/`Shift+Tab` focus trap, `Esc` closes and restores focus without touching or dirtying open notes) with 4 tabs:
+  - **Allgemein**: vault path (`Ordner wechseln …`, `Im Explorer zeigen`), theme (`System`, `Hell`, `Dunkel`), focus mode options (`Inaktive Absätze abdunkeln`, `Schreibmaschinen-Modus`), and Windows autostart (`Mit Windows starten`)
+  - **Tastenkürzel**: live-searchable (`Filter …`, case-, accent-, and `ß`-insensitive) shortcut overview built from `COMMANDS` plus global, editor, and table shortcuts rendered with `<kbd>` chips
+  - **Diktat & KI**: local Whisper dictation settings (`command`, `modelPath`, `language` persisted to `config.json`'s `dictation` block while preserving any custom `argsTemplate`) and local `claude` CLI tidy-up reference (`HUSHMARK_CLAUDE_BIN`)
+  - **Integrationen**: concise local overview for Claude MCP, Chrome/Edge Web Clipper, and Logitech MX Master 4 (`--action` CLI / Actions Ring)
+
 ---
 
 ## 5. Design
