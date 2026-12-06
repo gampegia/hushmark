@@ -535,6 +535,32 @@ try {
 
   await app.evaluate(({ app }) => app.emit('hushmark-test-tidy-runner', null))
 
+  // Feature: Settings modal (Shortcuts tab)
+  await win.click('#settings-btn')
+  await win.waitForSelector('.dialog.settings-modal')
+  await win.click('#settings-tab-shortcuts')
+  await win.waitForSelector('#settings-panel-shortcuts:not([hidden]) .settings-kbd-row')
+  await sleep(250)
+  const settingsPath = join(outDir, 'feature-settings.png')
+  await win.screenshot({ path: settingsPath })
+  console.log('Captured feature-settings.png')
+  await win.keyboard.press('Escape')
+  await win.waitForSelector('.overlay', { state: 'detached' })
+
+  // Feature: Opt-in Backup modal (with realistic Synology UNC showcase path)
+  await openPalette(win, 'Backup einrichten')
+  await win.waitForSelector('.palette-row.focus .palette-title:text-is("Backup einrichten …")')
+  await win.keyboard.press('Enter')
+  await win.waitForSelector('.dialog.backup-modal')
+  await win.check('#backup-enabled')
+  await win.fill('#backup-folder', '\\\\SynologyNAS\\Backups\\Hushmark')
+  await sleep(250)
+  const backupPath = join(outDir, 'feature-backup.png')
+  await win.screenshot({ path: backupPath })
+  console.log('Captured feature-backup.png')
+  await win.keyboard.press('Escape')
+  await win.waitForSelector('.overlay', { state: 'detached' })
+
   // ---------- 4. Build crisp 2-pass ffmpeg GIFs ----------
   buildGif(
     [heroLightPath, wfSlashPath, wfPalettePath, semSearchPath, focusModePath, heroDarkPath],
@@ -557,6 +583,8 @@ try {
     'feature-focus-mode.png',
     'feature-search-semantic.png',
     'feature-dump-tidy.png',
+    'feature-settings.png',
+    'feature-backup.png',
     'demo-workflow.gif',
     'demo-capture-tidy.gif'
   ]) {
