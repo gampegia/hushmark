@@ -11,6 +11,7 @@ import {
   net,
   powerMonitor,
   protocol,
+  safeStorage,
   shell,
   Tray
 } from 'electron'
@@ -20,7 +21,12 @@ import { pathToFileURL } from 'node:url'
 import {
   INBOX_DIR,
   type AppActionEvent,
+<<<<<<< HEAD
   type AppSettings,
+=======
+  type BackupRestoreRequest,
+  type BackupSaveConfigRequest,
+>>>>>>> 6f83ee6 (Add opt-in backup, WebDAV, encryption, and safe restore)
   type ExportResult,
   type FolderExportResult,
   type NoteRef,
@@ -35,6 +41,8 @@ import { normalizeTheme, windowBackground, type ResolvedTheme } from '../shared/
 import { dispatchAction } from './action-dispatcher'
 import { atomicWrite } from './atomic'
 import { BacklinkIndex } from './backlink-index'
+import { BackupService } from './backup/service'
+import type { SecretStore } from './backup/targets'
 import { CaptureService } from './capture-service'
 import { createCaptureWindow, type CaptureWindow } from './capture-window'
 import { ConfigStore, uiForNewVault } from './config'
@@ -77,12 +85,13 @@ let vault: Vault
 let dumpIndex: DumpIndex
 let backlinkIndex: BacklinkIndex
 let semanticIndex: SemanticIndex | undefined
+let backupService: BackupService | null = null
 let capture: CaptureWindow | null = null
 let singleInstance: SingleInstanceHandle | null = null
 let stopWatch: (() => void) | null = null
 let quitting = false
 let flushedForQuit = false
-let flushWaiter: (() => void) | null = null
+const flushWaiters: Array<() => void> = []
 let exporting = false
 let lastExportDir: string | null = null
 let pendingShowOnReady = false
@@ -349,6 +358,9 @@ function updateTrayMenu(): void {
       { label: 'Neue Notiz in Inbox', click: quickNote },
       { type: 'separator' },
       { label: 'Notizordner im Explorer öffnen', click: () => void shell.openPath(vault.root) },
+      ...(backupService?.isEnabled()
+        ? [{ label: 'Jetzt sichern', click: () => void backupService?.runBackupNow() }]
+        : []),
       ...(auto === null
         ? []
         : [{ label: 'Mit Windows starten', type: 'checkbox' as const, checked: auto, click: () => setAutostart(!auto) }]),
@@ -662,6 +674,23 @@ function registerIpc(): void {
     const next = config.setDictation(raw)
     return next ? { ...next } : {}
   })
+  const pickDirectory = async (title: string): Promise<string | null> => {
+    const opts: Electron.OpenDialogOptions = {
+      title,
+      properties: ['openDirectory', 'createDirectory']
+    }
+    const r = TEST_MODE && testOpenDialogHook ? await testOpenDialogHook(opts) : await dialog.showOpenDialog(win!, opts)
+    return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]
+  }
+  h('backupGetState', () => backupService!.getState())
+  h('backupSaveConfig', (req: BackupSaveConfigRequest) => backupService!.saveConfig(req))
+  h('backupPickFolder', () => pickDirectory('Backup-Ordner wählen'))
+  h('backupPickRestoreFolder', () => pickDirectory('Leeren Zielordner für Wiederherstellung wählen'))
+  h('backupTestConnection', (draft?: BackupSaveConfigRequest) => backupService!.testConnection(draft))
+  h('backupRunNow', () => backupService!.runBackupNow())
+  h('backupListSnapshots', () => backupService!.listSnapshots())
+  h('backupVerifyLatest', () => backupService!.verifyLatest())
+  h('backupRestore', (req: BackupRestoreRequest) => backupService!.restoreSnapshot(req))
   ipcMain.on('getResolvedTheme', (e) => {
     e.returnValue = resolvedTheme()
   })
@@ -669,8 +698,35 @@ function registerIpc(): void {
     if (win && !win.isDestroyed() && e.sender === win.webContents) tabAppend.reply(id, result)
   })
   ipcMain.on('flushDone', () => {
-    flushWaiter?.()
-    flushWaiter = null
+    while (flushWaiters.length > 0) flushWaiters.shift()!()
+  })
+}
+
+const electronSecretStore: SecretStore = {
+  isAvailable: () => {
+    try {
+      return safeStorage.isEncryptionAvailable()
+    } catch {
+      return false
+    }
+  },
+  encrypt: (plain) => safeStorage.encryptString(plain).toString('base64'),
+  decrypt: (cipher) => safeStorage.decryptString(Buffer.from(cipher, 'base64'))
+}
+
+function flushRenderer(timeoutMs = 1500): Promise<void> {
+  if (!win || win.isDestroyed() || win.webContents.isLoading()) return Promise.resolve()
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(finish, timeoutMs)
+    flushWaiters.push(finish)
+    win!.webContents.send('flush')
   })
 }
 
@@ -800,6 +856,17 @@ function runAppAction(spec: string): PipeAck {
     nativeTheme.themeSource = normalizeTheme(config.data.ui.theme)
     nativeTheme.on('updated', syncTheme)
     openVault(config.data.vaultPath)
+    backupService = new BackupService({
+      getVaultRoot: () => vault.root,
+      loadConfig: () => config.data.backup,
+      saveConfig: (b) => {
+        config.data.backup = b
+        config.save()
+      },
+      secrets: electronSecretStore,
+      onBeforeBackup: () => flushRenderer(1500),
+      onConfigChanged: () => updateTrayMenu()
+    })
     registerIpc()
     registerProtocol()
     createTray()
@@ -818,26 +885,33 @@ function runAppAction(spec: string): PipeAck {
     powerMonitor.on('lock-screen', () => win?.webContents.send('flush'))
   })
 
-  // Vor dem Beenden: Oberfläche speichert alles, erst dann wirklich beenden
+  // Vor dem Beenden: Oberfläche speichert alles, optionales on-quit Backup (nicht blockierend), erst dann wirklich beenden
   app.on('before-quit', (e) => {
     quitting = true
-    if (flushedForQuit || !win || win.isDestroyed()) return
+    if (flushedForQuit) return
     e.preventDefault()
-    const done = () => {
-      flushedForQuit = true
-      app.quit()
-    }
-    const timeout = setTimeout(done, 2000)
-    flushWaiter = () => {
-      clearTimeout(timeout)
-      done()
-    }
-    win.webContents.send('flush')
+    void (async () => {
+      try {
+        await flushRenderer(2000)
+        if (backupService?.isEnabled()) {
+          await Promise.race([
+            backupService.runOnQuitIfNeeded(),
+            new Promise((resolve) => setTimeout(resolve, 5000))
+          ])
+        }
+      } catch {
+        // Calm shutdown: never block app exit on backup failure
+      } finally {
+        flushedForQuit = true
+        app.quit()
+      }
+    })()
   })
 
   app.on('will-quit', () => {
     activeTidyAbort?.abort()
     activeTidyAbort = null
+    backupService?.dispose()
     if (!config) return
     globalShortcut.unregisterAll()
     capture?.destroy()

@@ -2,6 +2,7 @@
 import 'katex/dist/katex.min.css'
 import type { AppActionEvent, ExportFormat, TidyPreviewResult } from '../../shared/api'
 import { DEFAULT_THEME, normalizeTheme, type ThemeMode } from '../../shared/theme'
+import { openBackupModal, openRestoreModal } from './backup-modal'
 import { COMMANDS, type CommandContext, type EditorHost } from './commands'
 import { flushEditorDOM } from './editor/note-editor'
 import { Explorer } from './explorer'
@@ -434,11 +435,62 @@ function setTheme(mode: ThemeMode): void {
   )
 }
 
+async function openBackupSetup(): Promise<void> {
+  if (document.querySelector('.overlay')) return
+  try {
+    await openBackupModal({
+      onBeforeBackup: () => tabs.flushAll()
+    })
+  } catch (err) {
+    toast(`Backup-Einstellungen konnten nicht geöffnet werden: ${errorText(err)}`, 'error')
+  }
+}
+
+async function runBackupNow(): Promise<void> {
+  try {
+    await tabs.flushAll()
+    const res = await api.backupRunNow()
+    if (!res.ok) {
+      toast(`Sicherung fehlgeschlagen: ${res.error}`, 'error')
+      return
+    }
+    if (res.skipped) {
+      toast('Keine Änderungen seit der letzten Sicherung')
+      return
+    }
+    const count = res.fileCount === 1 ? '1 Datei' : `${res.fileCount ?? 0} Dateien`
+    toast(`Backup erstellt (${count})`)
+  } catch (err) {
+    toast(`Sicherung fehlgeschlagen: ${errorText(err)}`, 'error')
+  }
+}
+
+async function openBackupRestore(): Promise<void> {
+  if (document.querySelector('.overlay')) return
+  try {
+    const res = await openRestoreModal()
+    if (res?.ok) {
+      toast(`Backup wiederhergestellt (${res.fileCount} Dateien)`)
+    }
+  } catch (err) {
+    toast(`Wiederherstellung fehlgeschlagen: ${errorText(err)}`, 'error')
+  }
+}
+
 const vaultBtn = $('vault-btn')
 vaultBtn.onclick = async () => {
   const r = vaultBtn.getBoundingClientRect()
   autostart = await api.getAutostart()
   const auto = autostart
+  const backupState = await api.backupGetState().catch(() => null)
+  const backupHint =
+    backupState?.config.enabled
+      ? backupState.status === 'offline'
+        ? 'offline'
+        : backupState.status === 'error'
+          ? 'Fehler'
+          : 'an'
+      : undefined
   showMenu(r.left, r.top, [
     { label: 'Notizordner im Explorer öffnen', icon: 'folder', action: () => void api.reveal('') },
     ...(auto === null
@@ -452,6 +504,12 @@ vaultBtn.onclick = async () => {
           }
         ]),
     { label: 'Anderen Notizordner wählen …', action: () => void chooseVault() },
+    { separator: true },
+    { heading: 'Backup' },
+    { label: 'Backup einrichten …', icon: 'backup', hint: backupHint, action: () => void openBackupSetup() },
+    ...(backupState?.config.enabled
+      ? [{ label: 'Jetzt sichern', icon: 'backup' as const, action: () => void runBackupNow() }]
+      : []),
     { separator: true },
     { heading: 'Darstellung' },
     { label: 'System', icon: 'monitor', hint: currentTheme === 'system' ? 'aktiv' : undefined, action: () => setTheme('system') },
@@ -522,6 +580,9 @@ function paletteContext(): CommandContext {
       },
       folders: () => explorer.allFolders().map((f) => ({ path: f.path, name: f.name })),
       exportFolder: (path, format) => void exportFolder(path, format),
+      openBackupSetup: () => void openBackupSetup(),
+      runBackupNow: () => void runBackupNow(),
+      openBackupRestore: () => void openBackupRestore(),
       editLink: editorHost.editLink
     }
   }

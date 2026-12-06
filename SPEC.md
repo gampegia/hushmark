@@ -101,6 +101,7 @@ schema: 1
 5. **Delete** = Windows recycle bin, with a confirmation showing the contents ("Folder X with 12 notes")
 6. **Single instance** (via named pipe `\\.\pipe\hushmark-<sha1(userData)>`, not Electron's lock, which can stay stuck after a crash): a second start sends `'show'` (bringing the existing window to the front) or a newline-delimited JSON action `{"type":"action","action":"<spec>"}\n` (4 KB line cap, single-line JSON ack) when started with `--action <spec>`
 7. **File watching**: external change → reload; conflicting change → ask
+8. **Opt-in Backup & Safe Restore**: disabled by default (`enabled: false`). Creates verified UTF-8 `.zip` snapshots (or optional AES-256-GCM `.hmbackup` envelopes using `scrypt`) with `manifest.json` (SHA-256 per file) into a local/USB/cloud-synced folder, a Synology SMB UNC share (`\\NAS\share\...`), or a Synology WebDAV HTTPS endpoint. Excludes rebuildable caches (`.notes/semantic-index.json`, `.notes/config.json`, `*.tmp`, symlinks); optionally includes `.notes/history/`. Supports manual, on-quit, and daily schedules with dirty-check skips, retention pruning (default 14, only after a new snapshot succeeds), calm offline status (`idle`/`ok`/`offline`/`error`), DPAPI-encrypted secrets (`safeStorage`), and Safe Restore that only extracts into a new or empty folder after verifying every SHA-256 hash.
 
 Target: on crash/power loss at most ~0.5 s of typing lost, never a broken file.
 

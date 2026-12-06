@@ -1,7 +1,14 @@
 // App-Einstellungen (nicht die Notizen!) in %APPDATA%\Notizen\config.json
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { DictationConfig, NoteRef, UiState } from '../shared/api'
+import type {
+  BackupSchedule,
+  BackupStatusKind,
+  BackupTargetType,
+  DictationConfig,
+  NoteRef,
+  UiState
+} from '../shared/api'
 import { DEFAULT_THEME, normalizeTheme } from '../shared/theme'
 import { atomicWrite } from './atomic'
 
@@ -27,6 +34,40 @@ export interface CaptureConfig {
   recent: string[]
 }
 
+export interface PersistedBackupConfig {
+  enabled: boolean
+  targetType: BackupTargetType
+  folderPath: string
+  webdavUrl: string
+  webdavUsername: string
+  /** Base64 ciphertext encrypted via SecretStore (Electron safeStorage DPAPI) */
+  webdavPasswordEnc?: string
+  schedule: BackupSchedule
+  retention: number
+  encrypt: boolean
+  /** Base64 ciphertext encrypted via SecretStore (Electron safeStorage DPAPI) */
+  passphraseEnc?: string
+  includeHistory: boolean
+  lastBackupAt?: string
+  lastFingerprint?: string
+  lastStatus?: BackupStatusKind
+  lastError?: string
+  lastFileCount?: number
+  lastBytes?: number
+}
+
+export const DEFAULT_BACKUP_CONFIG: PersistedBackupConfig = {
+  enabled: false,
+  targetType: 'folder',
+  folderPath: '',
+  webdavUrl: '',
+  webdavUsername: '',
+  schedule: 'manual',
+  retention: 14,
+  encrypt: false,
+  includeHistory: false
+}
+
 export interface Config {
   vaultPath: string
   bounds: Bounds
@@ -35,6 +76,7 @@ export interface Config {
   autostartInitialized: boolean
   capture: CaptureConfig
   dictation?: DictationConfig
+  backup?: PersistedBackupConfig
 }
 
 export const DEFAULT_UI: UiState = {
@@ -119,6 +161,47 @@ export function normalizeDictation(raw: unknown): DictationConfig | undefined {
   return Object.keys(out).length > 0 ? out : undefined
 }
 
+export function normalizeBackupConfig(raw: unknown): PersistedBackupConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEFAULT_BACKUP_CONFIG }
+  const b = raw as Record<string, unknown>
+  const targetType: BackupTargetType = b.targetType === 'webdav' ? 'webdav' : 'folder'
+  const schedule: BackupSchedule =
+    b.schedule === 'on-quit' || b.schedule === 'daily' || b.schedule === 'manual' ? b.schedule : 'manual'
+  const rawRet = typeof b.retention === 'number' && Number.isFinite(b.retention) ? Math.round(b.retention) : 14
+  const retention = Math.max(1, Math.min(365, rawRet))
+  const out: PersistedBackupConfig = {
+    enabled: b.enabled === true,
+    targetType,
+    folderPath: typeof b.folderPath === 'string' ? b.folderPath.trim() : '',
+    webdavUrl: typeof b.webdavUrl === 'string' ? b.webdavUrl.trim() : '',
+    webdavUsername: typeof b.webdavUsername === 'string' ? b.webdavUsername.trim() : '',
+    schedule,
+    retention,
+    encrypt: b.encrypt === true,
+    includeHistory: b.includeHistory === true
+  }
+  const webdavPasswordEnc = nonEmptyString(b.webdavPasswordEnc)
+  if (webdavPasswordEnc) out.webdavPasswordEnc = webdavPasswordEnc
+  const passphraseEnc = nonEmptyString(b.passphraseEnc)
+  if (passphraseEnc) out.passphraseEnc = passphraseEnc
+  const lastBackupAt = nonEmptyString(b.lastBackupAt)
+  if (lastBackupAt) out.lastBackupAt = lastBackupAt
+  const lastFingerprint = nonEmptyString(b.lastFingerprint)
+  if (lastFingerprint) out.lastFingerprint = lastFingerprint
+  if (b.lastStatus === 'idle' || b.lastStatus === 'ok' || b.lastStatus === 'offline' || b.lastStatus === 'error') {
+    out.lastStatus = b.lastStatus
+  }
+  const lastError = nonEmptyString(b.lastError)
+  if (lastError) out.lastError = lastError
+  if (typeof b.lastFileCount === 'number' && Number.isFinite(b.lastFileCount) && b.lastFileCount >= 0) {
+    out.lastFileCount = Math.floor(b.lastFileCount)
+  }
+  if (typeof b.lastBytes === 'number' && Number.isFinite(b.lastBytes) && b.lastBytes >= 0) {
+    out.lastBytes = Math.floor(b.lastBytes)
+  }
+  return out
+}
+
 export class ConfigStore {
   private file: string
   data: Config
@@ -145,6 +228,7 @@ export class ConfigStore {
       }
     }
     const dictation = normalizeDictation(loaded.dictation)
+    const backup = loaded.backup ? normalizeBackupConfig(loaded.backup) : undefined
     this.data = {
       ...defaults,
       ...loaded,
@@ -160,9 +244,11 @@ export class ConfigStore {
         theme: normalizeTheme(loaded.ui?.theme)
       },
       capture: normalizeCapture(loaded.capture),
-      dictation
+      dictation,
+      backup
     }
     if (!dictation) delete this.data.dictation
+    if (!backup) delete this.data.backup
   }
 
   /** Updates and persists dictation config, keeping any custom argsTemplate if omitted. */

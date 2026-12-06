@@ -32,7 +32,8 @@ function fakeCtx(over: Partial<Ctx> = {}): Ctx {
     chooseVault: vi.fn(), toggleAutostart: vi.fn(), editLink: vi.fn(), toggleFavorite: vi.fn(), openRecent: vi.fn(),
     toggleFocusMode: vi.fn(), toggleFocusDim: vi.fn(), toggleFocusTypewriter: vi.fn(), setTheme: vi.fn(), openSettings: vi.fn(),
     backlinks: vi.fn(async () => []), openBacklink: vi.fn(), exportNote: vi.fn(),
-    folders: vi.fn(() => [{ path: 'P', name: 'P' }]), exportFolder: vi.fn()
+    folders: vi.fn(() => [{ path: 'P', name: 'P' }]), exportFolder: vi.fn(),
+    openBackupSetup: vi.fn(), runBackupNow: vi.fn(), openBackupRestore: vi.fn()
   }
   return {
     tab: null, activeNote: null, tabCount: 0, canBack: false, canForward: false,

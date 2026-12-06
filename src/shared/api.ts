@@ -159,6 +159,90 @@ export type FolderExportResult =
   | { ok: true; canceled: false; targetPath: string; noteCount: number }
   | { ok: false; error: string }
 
+export type BackupTargetType = 'folder' | 'webdav'
+export type BackupSchedule = 'manual' | 'on-quit' | 'daily'
+export type BackupStatusKind = 'idle' | 'ok' | 'offline' | 'error'
+
+export interface DetectedBackupRoot {
+  label: string
+  path: string
+}
+
+export interface BackupConfigPublic {
+  enabled: boolean
+  targetType: BackupTargetType
+  folderPath: string
+  webdavUrl: string
+  webdavUsername: string
+  hasWebdavPassword: boolean
+  schedule: BackupSchedule
+  retention: number
+  encrypt: boolean
+  hasPassphrase: boolean
+  includeHistory: boolean
+}
+
+export interface BackupSaveConfigRequest {
+  enabled: boolean
+  targetType: BackupTargetType
+  folderPath: string
+  webdavUrl: string
+  webdavUsername: string
+  /** Undefined keeps existing secret; empty string clears it; non-empty updates it */
+  webdavPassword?: string
+  schedule: BackupSchedule
+  retention: number
+  encrypt: boolean
+  /** Undefined keeps existing secret; empty string clears it; non-empty updates it */
+  passphrase?: string
+  includeHistory: boolean
+}
+
+export interface BackupState {
+  config: BackupConfigPublic
+  status: BackupStatusKind
+  lastBackupAt: string | null
+  lastError: string | null
+  lastFileCount: number | null
+  lastBytes: number | null
+  running: boolean
+  detectedRoots: DetectedBackupRoot[]
+  secretsAvailable: boolean
+}
+
+export interface BackupSnapshotInfo {
+  name: string
+  size: number
+  createdAt: string
+  encrypted: boolean
+}
+
+export type BackupTestResult =
+  | { ok: true; message: string }
+  | { ok: false; offline?: boolean; error: string }
+
+export type BackupRunResult =
+  | { ok: true; skipped?: boolean; name?: string; fileCount?: number; totalBytes?: number; pruned?: number }
+  | { ok: false; offline?: boolean; error: string }
+
+export type BackupVerifyResult =
+  | { ok: true; name: string; fileCount: number; totalBytes: number; encrypted: boolean }
+  | { ok: false; error: string }
+
+export type BackupListResult =
+  | { ok: true; snapshots: BackupSnapshotInfo[] }
+  | { ok: false; offline?: boolean; error: string }
+
+export interface BackupRestoreRequest {
+  snapshotName: string
+  destinationFolder: string
+  passphrase?: string
+}
+
+export type BackupRestoreResult =
+  | { ok: true; destinationFolder: string; fileCount: number; totalBytes: number }
+  | { ok: false; error: string }
+
 export type AppActionEvent =
   | { type: 'open-note'; path: string; hasCursor: boolean; focusTitle: boolean }
   | { type: 'focus-mode' }
@@ -255,6 +339,15 @@ export interface NotesApi {
   setTheme(mode: ThemeMode): Promise<ThemeMode>
   getSettings(): Promise<AppSettings>
   setDictationConfig(dictation: DictationConfig): Promise<DictationConfig>
+  backupGetState(): Promise<BackupState>
+  backupSaveConfig(req: BackupSaveConfigRequest): Promise<BackupState>
+  backupPickFolder(): Promise<string | null>
+  backupPickRestoreFolder(): Promise<string | null>
+  backupTestConnection(draft?: BackupSaveConfigRequest): Promise<BackupTestResult>
+  backupRunNow(): Promise<BackupRunResult>
+  backupListSnapshots(): Promise<BackupListResult>
+  backupVerifyLatest(): Promise<BackupVerifyResult>
+  backupRestore(req: BackupRestoreRequest): Promise<BackupRestoreResult>
   flushDone(): void
   onTreeChanged(cb: () => void): void
   onExternalChange(cb: (path: string) => void): void

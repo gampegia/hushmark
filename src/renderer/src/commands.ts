@@ -73,6 +73,9 @@ export interface AppActions extends EditorHost {
   exportNote(format: ExportFormat): void
   folders(): { path: string; name: string }[]
   exportFolder(path: string, format: ExportFormat): void
+  openBackupSetup(): void
+  runBackupNow(): void
+  openBackupRestore(): void
 }
 
 export interface CommandContext {
@@ -531,6 +534,21 @@ export const COMMANDS: readonly Command[] = [
   cmd({
     id: 'app.autostart', title: (ctx) => `Mit Windows starten: ${ctx.autostart ? 'an' : 'aus'}`, group: 'App', keywords: ['autostart', 'windows', 'start', 'login'],
     available: (ctx) => ctx.autostart !== null, run: (ctx) => ctx.app.toggleAutostart()
+  }),
+  cmd({
+    id: 'app.backupSetup', title: 'Backup einrichten …', group: 'App', icon: 'backup',
+    keywords: ['backup', 'sicherung', 'sichern', 'nas', 'synology', 'webdav', 'google drive', 'einstellungen'],
+    run: (ctx) => ctx.app.openBackupSetup()
+  }),
+  cmd({
+    id: 'app.backupNow', title: 'Jetzt sichern', group: 'App', icon: 'backup',
+    keywords: ['backup', 'sicherung', 'jetzt', 'sichern', 'snapshot', 'now'],
+    run: (ctx) => ctx.app.runBackupNow()
+  }),
+  cmd({
+    id: 'app.backupRestore', title: 'Backup wiederherstellen …', group: 'App', icon: 'backup',
+    keywords: ['backup', 'restore', 'wiederherstellen', 'sicherung', 'zurück'],
+    run: (ctx) => ctx.app.openBackupRestore()
   }),
   cmd({ id: 'app.newTemplate', title: 'Neue Vorlage …', group: 'App', icon: 'template', keywords: ['template', 'vorlage', 'new'], run: (ctx) => ctx.app.newTemplate() }),
   cmd({

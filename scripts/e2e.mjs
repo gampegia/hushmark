@@ -2160,6 +2160,45 @@ await app.evaluate(({ app }) => app.emit('hushmark-test-save-dialog', null))
   )
 }
 
+// ---------- 9l. Opt-in Backup & Safe Restore ----------
+{
+  const backupDir = join(testDir, 'backup-target')
+  const restoreDir = join(testDir, 'backup-restored')
+
+  await openPalette(win, 'Backup einrichten')
+  await win.waitForSelector('.palette-row.focus .palette-title:text-is("Backup einrichten …")')
+  await win.keyboard.press('Enter')
+  await win.waitForSelector('.dialog.backup-modal')
+
+  await win.check('#backup-enabled')
+  await win.fill('#backup-folder', backupDir)
+  await win.click('.dialog.backup-modal .backup-test')
+  await win.waitForFunction(() => {
+    const fb = document.querySelector('.dialog.backup-modal .backup-feedback')
+    return !!fb && !fb.hidden && (fb.textContent ?? '').includes('Ordner erreichbar')
+  })
+
+  await win.click('.dialog.backup-modal .backup-run')
+  await win.waitForFunction(() => {
+    const fb = document.querySelector('.dialog.backup-modal .backup-feedback')
+    return !!fb && !fb.hidden && (fb.textContent ?? '').includes('Sicherung erstellt')
+  })
+
+  const zips = readdirSync(backupDir).filter((f) => /^hushmark-.*\.zip$/.test(f))
+  check(zips.length === 1, `Backup: .zip Snapshot im Zielordner erstellt (${zips.join(', ')})`)
+
+  await win.click('.dialog.backup-modal .backup-open-restore')
+  await win.waitForSelector('.dialog.backup-restore-modal .backup-snapshot-row')
+  await win.fill('#restore-dest', restoreDir)
+  await win.click('.dialog.backup-restore-modal .restore-confirm')
+  await win.waitForSelector('.overlay', { state: 'detached' })
+
+  check(
+    existsSync(restoreDir) && existsSync(join(restoreDir, 'Meeting Q4.md')),
+    'Backup Safe Restore: Notizen verifiziert in neuen leeren Ordner wiederhergestellt'
+  )
+}
+
 // ---------- 8. Löschen mit Bestätigung ----------
 await win.click('.tree-row:has-text("Meeting Q4")', { button: 'right' })
 await win.click('.menu-item:has-text("Löschen")')
