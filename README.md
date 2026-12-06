@@ -123,6 +123,24 @@ Any note with `dump: true` in its frontmatter is a dump list (one note with `dum
   <img src="docs/media/feature-focus-mode.png" alt="Hushmark Focus mode with dimmed inactive paragraphs" width="960" />
 </p>
 
+### Settings, shortcuts & opt-in backup
+
+- **Settings (`Ctrl+,` or the gear icon in the sidebar footer):** manage your notes folder, Light/Dark/System theme, focus mode options, Windows autostart, local Whisper dictation paths, a live-searchable reference of every keyboard shortcut, and direct access to Backup.
+- **Opt-in Backup & Safe Restore:** disabled by default. Back up your vault as SHA-256-verified `.zip` snapshots (or AES-256-GCM encrypted `.hmbackup` files) to local folders, Google Drive for Desktop, Synology Drive, Synology SMB shares (`\\NAS\share\...`), or Synology WebDAV over HTTPS, with automatic retention pruning and non-destructive restore into a new or empty folder.
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/media/feature-settings.png" alt="Hushmark Settings modal with searchable keyboard shortcuts" width="100%" />
+      <p align="center"><sub>Settings &amp; searchable shortcuts (<code>Ctrl+,</code>)</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/media/feature-backup.png" alt="Hushmark Opt-in Backup modal for NAS, Google Drive, and WebDAV" width="100%" />
+      <p align="center"><sub>Opt-in Backup (NAS / Google Drive / WebDAV)</sub></p>
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## Integrations & local tools
@@ -259,7 +277,7 @@ Back up your notes as verified `.zip` snapshots (or optional AES-256-GCM encrypt
 <details>
 <summary><strong>Step-by-step setup (Google Drive, Synology SMB &amp; Synology WebDAV)</strong></summary>
 
-1. Open the Backup dialog via `Ctrl+Shift+P` -> `Backup einrichten …` or the sidebar folder menu at the bottom left.
+1. Open the Backup dialog via **Settings** (`Ctrl+,` or the gear icon bottom-left) -> `Backup einrichten …`, via `Ctrl+Shift+P` -> `Backup einrichten …`, or from the sidebar folder menu.
 2. Turn on **Automatische Sicherung** and choose a target:
    - **Google Drive for Desktop / OneDrive / Synology Drive / local folder:** pick a folder or click one of the detected sync-root chips (such as `Google Drive` or `Synology Drive`).
    - **Synology NAS over SMB (LAN):** enter a UNC path such as `\\NAS\Backups\Hushmark` (or select a mapped drive).
@@ -373,7 +391,8 @@ See [SPEC.md](SPEC.md) for the full specification and roadmap.
 | `src/renderer/src/favorites-panel.ts` | Sidebar favorites block |
 | `src/renderer/src/tabs.ts` | Tabs + autosave queue |
 | `src/renderer/src/tidy-modal.ts` | Progress dialog and diff preview modal for tidying dump lists |
-| `src/renderer/src/settings-modal.ts` | Settings modal (general, searchable keyboard shortcuts, dictation/AI, local integrations) |
+| `src/renderer/src/backup-modal.ts` | Opt-in Backup configuration, connection test, snapshot list, and Safe Restore modal |
+| `src/renderer/src/settings-modal.ts` | Settings modal (general, searchable keyboard shortcuts, dictation/AI, local integrations, backup link) |
 | `src/renderer/src/editor/extensions.ts` | Editor features (one list, also used by tests) |
 | `src/renderer/src/commands.ts` | Command registry: titles, shortcuts, actions. Toolbar tooltips read it |
 | `src/renderer/src/command-match.ts` | Palette matching, no DOM, fully tested |
